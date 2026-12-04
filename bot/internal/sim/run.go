@@ -277,6 +277,12 @@ func (rn *runner) startPlaying() {
 	for i := range rn.revealed {
 		rn.revealed[i] = true
 	}
+	// The live driver probes the contract duration cap for every house when PLAYING starts (a refused
+	// sign costs nothing) and, without a game-length hint, sets PlayingTicks = cap / 0.1. Do the same, or a
+	// strategy that relies on the driver never learns the game length here and the league misjudges it.
+	for _, h := range rn.g.houses {
+		h.durKnown = true
+	}
 	rn.broadcast(core.WhyTick, detectDelayMs)
 	rn.push(event{at: rn.now + g.cfg.TickIntervalMs, kind: evTick})
 }

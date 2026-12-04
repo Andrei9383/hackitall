@@ -250,7 +250,11 @@ func (au *auction) public(g *game, r *round) core.Round {
 	}
 	if r.winner >= 0 {
 		out.Winner = g.houses[r.winner].name
-		out.PricePaid = r.paid
+		// What the live driver can know: the closed event carries only the high bid, so on FALLBACK the
+		// payer comes from the store's owner and the price it paid is unknown (live/world.go, driver.go).
+		if r.outcome != "FALLBACK" {
+			out.PricePaid = r.paid
+		}
 	}
 	return out
 }
