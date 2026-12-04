@@ -250,9 +250,10 @@ func (sr *search) eval(p int64, shield bool) (score float64, willing, sold int) 
 func (sr *search) best() (price int64, shield bool) {
 	bestScore := math.Inf(-1)
 	price = -1
+	bestSold := 0
 	try := func(p int64) {
-		if sc, w, _ := sr.eval(p, false); w > 0 && sc > bestScore {
-			bestScore, price = sc, p
+		if sc, w, sold := sr.eval(p, false); w > 0 && sc > bestScore {
+			bestScore, price, bestSold = sc, p, sold
 		}
 	}
 	scan := func(lo, hi, step int64) {
@@ -278,7 +279,12 @@ func (sr *search) best() (price int64, shield bool) {
 	} else {
 		scan(lo, sr.hi, 1)
 	}
-	if sr.shield || price < 0 {
+	// The shield keeps scarce units for the next tick: only when the best price sells all of them. With stock
+	// left over it would only stop the store selling to spare its rating, and nothing then corrects a too low
+	// estimate of the rivals' average (no sale, no measurement): a store froze for the rest of a 500-tick
+	// engine game.
+	short := sr.avail >= 0 && bestSold >= sr.avail
+	if price < 0 || (sr.shield && short) {
 		if sc, _, _ := sr.eval(0, true); price < 0 || sc > bestScore {
 			return 0, true
 		}

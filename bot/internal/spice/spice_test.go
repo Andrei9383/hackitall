@@ -841,6 +841,26 @@ func TestPriceAtTheRatingCap(t *testing.T) {
 	}
 }
 
+func TestNeverShieldWithStockToSpare(t *testing.T) {
+	// Engine #20, seed 3, 500 ticks: rivals' average estimated far below our cost, a long horizon, the shelf
+	// full. Every selling price lowers the rating, the shield does not: it won every tick, so the store sold
+	// nothing for 270 ticks (and no sale means no measurement to correct the estimate). The shield is only for
+	// stock the best price would sell out.
+	for _, rating := range []float64{3, 5} {
+		s := mustNew(t, `{"probeTicks": 0, "repWeight": 3}`)
+		o := world()
+		o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 100, 30, 500
+		own(o, 1, 500, 1, 2, 3, 4)
+		o.Mine[0].Shelf = 1000
+		o.Mine[0].Rating, o.Stores[0].Rating = rating, rating
+		s.m.track(1).rivalAvg = 8
+		ix := newIndex(o)
+		if p := priceOf(t, s, o, 1); p >= s.shieldFrom(ix) {
+			t.Fatalf("rating %.0f, 500 units, rivals estimated at 8: price %d is a shield (from %d)", rating, p, s.shieldFrom(ix))
+		}
+	}
+}
+
 func TestClearingPriceWhenStockIsShort(t *testing.T) {
 	// Last tick, alone: the highest price that still sells all 20 units (no rating to protect).
 	s := mustNew(t, `{"probeTicks": 0}`)
