@@ -49,6 +49,24 @@ timeout = "20m"
 #   lab submit <card> --run sim --grid seed=1..16 --grid ticks=50,200
 # A bot flag:   lab submit <card> --run sim --grid seed=1..16 --grid price_margin=1.2,1.5   (-> --price-margin 1.5)
 
+[runs.league]                       # simulated games on the fast engine (bot/cmd/league): thousands per minute
+setup   = "python3 arena/toolchain.py >/dev/null"
+cmd     = "python3 arena/gorun.py league"   # --grid names become flags: lineup (use + between entries), games, ticks, scenarios, seed
+needs   = "cpu"
+cpus    = 8
+mem     = "4G"
+timeout = "30m"
+#   lab submit <card> --run league --grid lineup=spice:1+vanilla-opus:19 --grid games=2000 --grid scenarios=true
+
+[runs.tune]                         # parameter search for spice (bot/cmd/tune); writes bot/params/tuned-*.json in the run's dir
+setup   = "python3 arena/toolchain.py >/dev/null"
+cmd     = "python3 arena/gorun.py tune --out $LAB_OUTPUT_DIR/tuned.json"
+needs   = "cpu"
+cpus    = 16
+mem     = "8G"
+timeout = "4h"
+#   lab submit <card> --run tune --grid generations=12 --grid episodes=64 --grid seed=1,2   (~1 h on 16 cores at max-ticks 600)
+
 [leaderboard]
 metric = "net_worth"             # our house's final score in the match (arena.py also reports rank, lead, profit, …)
 better = "higher"

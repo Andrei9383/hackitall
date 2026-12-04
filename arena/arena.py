@@ -186,7 +186,7 @@ def make_field(spec: str, n: int, rng: random.Random, ticks: int) -> list[tuple[
 
 def scenario_files(seed: int, out: Path) -> tuple[Path, dict]:
     """Generate a scenario with bot/cmd/mapgen: the upload ZIP and its game settings."""
-    exe = toolchain.build_go(REPO / "bot", "./cmd/mapgen", toolchain.tools_dir() / "bin" / f"{os.getpid()}" / "mapgen")
+    exe = toolchain.build_go(REPO / "bot", "./cmd/mapgen", out / "mapgen-bin")
     base = out / f"scenario-{seed}"
     subprocess.run([str(exe), "--scenario", str(seed), "--out", str(base)], check=True, stdout=subprocess.DEVNULL)
     return base.with_suffix(".zip"), json.loads(Path(str(base) + ".config.json").read_text())
@@ -256,7 +256,7 @@ def main() -> int:
             game_settings[field_name] = json.loads(v) if v not in ("true", "false") else v == "true"
 
     t0 = time.time()
-    bin_dir = toolchain.tools_dir() / "bin" / f"{os.getpid()}"
+    bin_dir = toolchain.private_bin_dir()
     our_bot = toolchain.build_go(REPO / "bot", "./cmd/bot", bin_dir / "bot")
     ref_bot = toolchain.build_go(REPO / "spicerush" / "playbot", "./cmd/bot", bin_dir / "playbot")
     atexit.register(lambda: shutil.rmtree(bin_dir, ignore_errors=True))
@@ -331,6 +331,12 @@ def main() -> int:
     for s in standings:
         print(f"{s['rank']:>4} {s['teamName']:<10} {s['finalScore']:>9} {s['balance']:>9} {s['totalRevenue']:>9} "
               f"{s['inventoryValue']:>7} {s['contractRefundValue']:>7} {s['ownedStores']:>6}  {cls.get(s['teamName']) or ''}")
+
+    import botlog  # noqa: E402  (what our bot did, from its event log: the run's files cannot be fetched)
+    for name, kind, _ in houses:
+        if kind == "us":
+            for f in sorted((out / "bots" / name).glob("*.jsonl")):
+                print(botlog.summarize(f))
 
     ours = [s for s in standings if kinds.get(s["teamName"]) == "us"]
     field = [s["finalScore"] for s in standings if kinds.get(s["teamName"]) != "us"]
