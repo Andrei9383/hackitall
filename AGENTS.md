@@ -75,6 +75,17 @@ Five people and their agents work on the plan at once, so it is built from small
 - Don't delegate a delegated card further; if it's unclear, ask its proposer.
 <!-- lab:end -->
 
+## This project: The Spice Rush (HackITall 2026)
+
+- Read `team/brief.md` first (challenge, judging, rules cheat sheet, engine facts), then `README.md` (layout, commands).
+  Rules: `spicerush/docs/GAME_MANUAL.md`; slides as text: `docs/slides-en.md`; when the manual is unclear, read the
+  engine (`spicerush/game-server/src/main/java/com/hackathon/retail/service/`, mostly `SimulationEngine.java`).
+- `spicerush/` is the organizers' code, vendored unchanged: never edit it (refresh: `arena/sync_upstream.sh`).
+- Our bot is `bot/` (Go). It must keep running against an unknown map and unknown settings: hardcode nothing.
+- Measure every bot change in the arena, never by one local match: `lab submit <card> --run sim --grid seed=1..16`
+  (same seeds for each variant), compare with `lab top`, and write what you learned (`lab note`, `team/insights.md`).
+  A local `python3 arena/arena.py` is fine for a smoke test (one match, ~1.5 min).
+
 ## Commits and pull requests
 
 Commits and PRs are authored by the person you work for, not by the agent. Never add `Co-Authored-By:` trailers,
