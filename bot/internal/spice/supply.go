@@ -304,6 +304,11 @@ func (s *Spice) calTick(o *core.Obs) {
 // penMatches is the range of penalties (percent) under which the cancels refund `refunds` in total.
 func penMatches(refunds int64, cs []cancelInfo, shift int64) (lo, hi int) {
 	lo, hi = -1, -1
+	for _, c := range cs {
+		if shift > 0 && c.tick+shift >= c.end {
+			return // it would have ended (or expired) by then: the cancel could not have been accepted
+		}
+	}
 	tol := int64(len(cs)) // each refund rounds by at most one credit
 	for pen := 0; pen <= 100; pen++ {
 		var sum int64
@@ -395,6 +400,10 @@ func (s *Spice) offer(o *core.Obs, sp *core.Supplier, pc int64) int64 {
 	prem := s.p.UncontestedPremium
 	if sp.Price <= pc {
 		prem = maxInt64(prem, s.p.OfferPremium)
+		if sp.Price < pc && sp.Capacity > 0 && float64(sp.Used) >= s.p.BusyUtil*float64(sp.Capacity) {
+			// A busy contested drill: the crowd there offers +1/+2.
+			prem = maxInt64(prem, minInt64(s.p.BusyPremium, pc-sp.Price))
+		}
 	}
 	if sp.Price < pc && o.Tick == 0 {
 		// Everyone signs at tick 0: outbid the +0/+1/+2 crowd, but never pay more than the clearing drill.
@@ -431,7 +440,12 @@ func (s *Spice) noteMiss(o *core.Obs, c *core.Contract) {
 	}
 	if listed > 0 {
 		if prem := c.Price - listed; prem >= x.bump[c.SupplierID] && prem < s.p.MaxPremium {
-			x.bump[c.SupplierID] = prem + 1
+			// Step toward the clearing price (bisection): a wide gap to the next tier is worth a big step.
+			next := prem + 1
+			if half := (prem + s.clearingPrice(o, newIndex(o)) - listed + 1) / 2; half > next {
+				next = half
+			}
+			x.bump[c.SupplierID] = minInt64(next, s.p.MaxPremium)
 			s.rep["offer_escalations"]++
 		}
 	}
@@ -828,12 +842,13 @@ func (s *Spice) contract(o *core.Obs, sup *core.Supplier, store int64, qty int, 
 		return core.Action{}, 0, false // two ticks paid for one delivery: only if the sale covers it
 	}
 	if cost := offer * int64(qty) * int64(d); cost > budget {
-		if d2 := int(budget / (offer * int64(qty))); d2 >= 3 {
+		// Short of cash: shorter first (down to MinCashDur: a 3-tick contract locks as much cash per unit
+		// of flow as a 4- or 5-tick one but delivers at a much higher unit cost), then smaller.
+		floor := minInt(maxInt(s.p.MinCashDur, 3), d)
+		if d2 := int(budget / (offer * int64(qty))); d2 >= floor {
 			d = d2
 		} else {
-			if d > 3 {
-				d = 3
-			}
+			d = floor
 			qty = int(budget / (offer * int64(d)))
 		}
 	}

@@ -103,6 +103,11 @@ type Params struct {
 	// signs at once there). Elsewhere OfferPremium applies to contested drills and UncontestedPremium to the rest.
 	Tick0Premium       int64 `json:"tick0Premium"`
 	UncontestedPremium int64 `json:"uncontestedPremium"`
+	// On a contested drill at least BusyUtil full, offer BusyPremium (the crowd there offers +1/+2).
+	BusyPremium int64   `json:"busyPremium"`
+	BusyUtil    float64 `json:"busyUtil"`
+	// Shortest contract when cash is short (below it the quantity shrinks instead).
+	MinCashDur int `json:"minCashDur"`
 	// Highest premium over the listed price ever offered (learned escalation after being queued).
 	MaxPremium int64 `json:"maxPremium"`
 	// A learned premium falls back by one after this many ticks without being queued at that drill.
@@ -168,6 +173,9 @@ func DefaultParams() Params {
 		PenaltyPrior:       core.DefCancelPenaltyPct,
 		Tick0Premium:       2,
 		UncontestedPremium: 0,
+		BusyPremium:        2,
+		BusyUtil:           0.6,
+		MinCashDur:         4,
 		MaxPremium:         6,
 		PremDecayTicks:     10,
 		RoomDemandFrac:     0.5,
