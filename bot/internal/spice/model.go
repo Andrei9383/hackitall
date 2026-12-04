@@ -87,10 +87,15 @@ type track struct {
 	custNext   []zc    // customers expected at the next shopping
 	rivalsNext int     // other owned stores in our zones at the next shopping
 
-	avg     float64 // sales-weighted zone average price as our rating change implies it; 0 = not measured
-	noComp  bool    // last tick our price had no effect on the rating (no second seller)
-	probes  int     // probe prices used so far
-	starved int     // consecutive ticks without stock, incoming supply or visible capacity
+	avg      float64 // sales-weighted zone average price as our rating change implies it; 0 = not measured
+	rivalAvg float64 // the other stores' average price: avg with our own units backed out; 0 = not measured
+	ref      float64 // the price a rating point is valued at (fixed point of the plan price)
+	refStart float64 // ref as it was when the current tick began
+	refTick  int64
+	noComp   bool // last tick our price had no effect on the rating (no second seller)
+	noSale   int  // consecutive ticks with stock left, a selling price and nothing sold
+	probes   int  // probe prices used so far
+	starved  int  // consecutive ticks without stock, incoming supply or visible capacity
 
 	probeTick   int64 // the tick the current probe price was chosen for
 	probePrice  int64
@@ -118,7 +123,7 @@ func newModel(p *Params) *model {
 func (m *model) track(id int64) *track {
 	t := m.tracks[id]
 	if t == nil {
-		t = &track{priceNext: -1, probeTick: -1, starvedTick: -1}
+		t = &track{priceNext: -1, probeTick: -1, starvedTick: -1, refTick: -1}
 		m.tracks[id] = t
 	}
 	return t
@@ -405,15 +410,31 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 		sold = 0 // a delivery we did not expect (e.g. a contract activated late)
 	}
 	price := t.priceNext
-	if price < 0 || price >= shieldFrom {
-		return sold, destroyed, false
-	}
 	custTotal := 0
 	for _, c := range t.custNext {
 		custTotal += c.cust
 	}
+	if price >= shieldFrom && sold == 0 && avail > 0 && stock == avail && custTotal > 0 &&
+		avail >= m.defaultWilling(ix, t.custNext) {
+		// Held at the shield with a full tick of demand on the shelf by the default demand line: as below,
+		// the model is likely wrong (engine #20: 400 units held at 500 for 340 ticks).
+		m.noSaleTick(t)
+	}
+	if price < 0 || price >= shieldFrom {
+		return sold, destroyed, false
+	}
 	limited := stock == 0 // the shelf ran dry: demand was at least what we sold
 	stockedOut = limited && m.willing(ix, t.custNext, price) > sold
+	// Nothing sold at a price the model calls a selling price, stock left over: the model is wrong (engine
+	// #20: a demand line fitted too steep put the reservation price above the real one, and zero-sale samples
+	// cannot correct a fit that rejects flat data; a rivals' average estimated below our cost made every
+	// selling price look worse than not selling, and without sales it is never measured again). After
+	// NoSaleRescue such ticks both are relearned from the defaults (finalPrice also caps the price).
+	if !limited && sold == 0 && stock == avail && custTotal > 0 {
+		m.noSaleTick(t)
+	} else if sold > 0 {
+		t.noSale = 0
+	}
 	if !limited && custTotal > 0 {
 		m.addSample(ix, float64(price), float64(sold)/float64(custTotal))
 	}
@@ -436,9 +457,15 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 		}
 		x := (rating - t.prevRating - ful) / core.DefRatingDeltaScale
 		switch {
+		case math.Abs(x) < 1e-6 && t.avg > 0 && math.Abs(float64(price)-t.avg) <= math.Max(1, 0.02*t.avg) && t.rivalsNext > 0:
+			// No price effect, but our price is (about) the zone average we expected: a rival selling at
+			// our price looks exactly like having no rival. Ambiguous: keep what we believed (concluding
+			// "monopoly" made spice jump to p*, take a rating hit and oscillate).
 		case math.Abs(x) < 1e-6:
 			t.noComp = t.rivalsNext == 0 || !limited
-		case x < 0.9 && x > -5 && !limited:
+		case x < 0.9 && x > -1000 && !limited:
+			// The engine does not bound the price term: a rival dumping at 1 makes x very negative, and it
+			// is real information (the zone average fell), not noise.
 			t.noComp = false
 			est := float64(price) / (1 - x)
 			if t.avg <= 0 {
@@ -446,9 +473,41 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 			} else {
 				t.avg += m.p.AvgSmooth * (est - t.avg)
 			}
+			if ra := m.rivalAverage(ix, id, t, price, sold, x); ra > 0 {
+				if t.rivalAvg <= 0 {
+					t.rivalAvg = ra
+				} else {
+					t.rivalAvg += m.p.AvgSmooth * (ra - t.rivalAvg)
+				}
+			}
 		}
 	}
 	return sold, destroyed, stockedOut
+}
+
+// noSaleTick counts a tick of stock and no sale; every NoSaleRescue of them the demand line and the
+// rivals' average restart from the defaults.
+func (m *model) noSaleTick(t *track) {
+	t.noSale++
+	if n := m.p.NoSaleRescue; n > 0 && t.noSale%n == 0 {
+		m.resv, m.samples = 0, nil
+		t.rivalAvg, t.avg = 0, 0
+	}
+}
+
+// defaultWilling is the willing demand at the monopoly price of the default demand line (k default x the
+// average listed price), whatever the calibration says.
+func (m *model) defaultWilling(ix *index, per []zc) int {
+	r := core.DefElasticityK * ix.avgPrice
+	if r <= 0 {
+		return 0
+	}
+	p := int64(math.Round((r + m.unitCost(ix)) / 2))
+	n := 0
+	for _, c := range per {
+		n += core.WillingDemand(c.cust, core.DefDemandPerCustomer, p, r)
+	}
+	return n
 }
 
 // addSample keeps one (price, units per customer) point and refits the demand line
@@ -482,4 +541,80 @@ func (m *model) addSample(ix *index, price, perCustomer float64) {
 		return
 	}
 	m.dpc, m.resv, m.calibrated = a, r, true
+}
+
+// rivalAverage is the other stores' average price that explains a measured price term x (rating units /
+// scale) for our price p and sales: per zone the engine averages over every unit sold there, ours included,
+// so x = sum over zones of (our units there / our units) x (1 - p / average), with
+// average = (rival units x rival price + our units x p) / (rival units + our units). Rival units come from
+// their share of the zone's customers at their price. 0 = no solution (no contested zone, or x out of reach).
+func (m *model) rivalAverage(ix *index, id int64, t *track, price int64, sold int, x float64) float64 {
+	r := m.reservation(ix)
+	if sold <= 0 || r <= 0 || price <= 0 {
+		return 0
+	}
+	type zq struct{ q, nr float64 }
+	var zs []zq
+	total := 0.0
+	for _, c := range t.custNext {
+		q := float64(core.WillingDemand(c.cust, m.dpc, price, r))
+		nr := 0.0
+		if z := ix.zone[c.zone]; z != nil {
+			for _, sid := range z.Stores {
+				if st := ix.store[sid]; sid != id && st != nil && st.Owner != "" {
+					nr = math.Max(0, float64(z.Population-c.cust))
+					break
+				}
+			}
+		}
+		zs = append(zs, zq{q, nr})
+		total += q
+	}
+	if total <= 0 {
+		return 0
+	}
+	p := float64(price)
+	a := t.rivalAvg
+	if a <= 0 {
+		a = float64(price) / math.Max(0.1, 1-x)
+	}
+	vol := make([]float64, len(zs))
+	for iter := 0; iter < 3; iter++ {
+		reach := 0.0
+		for i, z := range zs {
+			vol[i] = m.p.RivalVolFactor * z.nr * m.dpc * math.Max(0.02, 1-a/r)
+			if vol[i] > 0 && z.q > 0 {
+				reach += z.q / total
+			}
+		}
+		if reach == 0 || x >= reach-1e-9 {
+			return 0
+		}
+		f := func(a float64) float64 {
+			sum := 0.0
+			for i, z := range zs {
+				if vol[i] <= 0 || z.q <= 0 {
+					continue
+				}
+				avg := (vol[i]*a + z.q*p) / (vol[i] + z.q)
+				sum += z.q / total * (1 - p/avg)
+			}
+			return sum
+		}
+		lo, hi := 0.01, 50*r
+		if f(lo) > x {
+			a = lo
+			continue
+		}
+		for k := 0; k < 50; k++ {
+			mid := (lo + hi) / 2
+			if f(mid) < x {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		a = (lo + hi) / 2
+	}
+	return a
 }

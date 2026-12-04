@@ -64,8 +64,21 @@ type Params struct {
 
 	// Weight of the reputation discount (0 = monopoly price, 1 = the formula of strategy.md 4.3).
 	RepWeight float64 `json:"repWeight"`
-	// Ticks of future profit a rating point is credited with, at most (ratings saturate; keeps the discount sane).
-	RepHorizonCap int `json:"repHorizonCap"`
+	// Ticks of future profit a rating point is credited with (at most the ticks left): at most RepHorizonCap,
+	// and at most RepHorizonGame x the game's length (0 = no such limit). A rating lead fades as rivals climb
+	// too, faster in short games. League, card #20 with the #21 supply (finals40 and the Default mixed room,
+	// 50-1000 ticks): 200 and 0.5 are the best tried at every length; a fixed 100 loses to main from 500 ticks
+	// on, 250-300 ticks of horizon gain less at 500 and 1000 ticks.
+	RepHorizonCap  int     `json:"repHorizonCap"`
+	RepHorizonGame float64 `json:"repHorizonGame"`
+	// true: a rating gain is credited only until the rating would have reached its cap at that pace
+	// (value = min(gain x horizon, cap - rating)), which plans every climb to take exactly the horizon and
+	// stalls it when the rating change is overestimated. false (default since #21): gain x horizon, the cap
+	// clamping this tick's rating only (league: +60-90k at 500-1000 ticks on finals40, equal below 300).
+	RepTimeToCap bool `json:"repTimeToCap"`
+	// After this many ticks with stock left, a selling price and no sale, the demand line and the rivals'
+	// average are relearned and the price is capped at the monopoly price of the default demand line (0 = off).
+	NoSaleRescue int `json:"noSaleRescue"`
 	// Never price more than this fraction below the zone average.
 	MaxUndercut float64 `json:"maxUndercut"`
 	// Never price below unit cost x (1 + MinMargin).
@@ -73,8 +86,11 @@ type Params struct {
 	// Shield price = ceil(ShieldFactor x estimated reservation price) + ShieldMargin (covers a wrong k).
 	ShieldFactor float64 `json:"shieldFactor"`
 	ShieldMargin int64   `json:"shieldMargin"`
-	// With short stock, raise the price to clear the shelf, but not beyond zone average x (1 + this).
+	// Unused since the exact price search (#20) weighs short stock itself; kept so older files still load.
 	ClearMaxOverAvg float64 `json:"clearMaxOverAvg"`
+	// Rivals' units sold in a zone = this x their customers' willing demand at their average price
+	// (below 1 when rivals often run out of stock).
+	RivalVolFactor float64 `json:"rivalVolFactor"`
 	// Selling ticks per store used to probe the demand line, alternating price x (1 -/+ ProbeSpread).
 	ProbeTicks  int     `json:"probeTicks"`
 	ProbeSpread float64 `json:"probeSpread"`
@@ -167,12 +183,16 @@ func DefaultParams() Params {
 		SnipeFailsafeN:       2,
 
 		RepWeight:       1,
-		RepHorizonCap:   100,
+		RepHorizonCap:   200,
+		RepHorizonGame:  0.5,
+		RepTimeToCap:    false,
+		NoSaleRescue:    3,
 		MaxUndercut:     0.15,
 		MinMargin:       0.05,
 		ShieldFactor:    2,
 		ShieldMargin:    1,
 		ClearMaxOverAvg: 0.3,
+		RivalVolFactor:  1,
 		ProbeTicks:      2,
 		ProbeSpread:     0.08,
 
@@ -226,7 +246,7 @@ func (p Params) validate() error {
 		p.AvgSmooth < 0, p.AvgSmooth > 1, p.ShieldFactor < 1, p.BufferAdjustTicks <= 0, p.MaxTranches < 1,
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
-		p.FirstStoreBudgetFrac > 1, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
+		p.FirstStoreBudgetFrac > 1, p.RivalVolFactor < 0, p.RepHorizonGame < 0, p.NoSaleRescue < 0, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
 		p.UncontestedPremium < 0, p.MaxPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
 		p.FreeCancelPct < 0, p.FreeCancelPct > 100,
