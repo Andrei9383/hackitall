@@ -57,3 +57,8 @@ def test_mapgen_scenario_files(tmp_path):
     names = set(zipfile.ZipFile(zip_path).namelist())
     assert {"map.yaml", "stores.yaml", "zones.yaml", "suppliers.yaml"} <= names
     assert sc["config"]["playingTicks"] > 0 and sc["houses"] >= 4
+
+
+def test_hint_ticks_is_a_match_setting_not_a_bot_flag(monkeypatch):
+    monkeypatch.setenv("LAB_PARAM_HINT_TICKS", "1")
+    assert arena.bot_flags_from_env_and_args([]) == []

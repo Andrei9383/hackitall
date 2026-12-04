@@ -81,7 +81,99 @@ def summarize(path: Path) -> str:
     return "\n".join(out)
 
 
+def _kind(house: str) -> str:
+    """us-3 -> us, zoo-vanilla-opus-v2-12 -> zoo-vanilla-opus-v2."""
+    head, _, tail = house.rpartition("-")
+    return head if tail.isdigit() and head else house
+
+
+def rounds(bots: Path) -> str:
+    """Every auction round of a match, merged from every house's log (each log holds its own bids and results):
+    per round the bids in send order (house, amount, ms left before the deadline when the result came back,
+    result code) and the close (leader, high bid, outcome); then per house kind its bid results by time left.
+
+        python3 arena/botlog.py --rounds arena-out/<time>/bots
+    """
+    info: dict[int, dict] = {}  # round id -> store, zones, end, close
+    bids: dict[int, list] = collections.defaultdict(list)
+    first_call: dict[str, dict] = {}
+    by_kind = collections.Counter()
+    letters: dict[str, str] = {}
+    round_ms = 0
+    first_seen: dict[tuple, int] = {}  # (house, round) -> ms after the round's start of its first event
+    phase = collections.Counter()  # later OPEN events: ms after the start, mod the 250 ms poll (10 ms buckets)
+    for f in sorted(bots.glob("*/*.jsonl")):
+        house = f.parent.name
+        k = _kind(house)
+        letters.setdefault(k, "abcdefghijklmnopqrstuvwxyz"[len(letters) % 26])
+        short = letters[k] + house.rsplit("-", 1)[-1]
+        for line in f.read_text().splitlines():
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            kind, name, data = rec.get("kind"), rec.get("name"), rec.get("data") or {}
+            if kind == "rest" and name == "game/state" and isinstance(data, dict) and data.get("auctionSettings"):
+                round_ms = round_ms or 1000 * (data["auctionSettings"].get("roundDurationSeconds") or 0)
+            if kind == "event" and name == "auction" and isinstance(data, dict) and data.get("roundId"):
+                if round_ms and data.get("endsAtEpochMs") and data.get("status") == "OPEN":
+                    after = rec.get("t", 0) - (data["endsAtEpochMs"] - round_ms)
+                    key = (house, data["roundId"])
+                    if key not in first_seen:
+                        first_seen[key] = after
+                    else:
+                        phase[(after % 250) // 10 * 10] += 1
+                r = info.setdefault(data["roundId"], {})
+                r["store"] = data.get("storeName")
+                if data.get("zoneNames"):
+                    r["zones"] = len(data["zoneNames"])
+                if data.get("endsAtEpochMs"):
+                    r["end"] = data["endsAtEpochMs"]
+                if data.get("status") == "CLOSED":
+                    r["close"] = (data.get("currentLeader"), data.get("currentHighBid"), data.get("winOutcome"))
+            elif kind == "call" and data.get("phase") == "AUCTION" and house not in first_call:
+                first_call[house] = data
+            elif kind == "action" and name == "bid":
+                a = data.get("Action") or {}
+                code = "OK" if data.get("OK") else (data.get("Code") or "?")
+                bids[a.get("Round", 0)].append((rec.get("t", 0), short, k, a.get("Amount", 0), code))
+    out = ["auction rounds (bid: house amount@ms-left-at-result code; " +
+           ", ".join(f"{v}=<{k}>" for k, v in letters.items()) + ")"]
+    for rid in sorted(set(info) | set(bids)):
+        r = info.get(rid, {})
+        end = r.get("end", 0)
+        bl = sorted(bids.get(rid, []))
+        leader, high, outcome = r.get("close", (None, 0, "?"))
+        parts = []
+        for t, short, k, amt, code in bl:
+            left = end - t if end else 0
+            parts.append(f"{short} {amt}@{left}" + ("" if code == "OK" else " " + code.replace("BID_", "")))
+            bucket = "<0" if left < 0 else "0-250" if left < 250 else "250-500" if left < 500 else "500-1000" if left < 1000 else ">1000"
+            by_kind[(k, code, bucket)] += 1
+        out.append(f"  r{rid} {r.get('store')} z{r.get('zones')}: -> {leader} {high} {outcome} | " + ", ".join(parts))
+    out.append("bid results by kind, code, ms left: " + ", ".join(f"{k}:{c}@{b}={n}" for (k, c, b), n in sorted(by_kind.items())))
+    if first_seen:
+        fs = sorted(first_seen.values())
+        out.append(f"first OPEN event of a round, ms after its start (= deadline - round): min {fs[0]} median {fs[len(fs) // 2]} "
+                   f"max {fs[-1]}")
+    if phase:
+        out.append("later OPEN events, ms after the round start mod 250: " +
+                   " ".join(f"{k}:{v}" for k, v in sorted(phase.items())))
+    seen = set()
+    for house, d in sorted(first_call.items()):
+        k = _kind(house)
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(f"first AUCTION call of {house}: balance {d.get('balance')} maxDur {d.get('maxDur')} now {d.get('now')}")
+    return "\n".join(out)
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["--rounds"]:
+        for p in sys.argv[2:]:
+            print(rounds(Path(p)))
+        return 0
     for p in sys.argv[1:]:
         print(summarize(Path(p)))
     return 0

@@ -36,6 +36,11 @@ type auction struct {
 	rounds   []*round // in id order = opening order (sequential) or batch order (parallel)
 	dirty    bool     // something changed since the last broadcast
 	closed   []core.Round
+	// openDelay is the server's work between the scheduled poll and the instant a round opens (closing the
+	// previous round, debiting the winner): the deadline is that much after the poll, so a round closes at
+	// the poll after its deadline (2.25 s per 2 s round on the real server). nil = 0.
+	openDelay func() int64
+	opened    int64 // the open delay of the last poll that opened rounds, -1 if it opened none
 }
 
 // newAuction creates the rounds. SEQUENTIAL: the server iterates a hash set of stores, so the order is
@@ -191,6 +196,7 @@ func (au *auction) open(r *round, now int64, seconds int) {
 
 // poll is one auction scheduler step at server time now. It reports whether every round is closed.
 func (au *auction) poll(g *game, now int64) (done bool) {
+	au.opened = -1
 	var open []*round
 	firstPending := -1
 	for i, r := range au.rounds {
@@ -230,14 +236,18 @@ func (au *auction) poll(g *game, now int64) (done bool) {
 	if firstPending < 0 {
 		return true
 	}
+	au.opened = 0
+	if au.openDelay != nil {
+		au.opened = au.openDelay()
+	}
 	if !au.parallel {
-		au.open(au.rounds[firstPending], now, g.cfg.AuctionRoundDurationSeconds)
+		au.open(au.rounds[firstPending], now+au.opened, g.cfg.AuctionRoundDurationSeconds)
 		return false
 	}
 	batch := au.rounds[firstPending].batch
 	for _, r := range au.rounds {
 		if r.status == rPending && r.batch == batch {
-			au.open(r, now, g.cfg.AuctionRoundDurationSeconds)
+			au.open(r, now+au.opened, g.cfg.AuctionRoundDurationSeconds)
 		}
 	}
 	return false
