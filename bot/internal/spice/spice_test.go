@@ -1,0 +1,845 @@
+package spice
+
+import (
+	"encoding/json"
+	"math"
+	"os"
+	"reflect"
+	"testing"
+
+	"hackitall/bot/internal/core"
+)
+
+// world is a small map: zone A (400 people: stores 1-4), zone B (300: stores 4-6); store 4 serves both.
+// Three drills at 18 / 22 / 26: the average is 22, so the default reservation price is 66.
+func world() *core.Obs {
+	o := &core.Obs{
+		Why: core.WhyTick, Phase: core.Playing, Me: "us", Balance: 100_000, NowMs: 1_000_000,
+		Set: core.Settings{StartingBalance: 100_000, RoundSeconds: 10, BidCooldownMs: 500, MaxStores: 2,
+			MinBid: 1, MaxBid: 1_000_000},
+		Zones: []core.Zone{
+			{ID: 1, Name: "A", Population: 400, Stores: []int64{1, 2, 3, 4}},
+			{ID: 2, Name: "B", Population: 300, Stores: []int64{4, 5, 6}},
+		},
+		Suppliers: []core.Supplier{
+			{ID: 1, Name: "cheap", Price: 18, Capacity: 600, Queued: -1},
+			{ID: 2, Name: "mid", Price: 22, Capacity: 700, Queued: -1},
+			{ID: 3, Name: "dear", Price: 26, Capacity: 700, Queued: -1},
+		},
+		Teams: []core.Team{{Name: "us", Balance: 100_000}, {Name: "r1", Balance: 100_000},
+			{Name: "r2", Balance: 100_000}, {Name: "r3", Balance: 100_000}},
+	}
+	for id := int64(1); id <= 6; id++ {
+		zs := []int64{1}
+		if id >= 5 {
+			zs = []int64{2}
+		}
+		if id == 4 {
+			zs = []int64{1, 2}
+		}
+		o.Stores = append(o.Stores, core.Store{ID: id, Name: "s", Shelf: 300, Zones: zs, ZonesKnown: true,
+			Rating: 3, PublicPrice: -1})
+	}
+	return o
+}
+
+// own gives us a store (and rivals the others listed), with its private state.
+func own(o *core.Obs, id int64, stock int, price int64, rivalStores ...int64) {
+	o.Stores[id-1].Owner = "us"
+	o.Mine = append(o.Mine, core.MyStore{ID: id, Stock: stock, Shelf: 300, Rating: o.Stores[id-1].Rating, Price: price})
+	o.Teams[0].Stores++
+	for i, r := range rivalStores {
+		o.Stores[r-1].Owner = o.Teams[1+i%3].Name
+		o.Teams[1+i%3].Stores++
+	}
+}
+
+func mustNew(t *testing.T, params string) *Spice {
+	t.Helper()
+	var raw json.RawMessage
+	if params != "" {
+		raw = json.RawMessage(params)
+	}
+	s, err := New(raw, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func kinds(acts []core.Action, k core.Kind) []core.Action {
+	var out []core.Action
+	for _, a := range acts {
+		if a.Kind == k {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func TestParamsAndRegistry(t *testing.T) {
+	if _, err := core.New("spice", nil, 1); err != nil {
+		t.Fatalf("Factory(nil): %v", err)
+	}
+	if _, err := core.New("spice", json.RawMessage(`{}`), 1); err != nil {
+		t.Fatalf("Factory({}): %v", err)
+	}
+	if _, err := core.New("spice", json.RawMessage(`{"alpah": 0.4}`), 1); err == nil {
+		t.Fatal("an unknown field must be an error")
+	}
+	s := mustNew(t, `{"alpha": 0.25}`)
+	if s.p.Alpha != 0.25 || s.p.SnipeLeadMs != DefaultParams().SnipeLeadMs {
+		t.Fatalf("override on top of defaults: %+v", s.p)
+	}
+	raw, err := os.ReadFile("../../params/default.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ParseParams(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(p, DefaultParams()) {
+		t.Fatal("bot/params/default.json differs from DefaultParams()")
+	}
+	var fields map[string]any
+	_ = json.Unmarshal(raw, &fields)
+	if n := reflect.TypeOf(Params{}).NumField(); len(fields) != n {
+		t.Fatalf("default.json has %d fields, Params has %d", len(fields), n)
+	}
+}
+
+// Missing data must never panic and never produce an action out of nothing.
+func TestNoPanicOnMissingData(t *testing.T) {
+	for _, ph := range []core.Phase{core.Lobby, core.Auction, core.Playing, core.Finished} {
+		s := mustNew(t, "")
+		for _, o := range []*core.Obs{
+			nil,
+			{Phase: ph},
+			{Phase: ph, Me: "us", Open: []core.Round{{ID: 1, StoreID: 9, Open: true}}},
+			{Phase: ph, Me: "us", Mine: []core.MyStore{{ID: 7, Price: -1}}},
+			{Phase: ph, Me: "us", Stores: []core.Store{{ID: 7, Owner: "us"}}, Mine: []core.MyStore{{ID: 7, Price: -1}},
+				Contracts: []core.Contract{{ID: 1, StoreID: 7, Status: core.Active}}},
+		} {
+			s.Act(o)
+		}
+		if s.rep["panics"] != 0 {
+			t.Fatalf("phase %s: %v panics recovered", ph, s.rep["panics"])
+		}
+	}
+}
+
+func TestModelNumbers(t *testing.T) {
+	s := mustNew(t, "")
+	o := world()
+	own(o, 1, 0, -1, 2, 3, 4)
+	ix := newIndex(o)
+	if r := s.m.reservation(ix); r != 66 {
+		t.Fatalf("reservation = %v", r)
+	}
+	// Unknown cap: fallback duration 5 with the cancel at endTick-1: (5-1.6)/(5-2) of (18+1).
+	if c := s.m.unitCost(ix); math.Abs(c-19*3.4/3) > 1e-9 {
+		t.Fatalf("unit cost = %v", c)
+	}
+	if f := mustNew(t, `{"cancelLast": false}`).m.costFactor(5); f != 1.25 {
+		t.Fatalf("D/(D-1) = %v", f)
+	}
+	per, total, dCdr, riv := s.m.customers(ix, &o.Stores[0], 3)
+	if total != 100 || len(per) != 1 || riv != 3 {
+		t.Fatalf("customers = %v %v rivals %d", per, total, riv)
+	}
+	if want := 400.0 * 9 / 144; math.Abs(dCdr-want) > 1e-9 {
+		t.Fatalf("dC/dr = %v want %v", dCdr, want)
+	}
+	// The two-zone store is worth more than a one-zone store of the same zone.
+	closed := map[int64]bool{}
+	if v1, v4 := s.m.storeValue(ix, &o.Stores[0], closed), s.m.storeValue(ix, &o.Stores[3], closed); v4 <= v1 || v1 <= 0 {
+		t.Fatalf("V(one zone) = %v, V(two zones) = %v", v1, v4)
+	}
+	// Game length: hint, else 10 x the duration cap, else the default.
+	if n, known := s.m.totalTicks(o); n != 50 || known {
+		t.Fatalf("default ticks = %d %v", n, known)
+	}
+	o.Set.MaxContractDur = 30
+	if n, known := s.m.totalTicks(o); n != 300 || known {
+		t.Fatalf("ticks from the cap = %d %v", n, known)
+	}
+	o.Set.PlayingTicks = 120
+	if n, known := s.m.totalTicks(o); n != 120 || !known {
+		t.Fatalf("ticks from the hint = %d %v", n, known)
+	}
+}
+
+// The model recovers a changed demand per customer and elasticity from sales at two prices, and the zone
+// average price from our own rating change.
+func TestCalibration(t *testing.T) {
+	s := mustNew(t, "")
+	o := world()
+	own(o, 1, 500, 40, 2, 3, 4)
+	ix := newIndex(o)
+	const trueDpc, trueRes = 2.0, 88.0 // k = 4
+	tr := s.m.track(1)
+	for i, price := range []int64{40, 50, 44} {
+		tr.havePrev, tr.prevStock, tr.dueNext, tr.priceNext, tr.prevRating = true, 500, 0, price, 3
+		tr.custNext, tr.rivalsNext = []zc{{1, 100}}, 3
+		sold := core.WillingDemand(100, trueDpc, price, trueRes)
+		// rating: served everyone (+0.004) and the zone average is 44.
+		rating := 3 + 0.004 + 0.05*(44-float64(price))/44
+		gotSold, destroyed, out := s.m.observe(ix, 1, 500-sold, 300+500, rating, 1000)
+		if gotSold != sold || destroyed != 0 || out {
+			t.Fatalf("tick %d: sold %d (want %d) destroyed %d stockout %v", i, gotSold, sold, destroyed, out)
+		}
+	}
+	if !s.m.calibrated || math.Abs(s.m.dpc-trueDpc) > 0.05 || math.Abs(s.m.resv-trueRes) > 2 {
+		t.Fatalf("calibrated=%v dpc=%v reservation=%v", s.m.calibrated, s.m.dpc, s.m.resv)
+	}
+	if math.Abs(tr.avg-44) > 0.5 {
+		t.Fatalf("zone average = %v, want 44", tr.avg)
+	}
+}
+
+func TestSalesAndOverflowAccounting(t *testing.T) {
+	s := mustNew(t, "")
+	o := world()
+	own(o, 1, 0, 45, 2)
+	ix := newIndex(o)
+	tr := s.m.track(1)
+	tr.havePrev, tr.prevStock, tr.dueNext, tr.priceNext, tr.prevRating = true, 280, 60, 45, 3
+	tr.custNext = []zc{{1, 200}}
+	// shelf 300: 40 of the 340 units are destroyed; the shelf ends empty, so 300 were sold and demand was higher.
+	sold, destroyed, out := s.m.observe(ix, 1, 0, 300, 2.99, 66)
+	if sold != 300 || destroyed != 40 || out {
+		// willing at 45 for 200 customers is 95: selling 300 cannot be a stockout
+		t.Fatalf("sold %d destroyed %d stockout %v", sold, destroyed, out)
+	}
+	tr.prevStock, tr.dueNext = 50, 0
+	if sold, _, out := s.m.observe(ix, 1, 0, 300, 2.98, 66); sold != 50 || !out {
+		t.Fatalf("sold %d stockout %v: 50 units against a willing demand of 95 is a stockout", sold, out)
+	}
+}
+
+// ---- auction ----
+
+func auctionWorld() *core.Obs {
+	o := world()
+	o.Phase, o.Why = core.Auction, core.WhyAuction
+	o.Open = []core.Round{{ID: 10, StoreID: 4, HighBid: 0, EndsAtMs: o.NowMs + 10_000, Open: true}}
+	return o
+}
+
+func TestAuctionWaitsThenBidsLateWithinCap(t *testing.T) {
+	s := mustNew(t, "")
+	o := auctionWorld()
+	acts, wake := s.Act(o)
+	if len(acts) != 0 || wake != o.Open[0].EndsAtMs-s.p.SnipeLeadMs {
+		t.Fatalf("early in the round: acts=%v wake=%d", acts, wake)
+	}
+	// The timer is returned on every call.
+	if _, w2 := s.Act(o); w2 != wake {
+		t.Fatalf("wake must be repeated: %d vs %d", w2, wake)
+	}
+	o.Why, o.NowMs = core.WhyTimer, wake
+	o.Open[0].HighBid, o.Open[0].Leader = 500, "r1"
+	acts, _ = s.Act(o)
+	bids := kinds(acts, core.Bid)
+	if len(bids) != 1 || bids[0].Round != 10 {
+		t.Fatalf("at the snipe time: %v", acts)
+	}
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	cap := s.bidCap(o, ix, &v, &o.Open[0])
+	wc := s.m.workingCapital(ix)
+	if bids[0].Amount <= 500 || bids[0].Amount > cap || wc <= 0 || cap > o.Balance-wc {
+		t.Fatalf("bid %d, cap %d, working capital %d", bids[0].Amount, cap, wc)
+	}
+	// Pending: no second bid on the round, whatever is called.
+	o.Why = core.WhyAuction
+	if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("stacked a bid on a pending one: %v", acts)
+	}
+}
+
+func TestAuctionCapNeverAboveCashMinusWorkingCapital(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		balance int64
+		ticks   int
+		alpha   string
+	}{
+		{"rich short game", 100_000, 50, "0.5"},
+		{"long game, value far above cash", 100_000, 1800, "1"},
+		{"poor", 3_000, 300, "1"},
+	} {
+		s := mustNew(t, `{"alpha": `+tc.alpha+`}`)
+		o := auctionWorld()
+		o.Balance, o.Set.PlayingTicks = tc.balance, tc.ticks
+		o.Teams[0].Balance = tc.balance
+		ix := newIndex(o)
+		v := s.auctionView(o, ix)
+		if v.desperate {
+			t.Fatalf("%s: not desperate with 5 stores to come", tc.name)
+		}
+		cap, wc := s.bidCap(o, ix, &v, &o.Open[0]), s.m.workingCapital(ix)
+		if cap < 0 || (cap > 0 && cap > tc.balance-wc) {
+			t.Errorf("%s: cap %d with balance %d and working capital %d", tc.name, cap, tc.balance, wc)
+		}
+	}
+}
+
+func TestAuctionDoesNotBidWhenLeadingOrFull(t *testing.T) {
+	s := mustNew(t, "")
+	o := auctionWorld()
+	o.NowMs = o.Open[0].EndsAtMs - 100
+	o.Open[0].HighBid, o.Open[0].Leader = 700, "us"
+	if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("bid while leading: %v", acts)
+	}
+	o = auctionWorld()
+	o.NowMs = o.Open[0].EndsAtMs - 100
+	own(o, 1, 0, 200)
+	own(o, 2, 0, 200)
+	if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("bid with every slot filled: %v", acts)
+	}
+}
+
+func TestAuctionUsesRivalsPublicCashAndSlots(t *testing.T) {
+	// Every rival is full: the minimum valid bid wins.
+	s := mustNew(t, "")
+	o := auctionWorld()
+	o.NowMs = o.Open[0].EndsAtMs - 100
+	for i := 1; i < len(o.Teams); i++ {
+		o.Teams[i].Stores = 2
+	}
+	acts, _ := s.Act(o)
+	if b := kinds(acts, core.Bid); len(b) != 1 || b[0].Amount != 1 {
+		t.Fatalf("no eligible rival: %v", acts)
+	}
+	// The richest rival with a free slot has 900: never bid above 901.
+	s = mustNew(t, `{"snipeShade": 1}`)
+	o = auctionWorld()
+	o.NowMs = o.Open[0].EndsAtMs - 100
+	o.Teams[1].Balance, o.Teams[2].Balance, o.Teams[3].Balance = 900, 400, 50_000
+	o.Teams[3].Stores = 2
+	acts, _ = s.Act(o)
+	if b := kinds(acts, core.Bid); len(b) != 1 || b[0].Amount != 901 {
+		t.Fatalf("rivals' cash bound: %v", acts)
+	}
+}
+
+func TestAuctionNeverDNQ(t *testing.T) {
+	s := mustNew(t, "")
+	o := auctionWorld()
+	// Stores 1-3 sold to rivals, 4 on sale, 5 and 6 to come: no store yet and few chances left.
+	for i, id := range []int64{1, 2, 3} {
+		o.Stores[id-1].Owner = o.Teams[1+i].Name
+		o.Teams[1+i].Stores = 1
+		o.Closed = append(o.Closed, core.Round{ID: id, StoreID: id, Winner: o.Teams[1+i].Name})
+	}
+	o.Open[0].HighBid, o.Open[0].Leader = 30_000, "r1"
+	acts, _ := s.Act(o) // long before the deadline
+	b := kinds(acts, core.Bid)
+	if len(b) != 1 || b[0].Amount <= 30_000 {
+		t.Fatalf("desperate: must bid at once above the high bid: %v", acts)
+	}
+	// Accepted, then outbid: everything we can afford.
+	o.Why, o.NowMs = core.WhyResults, o.NowMs+600
+	o.Results = []core.Result{{Action: b[0], OK: true}}
+	o.Open[0].HighBid, o.Open[0].Leader = b[0].Amount+5_000, "r2"
+	acts, _ = s.Act(o)
+	b2 := kinds(acts, core.Bid)
+	wc := s.m.workingCapital(newIndex(o))
+	if len(b2) != 1 || b2[0].Amount != o.Balance-wc {
+		t.Fatalf("outbid at the last chances: want all-in %d, got %v", o.Balance-wc, acts)
+	}
+}
+
+func TestAuctionRefusedBidIsNotResentUnchanged(t *testing.T) {
+	s := mustNew(t, "")
+	o := auctionWorld()
+	o.NowMs = o.Open[0].EndsAtMs - 300
+	acts, _ := s.Act(o)
+	b := kinds(acts, core.Bid)
+	if len(b) != 1 {
+		t.Fatalf("%v", acts)
+	}
+	o.Why, o.NowMs = core.WhyResults, o.NowMs+600
+	o.Open[0].EndsAtMs += 5_000 // keep the round open for the test
+	o.Results = []core.Result{{Action: b[0], OK: false, Code: "BID_TOO_LOW"}}
+	for i := 0; i < 5; i++ {
+		if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
+			t.Fatalf("resent a refused bid on the same information: %v", acts)
+		}
+		o.Results = nil
+		o.NowMs += 600
+	}
+	// A broadcast with the real high bid: bid again if the cap allows, above it.
+	o.Open[0].HighBid, o.Open[0].Leader = b[0].Amount+10, "r1"
+	acts, _ = s.Act(o)
+	if nb := kinds(acts, core.Bid); len(nb) == 1 && nb[0].Amount <= b[0].Amount+10 {
+		t.Fatalf("bid not above the new high bid: %v", acts)
+	}
+	// A dead round stays dead.
+	o.Results = []core.Result{{Action: core.Action{Kind: core.Bid, Round: 10}, OK: false, Code: "ROUND_EXPIRED"}}
+	o.Open[0].HighBid++
+	if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("bid on an expired round: %v", acts)
+	}
+}
+
+func TestAuctionSeveralRoundsNeverOvercommit(t *testing.T) {
+	s := mustNew(t, `{"alpha": 5, "snipeShade": 1}`)
+	o := auctionWorld()
+	o.Set.Parallel, o.Set.PlayingTicks = true, 1800
+	end := o.NowMs + 10_000
+	o.Open = []core.Round{{ID: 10, StoreID: 4, EndsAtMs: end, Open: true}, {ID: 11, StoreID: 5, EndsAtMs: end, Open: true},
+		{ID: 12, StoreID: 6, EndsAtMs: end, Open: true}}
+	var total int64
+	seen := map[int64]bool{}
+	for now := o.NowMs; now < end; now += 50 {
+		o.NowMs = now
+		acts, _ := s.Act(o)
+		o.Results = nil
+		for _, a := range kinds(acts, core.Bid) {
+			if seen[a.Round] {
+				t.Fatalf("two bids on round %d", a.Round)
+			}
+			seen[a.Round] = true
+			total += a.Amount
+			o.Results = append(o.Results, core.Result{Action: a, OK: true})
+			for i := range o.Open {
+				if o.Open[i].ID == a.Round {
+					o.Open[i].HighBid, o.Open[i].Leader = a.Amount, "us"
+				}
+			}
+		}
+	}
+	if len(seen) != 2 {
+		t.Fatalf("with two slots we lead two rounds, got %v", seen)
+	}
+	if !seen[10] {
+		t.Fatalf("the two-zone store must be one of them: %v", seen)
+	}
+	if total > o.Balance {
+		t.Fatalf("committed %d with a balance of %d", total, o.Balance)
+	}
+}
+
+func TestShieldPriceAsSoonAsWeOwnAStore(t *testing.T) {
+	s := mustNew(t, "")
+	o := auctionWorld()
+	o.Stores[0].Owner = "us" // won round 1; no private feed during the auction
+	o.Teams[0].Stores = 1
+	acts, _ := s.Act(o)
+	p := kinds(acts, core.SetPrice)
+	if len(p) != 1 || p[0].Store != 1 || p[0].Price < 66 {
+		t.Fatalf("a store we own must get a price at or above the reservation price at once: %v", acts)
+	}
+	if acts, _ := s.Act(o); len(kinds(acts, core.SetPrice)) != 0 {
+		t.Fatalf("price sent twice: %v", acts)
+	}
+}
+
+// ---- supply ----
+
+func TestTickZeroProbeThenFirstContracts(t *testing.T) {
+	s := mustNew(t, "")
+	o := world()
+	o.Balance = 60_000
+	own(o, 1, 0, 133, 2, 3)
+	own(o, 4, 0, 133, 5)
+	acts, _ := s.Act(o)
+	signs := kinds(acts, core.Sign)
+	if len(signs) != 1 || signs[0].Dur != probeDur || signs[0].Qty != 1 || signs[0].Tag != probeTag ||
+		signs[0].Supplier != 1 || signs[0].Price != 18 {
+		t.Fatalf("tick 0 with an unknown cap: one probe, got %v", acts)
+	}
+	if len(kinds(acts, core.SetPrice)) != 0 {
+		t.Fatalf("the shield is already in force: %v", acts)
+	}
+	// Same tick, before the answer: nothing more.
+	o.Why = core.WhyResults
+	if acts, _ := s.Act(o); len(acts) != 0 {
+		t.Fatalf("while the probe is pending: %v", acts)
+	}
+	// The refusal names the cap.
+	o.Results = []core.Result{{Action: signs[0], OK: false, Code: "DURATION_LIMIT", Limit: 5}}
+	o.Set.MaxContractDur = 5
+	acts, _ = s.Act(o)
+	signs = kinds(acts, core.Sign)
+	stores := map[int64]int{}
+	var cost int64
+	for _, a := range signs {
+		stores[a.Store] += a.Qty
+		cost += a.Price * int64(a.Qty) * int64(a.Dur)
+		if a.Dur < 2 || a.Dur > 5 || a.Qty < 1 || a.Price < 18 || a.Tag == probeTag {
+			t.Fatalf("illegal first contract: %+v", a)
+		}
+	}
+	if stores[1] == 0 || stores[4] == 0 || cost > o.Balance {
+		t.Fatalf("first contracts for both stores within cash: %v cost %d", signs, cost)
+	}
+	if stores[4] <= stores[1] {
+		t.Fatalf("the two-zone store has more customers and needs more: %v", stores)
+	}
+	// Results arrive: no second round of contracts in the same tick.
+	o.Results = nil
+	for _, a := range signs {
+		o.Results = append(o.Results, core.Result{Action: a, OK: true, ContractID: 1})
+		o.Contracts = append(o.Contracts, core.Contract{ID: int64(100 + len(o.Contracts)), SupplierID: a.Supplier,
+			StoreID: a.Store, Qty: a.Qty, Price: a.Price, Duration: a.Dur, StartTick: -1, EndTick: int64(a.Dur),
+			Status: core.Queued, Tag: a.Tag})
+	}
+	if acts, _ := s.Act(o); len(kinds(acts, core.Sign)) != 0 {
+		t.Fatalf("signed twice in one tick: %v", acts)
+	}
+}
+
+func TestTickZeroWithKnownCapSignsAtOnce(t *testing.T) {
+	s := mustNew(t, "")
+	o := world()
+	o.Set.MaxContractDur, o.Set.PlayingTicks = 5, 50
+	own(o, 1, 0, -1, 2, 3)
+	acts, _ := s.Act(o)
+	signs := kinds(acts, core.Sign)
+	if len(signs) == 0 || signs[0].Dur != 5 || signs[0].Supplier != 1 || signs[0].Price != 19 {
+		t.Fatalf("tick 0: sign on the cheapest drill at listed+1 for the longest duration: %v", acts)
+	}
+	prices := kinds(acts, core.SetPrice)
+	if len(prices) != 1 || prices[0].Price < 66 {
+		t.Fatalf("no stock at tick 1: the price must be the shield: %v", acts)
+	}
+}
+
+func contractOf(id, store int64, qty, dur int, start, end int64) core.Contract {
+	st := core.Active
+	if start < 0 {
+		st = core.Queued
+	}
+	return core.Contract{ID: id, SupplierID: 1, StoreID: store, Qty: qty, Price: 19, Duration: dur,
+		StartTick: start, EndTick: end, Status: st}
+}
+
+func TestCancelExactlyAtEndTickMinusOne(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tick   int64
+		stock  int
+		params string
+		want   bool
+	}{
+		{"endTick-1, shelf covers the tick", 9, 200, "", true},
+		{"endTick-2: keep", 8, 200, "", false},
+		{"endTick-1 but the shelf would run dry", 9, 0, "", false},
+		{"switched off", 9, 200, `{"cancelLast": false}`, false},
+	} {
+		s := mustNew(t, tc.params)
+		o := world()
+		o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = tc.tick, 5, 50
+		own(o, 1, tc.stock, 45, 2, 3)
+		o.Contracts = []core.Contract{contractOf(7, 1, 40, 5, 6, 10)}
+		acts, _ := s.Act(o)
+		c := kinds(acts, core.Cancel)
+		if got := len(c) == 1 && c[0].Contract == 7; got != tc.want {
+			t.Errorf("%s: cancel=%v, actions %v", tc.name, got, acts)
+		}
+		if len(c) == 1 { // and never twice
+			o.Why = core.WhyResults
+			if acts, _ := s.Act(o); len(kinds(acts, core.Cancel)) != 0 {
+				t.Errorf("%s: cancelled twice", tc.name)
+			}
+		}
+	}
+}
+
+func TestRenewalKeepsTheFlowWithoutGap(t *testing.T) {
+	s := mustNew(t, "")
+	o := world()
+	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 8, 5, 50
+	own(o, 1, 120, 45, 2, 3)
+	// The contract ends at 10 and will be cancelled after tick 9: nothing arrives at tick 10 unless we sign now.
+	o.Contracts = []core.Contract{contractOf(7, 1, 100, 5, 6, 10)}
+	acts, _ := s.Act(o)
+	if n := len(kinds(acts, core.Sign)); n == 0 {
+		t.Fatalf("renewal must be signed two ticks before the flow stops: %v", acts)
+	}
+	// One tick earlier the flow at tick+2 is still there: nothing to sign.
+	s = mustNew(t, "")
+	o.Tick = 7
+	if acts, _ := s.Act(o); len(kinds(acts, core.Sign)) != 0 {
+		t.Fatalf("signed while the flow is covered: %v", acts)
+	}
+}
+
+func TestNoContractPastTheEndOfTheGame(t *testing.T) {
+	for _, tc := range []struct {
+		tick    int64
+		maxDur  int
+		wantAny bool
+	}{{40, 5, true}, {47, 3, true}, {48, 2, true}, {49, 0, false}, {50, 0, false}} {
+		s := mustNew(t, "")
+		o := world()
+		o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = tc.tick, 5, 50
+		own(o, 1, 0, 45, 2, 3)
+		acts, _ := s.Act(o)
+		signs := kinds(acts, core.Sign)
+		if (len(signs) > 0) != tc.wantAny {
+			t.Errorf("tick %d: signs %v", tc.tick, signs)
+		}
+		for _, a := range signs {
+			if a.Dur > tc.maxDur || tc.tick+int64(a.Dur) > 50 || a.Dur < 2 {
+				t.Errorf("tick %d: contract of %d ticks ends after the game", tc.tick, a.Dur)
+			}
+		}
+	}
+}
+
+func TestStaleQueuedContractIsCancelledAndDrillAvoided(t *testing.T) {
+	s := mustNew(t, "")
+	o := world()
+	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 3, 5, 50
+	own(o, 1, 0, 133, 2, 3)
+	o.Contracts = []core.Contract{contractOf(7, 1, 100, 5, -1, 7)} // submitted after tick 2, still queued after tick 3
+	acts, _ := s.Act(o)
+	if c := kinds(acts, core.Cancel); len(c) != 1 || c[0].Contract != 7 {
+		t.Fatalf("a short contract that missed its activation must be cancelled: %v", acts)
+	}
+	signs := kinds(acts, core.Sign)
+	if len(signs) == 0 {
+		t.Fatalf("and replaced: %v", acts)
+	}
+	for _, a := range signs {
+		if a.Supplier == 1 {
+			t.Fatalf("replacement on the drill that left us queued: %+v", a)
+		}
+	}
+	// A fresh queued contract (first activation still ahead) is left alone and counts as flow.
+	s = mustNew(t, "")
+	o.Tick = 2
+	if acts, _ := s.Act(o); len(kinds(acts, core.Cancel)) != 0 || len(kinds(acts, core.Sign)) > 1 {
+		t.Fatalf("fresh queued contract: %v", acts)
+	}
+}
+
+func TestNeverQueueBlindAndTranchesFitFreeCapacity(t *testing.T) {
+	s := mustNew(t, "")
+	o := world()
+	o.Set.MaxContractDur, o.Set.PlayingTicks = 5, 50
+	own(o, 4, 0, 133, 1, 5)
+	o.Suppliers[0].Used = 590 // 10 free on the cheap drill
+	o.Suppliers[1].Used = 700 // full
+	acts, _ := s.Act(o)
+	signs := kinds(acts, core.Sign)
+	if len(signs) < 2 {
+		t.Fatalf("want tranches over the drills with room: %v", acts)
+	}
+	for _, a := range signs {
+		free := map[int64]int{1: 10, 2: 0, 3: 700}[a.Supplier]
+		if a.Qty > free {
+			t.Fatalf("tranche of %d on a drill with %d free", a.Qty, free)
+		}
+	}
+	// Nothing free anywhere: no contract at first, a queued one after BlindAfterTicks empty ticks.
+	s = mustNew(t, "")
+	for i := range o.Suppliers {
+		o.Suppliers[i].Used = o.Suppliers[i].Capacity
+	}
+	for tick := int64(1); tick <= 3; tick++ {
+		o.Tick = tick
+		acts, _ := s.Act(o)
+		if n := len(kinds(acts, core.Sign)); (n > 0) != (tick >= 2) {
+			t.Fatalf("tick %d with no free capacity: %d contracts", tick, n)
+		}
+		if tick >= 2 {
+			break
+		}
+	}
+}
+
+func TestCashLimitAndShelfLimit(t *testing.T) {
+	s := mustNew(t, "")
+	o := world()
+	o.Set.MaxContractDur, o.Set.PlayingTicks = 30, 300
+	o.Balance = 2_000
+	own(o, 4, 0, 133, 1, 5)
+	acts, _ := s.Act(o)
+	var cost int64
+	for _, a := range kinds(acts, core.Sign) {
+		cost += a.Price * int64(a.Qty) * int64(a.Dur)
+		if a.Dur < 2 {
+			t.Fatalf("one-tick contract: %+v", a)
+		}
+	}
+	if cost == 0 || cost > o.Balance-s.p.CashReserve {
+		t.Fatalf("contracts for %d with %d in cash (reserve %d)", cost, o.Balance, s.p.CashReserve)
+	}
+	// A tiny shelf: what arrives at tick+2 must fit.
+	s = mustNew(t, "")
+	o = world()
+	o.Set.MaxContractDur, o.Set.PlayingTicks = 5, 50
+	own(o, 4, 0, 133, 1, 5)
+	o.Mine[0].Shelf, o.Stores[3].Shelf = 30, 30
+	acts, _ = s.Act(o)
+	qty := 0
+	for _, a := range kinds(acts, core.Sign) {
+		qty += a.Qty
+	}
+	ix := newIndex(o)
+	pl := s.plans(o, ix)[4]
+	if qty == 0 || qty > 30+pl.sales {
+		t.Fatalf("flow %d into a shelf of 30 with sales of %d", qty, pl.sales)
+	}
+}
+
+// ---- pricing ----
+
+func priceOf(t *testing.T, s *Spice, o *core.Obs, store int64) int64 {
+	t.Helper()
+	acts, _ := s.Act(o)
+	for _, a := range kinds(acts, core.SetPrice) {
+		if a.Store == store {
+			return a.Price
+		}
+	}
+	return s.currentPrice(newIndex(o), store)
+}
+
+func TestShieldOnEmptyShelfAndPriceWhenStockArrives(t *testing.T) {
+	s := mustNew(t, `{"probeTicks": 0}`)
+	o := world()
+	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 5, 5, 50
+	own(o, 1, 0, 45, 2, 3) // empty shelf, nothing arriving, and a normal price in force
+	if p := priceOf(t, s, o, 1); p < 66 {
+		t.Fatalf("empty shelf: price %d is below the reservation price", p)
+	}
+	// A delivery is due next tick: a selling price between cost and the reservation price.
+	s = mustNew(t, `{"probeTicks": 0}`)
+	o.Contracts = []core.Contract{contractOf(7, 1, 80, 5, 5, 9)}
+	o.Mine[0].Price = 133
+	p := priceOf(t, s, o, 1)
+	if c := s.m.unitCost(newIndex(o)); float64(p) <= c || p >= 66 {
+		t.Fatalf("price %d with cost %.1f and reservation 66", p, c)
+	}
+}
+
+func TestPriceFormula(t *testing.T) {
+	base := func(ticks int, tick int64, rivals ...int64) (*Spice, *core.Obs) {
+		s := mustNew(t, `{"probeTicks": 0}`)
+		o := world()
+		o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = tick, ticks/10, ticks
+		own(o, 1, 500, 1, rivals...)
+		o.Mine[0].Shelf = 1000
+		return s, o
+	}
+	// Alone in the zone: the monopoly price (R + c) / 2.
+	s, o := base(300, 10)
+	ix := newIndex(o)
+	pStar := int64(math.Round(s.m.monopolyPrice(ix)))
+	if p := priceOf(t, s, o, 1); p != pStar {
+		t.Fatalf("no rival: price %d, want p* %d", p, pStar)
+	}
+	// Rivals and a long game ahead: below p*, but never deeper than MaxUndercut under the zone average.
+	s, o = base(300, 10, 2, 3, 4)
+	p := priceOf(t, s, o, 1)
+	avg := s.p.PriorAvgFrac * 66
+	if p >= pStar || float64(p) < math.Floor(avg*(1-s.p.MaxUndercut)) {
+		t.Fatalf("rivals, long horizon: price %d (p* %d, zone average %.1f)", p, pStar, avg)
+	}
+	// The discount shrinks with the horizon and is gone on the last tick.
+	s, o = base(300, 290, 2, 3, 4)
+	pLate := priceOf(t, s, o, 1)
+	s, o = base(300, 299, 2, 3, 4)
+	pLast := priceOf(t, s, o, 1)
+	if !(p <= pLate && pLate <= pLast) || pLast != pStar {
+		t.Fatalf("horizon: early %d, late %d, last %d, p* %d", p, pLate, pLast, pStar)
+	}
+	// Reputation weight 0 = monopoly price.
+	s = mustNew(t, `{"probeTicks": 0, "repWeight": 0}`)
+	_, o = base(300, 10, 2, 3, 4)
+	if p := priceOf(t, s, o, 1); p != pStar {
+		t.Fatalf("repWeight 0: %d, want %d", p, pStar)
+	}
+	// At the rating cap: the highest price that holds the rating (zone average + 8 %), not lower.
+	s = mustNew(t, `{"probeTicks": 0, "repWeight": 5}`)
+	_, o = base(300, 10, 2, 3, 4)
+	o.Mine[0].Rating, o.Stores[0].Rating = 5, 5
+	s.m.track(1).avg = 30
+	if p := priceOf(t, s, o, 1); p != int64(math.Round(30*1.08)) {
+		t.Fatalf("at the rating cap with zone average 30: price %d", p)
+	}
+}
+
+func TestClearingPriceWhenStockIsShort(t *testing.T) {
+	s := mustNew(t, `{"probeTicks": 0, "clearMaxOverAvg": 1}`)
+	o := world()
+	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 49, 5, 50
+	own(o, 1, 20, 1) // alone: 400 customers, pool 600; only 20 units
+	p := priceOf(t, s, o, 1)
+	ix := newIndex(o)
+	per, _, _, _ := s.m.customers(ix, &o.Stores[0], 3)
+	if w := s.m.willing(ix, per, p); w > 20 || p >= 66 {
+		t.Fatalf("price %d leaves a willing demand of %d for 20 units", p, w)
+	}
+	if w := s.m.willing(ix, per, p-1); w <= 20 {
+		t.Fatalf("price %d is not the lowest clearing price", p)
+	}
+}
+
+func TestPriceSentOnlyWhenItChanges(t *testing.T) {
+	s := mustNew(t, `{"probeTicks": 0}`)
+	o := world()
+	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 20, 5, 50
+	own(o, 1, 500, 1)
+	o.Mine[0].Shelf = 1000
+	acts, _ := s.Act(o)
+	set := kinds(acts, core.SetPrice)
+	if len(set) != 1 {
+		t.Fatalf("%v", acts)
+	}
+	// Pending, then accepted and reported by the server: no repeat.
+	o.Why = core.WhyResults
+	if acts, _ := s.Act(o); len(kinds(acts, core.SetPrice)) != 0 {
+		t.Fatalf("repeat while pending: %v", acts)
+	}
+	o.Results = []core.Result{{Action: set[0], OK: true}}
+	o.Mine[0].Price = set[0].Price
+	if acts, _ := s.Act(o); len(kinds(acts, core.SetPrice)) != 0 {
+		t.Fatalf("repeat after acceptance: %v", acts)
+	}
+	o.Results, o.Why, o.Tick = nil, core.WhyTick, 21
+	if acts, _ := s.Act(o); len(kinds(acts, core.SetPrice)) != 0 {
+		t.Fatalf("same price next tick: %v", acts)
+	}
+}
+
+func TestProbePricesThenCalibratedDemand(t *testing.T) {
+	s := mustNew(t, "")
+	o := world()
+	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 5, 5, 50
+	own(o, 1, 250, 1)
+	o.Mine[0].Shelf = 1000
+	seen := map[int64]bool{}
+	const trueDpc, trueRes = 1.0, 80.0
+	for tick := int64(5); tick < 10; tick++ {
+		o.Tick, o.Results = tick, nil
+		acts, _ := s.Act(o)
+		for _, a := range kinds(acts, core.SetPrice) {
+			o.Mine[0].Price = a.Price
+			o.Results = append(o.Results, core.Result{Action: a, OK: true})
+		}
+		seen[o.Mine[0].Price] = true
+		o.Mine[0].Stock = 250 // the test restocks the shelf; sales = willing demand of 400 customers
+		sold := core.WillingDemand(400, trueDpc, o.Mine[0].Price, trueRes)
+		tr := s.m.track(1)
+		tr.prevStock = 250 + sold
+	}
+	if len(seen) < 2 {
+		t.Fatalf("no probe prices: %v", seen)
+	}
+	if !s.m.calibrated || math.Abs(s.m.dpc-trueDpc) > 0.05 || math.Abs(s.m.resv-trueRes) > 3 {
+		t.Fatalf("calibrated=%v dpc=%.3f reservation=%.1f", s.m.calibrated, s.m.dpc, s.m.resv)
+	}
+	if r := s.Report(); r["calibrated"] != 1 || r["units_sold"] <= 0 {
+		t.Fatalf("report: %v", r)
+	}
+}

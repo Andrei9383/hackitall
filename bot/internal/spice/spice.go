@@ -1,0 +1,272 @@
+// Package spice is our strategy: a world model plus three policies (auction, pricing, supply) that read one
+// parameter file. The reasoning is in team/strategy.md; the rules R1-R12 it cites are implemented here in
+// their simplest correct form (card #10). It depends only on core.
+package spice
+
+import (
+	"encoding/json"
+	"math/rand"
+
+	"hackitall/bot/internal/core"
+)
+
+func init() {
+	core.Register("spice", func(params json.RawMessage, seed int64) (core.Strategy, error) {
+		return New(params, seed)
+	})
+}
+
+// Spice plays one game for one house.
+type Spice struct {
+	p   Params
+	rng *rand.Rand // private source for any tie-break or jitter (none in v1)
+	m   *model
+	rep map[string]float64
+
+	// auction
+	bids      map[int64]*bidState
+	nextBidMs int64
+
+	// pricing
+	pendPrice  map[int64]int64 // SetPrice sent, result not seen
+	accPrice   map[int64]int64 // last price the server accepted
+	priceFails map[int64]int   // refusals since the last tick
+
+	// supply
+	probe         probeState
+	sent          []core.Action // Signs of the current tick that were not refused
+	seq           int
+	cancelSent    map[int64]bool
+	cancelTries   map[int64]int
+	cancelPenalty map[int64]float64
+	avoid         map[int64]int64 // supplier -> avoid until this tick
+	supplyDone    bool            // supply was decided for the current tick
+	supplyRuns    int
+	redo          bool // a refusal taught us something: decide supply again this tick
+
+	decTick   int64 // the tick the last PLAYING decision was made for; -1 = none
+	spendSeen bool
+}
+
+// New builds the strategy from a parameter object (nil or empty = defaults).
+func New(params json.RawMessage, seed int64) (*Spice, error) {
+	p, err := ParseParams(params)
+	if err != nil {
+		return nil, err
+	}
+	s := &Spice{
+		p: p, rng: rand.New(rand.NewSource(seed)), rep: map[string]float64{},
+		bids: map[int64]*bidState{}, pendPrice: map[int64]int64{}, accPrice: map[int64]int64{},
+		priceFails: map[int64]int{}, cancelSent: map[int64]bool{}, cancelTries: map[int64]int{},
+		cancelPenalty: map[int64]float64{}, avoid: map[int64]int64{}, decTick: -1,
+	}
+	s.m = newModel(&s.p)
+	return s, nil
+}
+
+func (s *Spice) Name() string { return "spice" }
+
+// Act: see core.Strategy. It never panics: on an internal error it returns no actions (prices and
+// contracts already on the server keep working) and counts the error in the report.
+func (s *Spice) Act(o *core.Obs) (acts []core.Action, wake int64) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.rep["panics"]++
+			acts, wake = nil, 0
+		}
+	}()
+	if o == nil {
+		return nil, 0
+	}
+	ix := newIndex(o)
+	s.results(o)
+	switch o.Phase {
+	case core.Auction:
+		acts = s.shieldOwned(ix)
+		bids, w := s.auction(o, ix)
+		acts, wake = append(acts, bids...), w
+	case core.Playing:
+		acts = s.playing(o, ix)
+	}
+	s.account(o, ix)
+	return acts, wake
+}
+
+// playing: once per tick digest what happened, then decide supply and prices. Later calls in the same tick
+// (results, timers) only finish what is still open: the duration probe, a refused contract, a price.
+func (s *Spice) playing(o *core.Obs, ix *index) []core.Action {
+	if len(ix.owned) == 0 {
+		return nil
+	}
+	if o.Tick != s.decTick {
+		s.observeTick(o, ix)
+		s.decTick = o.Tick
+		s.sent, s.supplyRuns, s.supplyDone, s.redo = nil, 0, false, false
+		for id := range s.priceFails {
+			delete(s.priceFails, id)
+		}
+		if !s.spendSeen && o.Set.StartingBalance > 0 {
+			s.spendSeen = true
+			if s.rep["auction_spend"] == 0 && o.Tick == 0 && len(o.Contracts) == 0 {
+				s.rep["auction_spend"] = float64(o.Set.StartingBalance - o.Balance)
+			}
+		}
+	}
+	plans := s.plans(o, ix)
+	var acts []core.Action
+	if !s.supplyDone || s.redo {
+		acts = append(acts, s.supply(o, ix, plans)...)
+	}
+	acts = append(acts, s.pricing(o, ix, plans)...)
+	s.remember(o, ix, plans)
+	return acts
+}
+
+// observeTick feeds the completed tick to the model and the report.
+func (s *Spice) observeTick(o *core.Obs, ix *index) {
+	consecutive := s.decTick >= 0 && o.Tick == s.decTick+1
+	from := s.shieldFrom(ix)
+	for _, id := range ix.owned {
+		t := s.m.track(id)
+		my := ix.mine[id]
+		if !consecutive || my == nil {
+			t.havePrev = false
+			continue
+		}
+		if t.havePrev && t.priceNext >= from {
+			s.rep["shield_ticks"]++
+		}
+		delivered := t.dueNext
+		sold, destroyed, out := s.m.observe(ix, id, my.Stock, my.Shelf, my.Rating, from)
+		if t.havePrev {
+			s.rep["units_sold"] += float64(sold)
+			s.rep["units_destroyed"] += float64(destroyed)
+			s.rep["units_delivered"] += float64(delivered - destroyed)
+			if out {
+				s.rep["stockout_ticks"]++
+			}
+		}
+	}
+	for i := range o.Contracts {
+		if o.Contracts[i].Status == core.Queued && o.Tick > o.Contracts[i].EndTick-int64(o.Contracts[i].Duration) {
+			s.rep["queued_ticks"]++
+		}
+	}
+}
+
+// remember stores what the next observation needs: stock, rating, incoming units, the price in force and
+// the customers of the next shopping.
+func (s *Spice) remember(o *core.Obs, ix *index, plans map[int64]*plan) {
+	for _, id := range ix.owned {
+		t, pl := s.m.track(id), plans[id]
+		if pl == nil || !pl.known {
+			t.havePrev = false
+			continue
+		}
+		t.havePrev = true
+		t.prevStock, t.prevRating = pl.stock, pl.rating
+		t.dueNext = s.dueNext(o, id)
+		t.priceNext = s.currentPrice(ix, id)
+		t.custNext = append(t.custNext[:0], pl.per...)
+		t.rivalsNext = pl.rivals
+	}
+}
+
+// results digests the outcomes of our earlier actions.
+func (s *Spice) results(o *core.Obs) {
+	for _, r := range o.Results {
+		if r.Limit > 0 {
+			s.m.learnedMaxDur = r.Limit
+		}
+		a := r.Action
+		switch a.Kind {
+		case core.Bid:
+			s.bidResult(o, r)
+		case core.SetPrice:
+			if p, ok := s.pendPrice[a.Store]; ok && p == a.Price {
+				delete(s.pendPrice, a.Store)
+			}
+			if r.OK {
+				s.accPrice[a.Store] = a.Price
+			} else {
+				s.priceFails[a.Store]++
+				s.rep["price_refused"]++
+			}
+		case core.Sign:
+			if a.Tag == probeTag {
+				s.probe.pending = false
+				continue
+			}
+			if r.OK {
+				s.rep["contracts_signed"]++
+				s.rep["contract_spend"] += float64(a.Price) * float64(a.Qty) * float64(a.Dur)
+				continue
+			}
+			s.rep["sign_refused"]++
+			for i := range s.sent {
+				if s.sent[i].Tag == a.Tag {
+					s.sent = append(s.sent[:i], s.sent[i+1:]...)
+					break
+				}
+			}
+			if r.Code == "DURATION_LIMIT" || r.Limit > 0 {
+				s.redo = true // the cap is known now: sign again with a legal duration
+			}
+		case core.Cancel:
+			if r.OK {
+				s.rep["cancels"]++
+				s.rep["cancel_penalty"] += s.cancelPenalty[a.Contract]
+			} else {
+				delete(s.cancelSent, a.Contract) // cancelTries stops a third attempt
+			}
+			delete(s.cancelPenalty, a.Contract)
+		}
+	}
+}
+
+// account keeps the report's snapshot values current.
+func (s *Spice) account(o *core.Obs, ix *index) {
+	s.rep["stores"] = float64(len(ix.owned))
+	var spend int64
+	for _, r := range o.Closed {
+		if r.Winner == o.Me && o.Me != "" {
+			spend += r.PricePaid
+		}
+	}
+	if spend > 0 {
+		s.rep["auction_spend"] = float64(spend)
+	}
+	s.rep["dpc"] = s.m.dpc
+	s.rep["reservation"] = s.m.reservation(ix)
+	if s.m.calibrated {
+		s.rep["calibrated"] = 1
+	}
+	t, _ := s.m.totalTicks(o)
+	s.rep["game_ticks"] = float64(t)
+	s.rep["max_dur"] = float64(s.m.maxDur(o))
+	if o.Phase == core.Playing || o.Phase == core.Finished {
+		stock, tail := 0, int64(0)
+		for _, my := range o.Mine {
+			stock += my.Stock
+		}
+		for i := range o.Contracts {
+			c := &o.Contracts[i]
+			start := c.StartTick
+			if c.Status != core.Active {
+				start = -1
+			}
+			tail += core.Refund(c.Price, c.Qty, c.Duration, start, c.EndTick, o.Tick, core.DefCancelPenaltyPct)
+		}
+		s.rep["end_stock"] = float64(stock)
+		s.rep["end_refund_tail"] = float64(tail)
+	}
+}
+
+// Report implements core.Reporter: counters for the leak report.
+func (s *Spice) Report() map[string]float64 {
+	out := make(map[string]float64, len(s.rep))
+	for k, v := range s.rep {
+		out[k] = v
+	}
+	return out
+}
