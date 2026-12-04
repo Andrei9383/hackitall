@@ -1,6 +1,7 @@
 // Command bot plays one house on a live server with any registered strategy.
 //
 //	bot --server http://host:8080 --api-key KEY --strategy ref --params p.json --set priceMargin=1.5 --ticks 200
+//	bot --server https://their.server --api-key KEY --check     identity, phase, settings, round trip, clock; exit 1 on a problem
 //
 // Any other --name value is a parameter override too: --price-margin 1.5 is --set priceMargin=1.5. That keeps
 // the reference bot's flags working and lets `lab --grid` pass strategy parameters through arena.py.
@@ -16,6 +17,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	_ "hackitall/bot/internal/all" // every strategy, by name
 	"hackitall/bot/internal/core"
@@ -40,6 +42,9 @@ func main() {
 	seed := fs.Int64("seed", 1, "seed for the strategy's random choices")
 	logLevel := fs.String("log-level", "info", "debug, info, warn or error")
 	exitOnFinish := fs.Bool("exit-on-finish", true, "exit when the game this process saw running finishes")
+	check := fs.Bool("check", false, "check the server and key (identity, phase, auction settings, round trip, clock offset), then exit: 0 = fit to play")
+	checkN := fs.Int("check-requests", 20, "--check: requests for the round-trip measurement")
+	checkStream := fs.Bool("check-stream", false, "--check: also open /stream for 5 s (replaces the stream of a bot already running with this key)")
 
 	args, extra := splitArgs(fs, os.Args[1:])
 	fs.Parse(args)
@@ -52,6 +57,17 @@ func main() {
 	if *apiKey == "" {
 		fmt.Fprintln(os.Stderr, "--api-key is required")
 		os.Exit(2)
+	}
+	if *check {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		problems := runCheck(ctx, *server, *apiKey, *checkN, *checkStream)
+		cancel()
+		if len(problems) > 0 {
+			fmt.Printf("CHECK FAILED: %d problem(s)\n", len(problems))
+			os.Exit(1)
+		}
+		fmt.Println("CHECK OK")
+		return
 	}
 	params, err := buildParams(*paramsFile, sets)
 	if err != nil {
