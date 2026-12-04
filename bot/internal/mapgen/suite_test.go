@@ -66,4 +66,24 @@ func TestSuiteTraits(t *testing.T) {
 	if p := get("duopolies"); p.MaxPerZone != 2 || p.MonopolyZones != 0 {
 		t.Errorf("duopolies: %+v", p)
 	}
+	// Realistic pack: 24 playable non-extreme maps spanning contested supply, price levels, and shelves.
+	reals, err := SelectSuite("realistic")
+	if err != nil || len(reals) != 24 {
+		t.Fatalf("realistic tag: got %d (err %v), want 24", len(reals), err)
+	}
+	if p := get("real-17"); p.CapacityRatio < 0.50 || p.CapacityRatio > 0.70 {
+		t.Errorf("real-17 should be mildly contested normal supply: %+v", p)
+	}
+	if p := get("real-19"); p.AvgPrice < 28 || p.AvgPrice > 42 {
+		t.Errorf("real-19 should have moderately higher wholesale prices: %+v", p)
+	}
+	if p := get("real-20"); p.AvgPrice < 10 || p.AvgPrice > 18 {
+		t.Errorf("real-20 should have moderately lower wholesale prices: %+v", p)
+	}
+	for _, e := range reals {
+		p := Describe(e.Build(1))
+		if p.DeadStores != 0 || p.EmptyZones != 0 || p.MonopolyZones != 0 {
+			t.Errorf("%s should be a clean playable map: %+v", e.Name, p)
+		}
+	}
 }
