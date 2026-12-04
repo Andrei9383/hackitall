@@ -94,7 +94,7 @@ func TestEventsToObs(t *testing.T) {
 	w.NoteAccepted(core.Action{Kind: core.Sign, Supplier: 5, Store: 1, Qty: 10, Price: 19, Dur: 5, Tag: "first"})
 	w.ApplyContracts(must[client.ContractsEvent](t, `{"contracts":[{"contractId":42,"supplierId":5,"supplierName":"S","storeId":1,"quantityPerTick":10,"offeredPrice":19,"durationTicks":5,"startTick":null,"endTick":5,"status":"QUEUED"}]}`))
 	o = w.Obs(core.WhyTick, 0, nil)
-	if o.Tick != 1 || o.Phase != core.Playing || o.Balance != 98000 {
+	if o.Tick != 1 || o.Phase != core.Playing || o.Balance != 98000-19*10*5 {
 		t.Fatalf("tick: %+v", o)
 	}
 	if len(o.Teams) != 2 || o.Teams[0].Stores != 1 || o.Teams[1].Stores != 1 || o.Teams[1].Class != "DNQ" {
@@ -136,4 +136,53 @@ func TestMapMembership(t *testing.T) {
 		t.Fatalf("map: %+v %+v", o.Stores, o.Zones)
 	}
 	w.ApplyMap(must[client.GameMap](t, `{"mapId":1,"data":null}`)) // no data: nothing changes
+}
+
+// Private fields are current right after accepted actions, whichever of the response and the contracts
+// event comes first.
+func TestAcceptedActions(t *testing.T) {
+	w := NewWorld()
+	w.ApplyMe(&client.TeamInfo{TeamName: "us", Balance: 10000})
+	w.ApplyTick(&client.TickEvent{Tick: 3, Phase: "PLAYING"})
+
+	// Response first: a provisional QUEUED contract, paid at once.
+	if id := w.NoteAccepted(core.Action{Kind: core.Sign, Supplier: 5, Store: 1, Qty: 10, Price: 20, Dur: 4, Tag: "a"}); id != 0 {
+		t.Fatalf("no id yet: %d", id)
+	}
+	o := w.Obs(core.WhyResults, 0, nil)
+	if o.Balance != 10000-800 || len(o.Contracts) != 1 || o.Contracts[0].ID >= 0 || o.Contracts[0].Status != core.Queued ||
+		o.Contracts[0].EndTick != 7 || o.Contracts[0].StartTick != -1 || o.Contracts[0].Tag != "a" {
+		t.Fatalf("provisional: %+v balance %d", o.Contracts, o.Balance)
+	}
+	w.ApplyContracts(must[client.ContractsEvent](t, `{"contracts":[{"contractId":9,"supplierId":5,"storeId":1,"quantityPerTick":10,"offeredPrice":20,"durationTicks":4,"startTick":null,"endTick":7,"status":"QUEUED"}]}`))
+	if o = w.Obs(core.WhyTick, 0, nil); len(o.Contracts) != 1 || o.Contracts[0].ID != 9 || o.Contracts[0].Tag != "a" {
+		t.Fatalf("real contract replaces the provisional one: %+v", o.Contracts)
+	}
+
+	// Event first: the response claims it and learns its id.
+	w.ApplyContracts(must[client.ContractsEvent](t, `{"contracts":[{"contractId":9,"supplierId":5,"storeId":1,"quantityPerTick":10,"offeredPrice":20,"durationTicks":4,"startTick":null,"endTick":7,"status":"QUEUED"},
+		{"contractId":10,"supplierId":6,"storeId":1,"quantityPerTick":5,"offeredPrice":21,"durationTicks":4,"startTick":null,"endTick":7,"status":"QUEUED"}]}`))
+	if id := w.NoteAccepted(core.Action{Kind: core.Sign, Supplier: 6, Store: 1, Qty: 5, Price: 21, Dur: 4, Tag: "b"}); id != 10 {
+		t.Fatalf("claimed id: %d", id)
+	}
+	if o = w.Obs(core.WhyResults, 0, nil); len(o.Contracts) != 2 || o.Contracts[1].Tag != "b" || o.Balance != 10000-800-420 {
+		t.Fatalf("claimed: %+v balance %d", o.Contracts, o.Balance)
+	}
+
+	// Cancel: gone at once, and a stale event does not bring it back.
+	w.NoteAccepted(core.Action{Kind: core.Cancel, Contract: 9})
+	w.ApplyContracts(must[client.ContractsEvent](t, `{"contracts":[{"contractId":9,"supplierId":5,"storeId":1,"quantityPerTick":10,"offeredPrice":20,"durationTicks":4,"startTick":null,"endTick":7,"status":"QUEUED"}]}`))
+	for _, c := range w.Obs(core.WhyTick, 0, nil).Contracts {
+		if c.ID == 9 {
+			t.Fatal("cancelled contract is back")
+		}
+	}
+
+	// A provisional contract the server never shows disappears after two ticks.
+	w.NoteAccepted(core.Action{Kind: core.Sign, Supplier: 7, Store: 1, Qty: 1, Price: 20, Dur: 4})
+	w.ApplyTick(&client.TickEvent{Tick: 6, Phase: "PLAYING"})
+	w.ApplyContracts(&client.ContractsEvent{})
+	if o = w.Obs(core.WhyTick, 0, nil); len(o.Contracts) != 0 {
+		t.Fatalf("stale provisional contract: %+v", o.Contracts)
+	}
 }
