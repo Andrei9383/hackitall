@@ -30,3 +30,30 @@ def test_go_bots_build_and_vet(tmp_path):
         toolchain.build_go(module, "./cmd/bot", tmp_path / module.name)
         subprocess.run([str(toolchain.go()), "vet", "./..."], cwd=module, env=toolchain.go_env(), check=True)
         subprocess.run([str(toolchain.go()), "test", "./..."], cwd=module, env=toolchain.go_env(), check=True)
+
+
+def test_set_params_become_strategy_overrides(monkeypatch):
+    monkeypatch.setenv("LAB_PARAM_SET_REPUTATION_WEIGHT", "0.5")
+    monkeypatch.setenv("LAB_PARAM_DEMAND_PER_CUSTOMER", "1.2")  # a game setting: not a bot flag
+    assert arena.bot_flags_from_env_and_args([]) == ["--set", "reputationWeight=0.5"]
+
+
+def test_zoo_field_deals_strategies_in_turn():
+    f = arena.make_field("zoo:whale,filler", 5, random.Random(1), 50)
+    assert [k for k, _ in f] == ["zoo-whale", "zoo-filler", "zoo-whale", "zoo-filler", "zoo-whale"]
+    assert f[1][1] == ["--strategy", "filler"]
+    assert [k for k, _ in arena.make_field("ref", 3, random.Random(1), 50)] == ["ref"] * 3
+
+
+def test_game_settings_are_init_fields():
+    src = (toolchain.GAME_SERVER / "src/main/java/com/hackathon/retail/dto/GameInitRequest.java").read_text()
+    for field in arena.GAME_SETTINGS.values():
+        assert f" {field}," in src or f" {field}\n" in src, field
+
+
+def test_mapgen_scenario_files(tmp_path):
+    zip_path, sc = arena.scenario_files(3, tmp_path)
+    import zipfile
+    names = set(zipfile.ZipFile(zip_path).namelist())
+    assert {"map.yaml", "stores.yaml", "zones.yaml", "suppliers.yaml"} <= names
+    assert sc["config"]["playingTicks"] > 0 and sc["houses"] >= 4
