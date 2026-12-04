@@ -72,7 +72,7 @@ export class Sim {
       'spice:1+vanilla-gemini-v2:2+vanilla-opus-v2:2+vanilla-gemini:2+vanilla-opus:2+sniper:1+whale:1+dumper:1+follower:1+halfres:1+bargain:1+flipper:1+filler:1+monopolist:1+profitmax:1'
     const ticks = process.env.VIZ_SHOWCASE_TICKS || '500'
     const args = ['--lineup', lineup, '--suite', 'finals40', '--preset', 'finals', '--ticks', ticks, '--games', String(games),
-      '--workers', String(workers), '--game-lines', '--curve-points', '40', '--seed', '1000']
+      '--workers', String(workers), '--game-lines', String(games), '--curve-points', '40', '--seed', '1000']
     this.showcase = { ...this.showcase, status: 'running', label: `showcase · finals40 · T${ticks} · ${games} games (main's code)`, started: Date.now(), error: null }
     try {
       const { bin, cwd } = await this.binary('')

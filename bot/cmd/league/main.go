@@ -68,7 +68,7 @@ func main() {
 	latency := flag.String("latency", "20-120", "one-way latency per house, ms: min-max (--preset arena: 1-5, the arena's localhost)")
 	jitter := flag.Int64("jitter", 10, "every message takes 0..this many ms more than the house's latency (random, in order)")
 	trace := flag.Bool("trace", false, "--out lines carry every tick's balances, scores, ratings and stock (use with --only: it is big)")
-	gameLines := flag.Bool("game-lines", false, "print one LAB_GAME {json} line per game (houses, auction, score curves): what viz/ draws")
+	gameLines := flag.Int("game-lines", 0, "print a LAB_GAME {json} line (houses, auction, score curves) for each of the first N games: what viz/ draws")
 	curvePoints := flag.Int("curve-points", 24, "with --game-lines: points of each house's score curve")
 	skew := flag.Int64("clock-skew", 10, "each house's estimate of the server clock is off by up to this many ms (uniform ±)")
 	mapVisible := flag.Bool("map-visible", false, "every store's zones are known before the auction")
@@ -206,7 +206,7 @@ func main() {
 					labels[i], labels[j] = labels[j], labels[i]
 				})
 				r, e := sim.Run(m, cfg, houses, sim.Options{Seed: gseed, MapVisible: *mapVisible, HideTicks: *hideTicks, JitterMs: *jitter,
-					Trace: *trace || (*gameLines && *curvePoints > 0)})
+					Trace: *trace || (gi < *gameLines && *curvePoints > 0)})
 				if e != nil {
 					mu.Lock()
 					firstErr = e
@@ -222,7 +222,7 @@ func main() {
 				}
 				g := &gameOut{Game: gi, Seed: gseed, Map: mapName, Config: cfg, Result: r, labels: labels,
 					Replay: fmt.Sprintf("%s --seed %d --only %d", replayBase, *seed, gi)}
-				if *gameLines {
+				if gi < *gameLines {
 					g.line = gameLine(g.Game, g.Seed, g.Map, g.Replay, r, *curvePoints)
 				}
 				if *trace {
@@ -329,9 +329,11 @@ func main() {
 	us := stats[order[0]]
 	m, ci := meanCI(us.perGame)
 	fmt.Println()
-	if *gameLines {
+	if *gameLines > 0 {
 		for _, r := range results {
-			fmt.Printf("LAB_GAME %s\n", r.line)
+			if r.line != nil {
+				fmt.Printf("LAB_GAME %s\n", r.line)
+			}
 		}
 		fmt.Println()
 	}
