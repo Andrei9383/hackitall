@@ -82,20 +82,23 @@ func TestPenaltyCalibrationRejectsNoise(t *testing.T) {
 // replacement unit cost. A queued contract that can no longer deliver is cancelled unless nothing comes back.
 func TestCancelDecisionByPenalty(t *testing.T) {
 	for _, tc := range []struct {
-		pen        int
-		last, dead bool
-	}{{0, true, true}, {20, true, true}, {50, false, true}, {100, false, false}} {
+		pen                int
+		last, dead, missed bool
+	}{{0, true, true, true}, {20, true, true, false}, {50, false, true, false}, {100, false, false, false}} {
 		s := mustNew(t, "")
 		knowPenalty(s, tc.pen)
 		o := endMinusOne()
 		o.Contracts = append(o.Contracts, contractOf(8, 1, 30, 5, -1, 11)) // submitted after tick 6: dead at 9
+		// Missed its first activation but could still deliver: an option worth keeping, unless cancels are free.
+		o.Contracts = append(o.Contracts, contractOf(12, 3, 30, 5, -1, 13))
 		acts, _ := s.Act(o)
 		got := map[int64]bool{}
 		for _, a := range kinds(acts, core.Cancel) {
 			got[a.Contract] = true
 		}
-		if got[7] != tc.last || got[8] != tc.dead {
-			t.Errorf("pen %d: cancel endTick-1 %v (want %v), dead queued %v (want %v)", tc.pen, got[7], tc.last, got[8], tc.dead)
+		if got[7] != tc.last || got[8] != tc.dead || got[12] != tc.missed {
+			t.Errorf("pen %d: cancel endTick-1 %v (want %v), dead queued %v (want %v), missed queued %v (want %v)",
+				tc.pen, got[7], tc.last, got[8], tc.dead, got[12], tc.missed)
 		}
 	}
 	// The planned cost of a unit follows the measured penalty.

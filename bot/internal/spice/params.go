@@ -125,6 +125,9 @@ type Params struct {
 	MaxQueueCancels int `json:"maxQueueCancels"`
 	// Last contracts of the game end at T+1 (refund value counted in the score) when the penalty is below 50%.
 	EndOverrun bool `json:"endOverrun"`
+	// When the measured penalty is at most FreeCancelPct, a queued contract costs (almost) nothing to cancel:
+	// a missed one is cancelled at once and offers carry no busy premium or escalation (queueing is free).
+	FreeCancelPct int `json:"freeCancelPct"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -183,6 +186,7 @@ func DefaultParams() Params {
 		TrancheQty:         80,
 		MaxQueueCancels:    2,
 		EndOverrun:         true,
+		FreeCancelPct:      5,
 	}
 }
 
@@ -208,7 +212,8 @@ func (p Params) validate() error {
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
 		p.FirstStoreBudgetFrac > 1, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
 		p.UncontestedPremium < 0, p.MaxPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
-		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0:
+		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
+		p.FreeCancelPct < 0, p.FreeCancelPct > 100:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

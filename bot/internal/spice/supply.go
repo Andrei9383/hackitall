@@ -398,9 +398,10 @@ func (s *Spice) offer(o *core.Obs, sp *core.Supplier, pc int64) int64 {
 		}
 	}
 	prem := s.p.UncontestedPremium
+	free := s.freeCancel()
 	if sp.Price <= pc {
 		prem = maxInt64(prem, s.p.OfferPremium)
-		if sp.Price < pc && sp.Capacity > 0 && float64(sp.Used) >= s.p.BusyUtil*float64(sp.Capacity) {
+		if !free && sp.Price < pc && sp.Capacity > 0 && float64(sp.Used) >= s.p.BusyUtil*float64(sp.Capacity) {
 			// A busy contested drill: the crowd there offers +1/+2.
 			prem = maxInt64(prem, minInt64(s.p.BusyPremium, pc-sp.Price))
 		}
@@ -409,7 +410,9 @@ func (s *Spice) offer(o *core.Obs, sp *core.Supplier, pc int64) int64 {
 		// Everyone signs at tick 0: outbid the +0/+1/+2 crowd, but never pay more than the clearing drill.
 		prem = maxInt64(prem, minInt64(s.p.Tick0Premium, pc-sp.Price))
 	}
-	prem = maxInt64(prem, x.bump[sp.ID])
+	if !free {
+		prem = maxInt64(prem, x.bump[sp.ID])
+	}
 	if prem > s.p.MaxPremium {
 		prem = s.p.MaxPremium
 	}
@@ -460,6 +463,11 @@ func (s *Spice) noteMiss(o *core.Obs, c *core.Contract) {
 
 // ---------------------------------------------------------------- cancels
 
+// freeCancel: the measured penalty is so low that a queued contract is a free option (cancel and re-sign).
+func (s *Spice) freeCancel() bool {
+	return s.penKnown() && s.sx.penHi <= s.p.FreeCancelPct
+}
+
 // penDecide is the penalty a cancel is decided on, and whether it is measured.
 func (s *Spice) penDecide() (int, bool) {
 	if s.penKnown() {
@@ -509,7 +517,7 @@ func (s *Spice) cancels(o *core.Obs, ix *index, plans map[int64]*plan) []core.Ac
 			if refund <= 0 || (x.penSamples > 0 && x.penLo >= 100) {
 				continue // nothing comes back: keep the option
 			}
-			if o.Tick >= c.EndTick-2 {
+			if o.Tick >= c.EndTick-2 || s.freeCancel() {
 				// Activating next tick it would deliver once at most, for its whole duration: worthless.
 				cancel(c, "queued", refund)
 				continue
@@ -544,7 +552,8 @@ func (s *Spice) cancels(o *core.Obs, ix *index, plans map[int64]*plan) []core.Ac
 			if pl.shelf > 0 && pl.shelf-without < units {
 				units = maxInt(0, pl.shelf-without)
 			}
-			per := repCost
+			// Replacing it costs at least what this contract costs per delivered unit (same drill, same terms).
+			per := math.Max(repCost, float64(c.Price)*s.m.costFactor(c.Duration))
 			if knownT && int(c.EndTick) >= total {
 				per = float64(ix.minPrice)
 			}

@@ -42,7 +42,7 @@ type Spice struct {
 	avoid         map[int64]int64 // supplier -> avoid until this tick
 	supplyDone    bool            // supply was decided for the current tick
 	supplyRuns    int
-	redo          bool // a refusal taught us something: decide supply again this tick
+	redo          bool    // a refusal taught us something: decide supply again this tick
 	sx            supplyX // card #21: penalty calibration, offer escalation, diagnostics (supply.go)
 
 	decTick   int64 // the tick the last PLAYING decision was made for; -1 = none

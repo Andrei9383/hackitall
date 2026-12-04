@@ -48,5 +48,6 @@
   "freeSlack": 0.1,
   "trancheQty": 80,
   "maxQueueCancels": 2,
-  "endOverrun": true
+  "endOverrun": true,
+  "freeCancelPct": 5
 }
