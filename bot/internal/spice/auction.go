@@ -475,7 +475,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 				hi = max(r.HighBid, b.refused)
 				s.rep["recoveries"]++
 			}
-			if a, ok := shadeBid(v.rivalBids, v.pp.qual(c.d.val), float64(hi), floor, cap); ok {
+			if a, ok := shadeBid(v.rivalBids, v.pp.qual(c.d.val), float64(hi), floor, cap); ok && s.p.ShadeFromBids {
 				amount = a
 				break
 			}

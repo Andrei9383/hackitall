@@ -53,6 +53,9 @@ type Params struct {
 	PriceMarkup float64 `json:"priceMarkup"`
 	// ... and sits this far between that and our cap (0 = the room price, 1 = the cap).
 	SnipeShade float64 `json:"snipeShade"`
+	// Bid the amount that maximizes P(win) x (cap - bid) against the competing bids of the last rounds
+	// (false: fixed SnipeShade / RecoveryShade).
+	ShadeFromBids bool `json:"shadeFromBids"`
 	// After we led and were outbid, bid again (an ascending fight up to our cap); false = only when urgent.
 	OutbidRecovery bool `json:"outbidRecovery"`
 	// After a refusal or being outbid: the next bid sits this far between the high bid and our cap.
@@ -170,6 +173,7 @@ func DefaultParams() Params {
 		DNQPenalty:              3,
 		PriceMarkup:             1,
 		SnipeShade:              0.3,
+		ShadeFromBids:           true,
 		OutbidRecovery:          false,
 		RecoveryShade:           0.5,
 		SnipeLeadMs:             500,

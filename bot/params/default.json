@@ -16,6 +16,7 @@
   "dnqPenalty": 3,
   "priceMarkup": 1,
   "snipeShade": 0.3,
+  "shadeFromBids": true,
   "outbidRecovery": false,
   "recoveryShade": 0.5,
   "snipeLeadMs": 500,
