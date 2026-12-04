@@ -3,12 +3,13 @@
 // first), with the longest contracts its cash allows, far beyond its own demand. What its shelves cannot
 // hold is destroyed; the point is that nobody else gets the cheap supply and must queue or buy dearer.
 //
-// Otherwise a competent house (advkit): late value bids, profit-maximizing price, and normal supply when
-// it cannot afford to corner.
+// Otherwise a competent house: the brain (advkit, vanilla-opus-v2 by default) plays the whole game, with
+// its own normal supply; it does not see the corner contracts (only the cash they took).
 package cornerer
 
 import (
 	"encoding/json"
+	"math/rand"
 	"sort"
 
 	"hackitall/bot/internal/core"
@@ -17,27 +18,34 @@ import (
 
 // Params of cornerer.
 type Params struct {
-	advkit.Auction
+	advkit.Common
 	Drills  int     `json:"drills"`  // corner up to this many of the cheapest drills
 	Premium int64   `json:"premium"` // offered price = listed + premium; 0 = a random 2..4 per copy
 	Keep    float64 `json:"keep"`    // cash never spent on cornering, share of the starting cash
+	Chunks  int     `json:"chunks"`  // split each store's share of a drill into this many contracts
 }
 
 type bot struct {
-	advkit.House
-	p   Params
-	end int64 // tick the current corner contracts end (0 = none)
+	advkit.Marks
+	p      Params
+	brain  core.Strategy
+	rng    *rand.Rand
+	end    int64          // tick the current corner contracts end (0 = none)
+	cancel map[int64]bool // stuck corner contracts already cancelled
 }
+
+const tag = "corner"
 
 func init() {
 	core.Register("cornerer", func(raw json.RawMessage, seed int64) (core.Strategy, error) {
-		p := Params{Auction: advkit.DefAuction(), Drills: 2, Keep: 0.05}
+		p := Params{Common: advkit.DefCommon(), Drills: 2, Keep: 0.05, Chunks: 3}
 		if err := advkit.Decode(raw, &p); err != nil {
 			return nil, err
 		}
-		b := &bot{House: advkit.NewHouse(seed, p.Auction)}
+		b := &bot{Marks: advkit.NewMarks(), brain: advkit.NewBrain(p.Common, seed), cancel: map[int64]bool{},
+			rng: rand.New(rand.NewSource(seed))}
 		if p.Premium <= 0 {
-			p.Premium = 2 + b.Rng.Int63n(3)
+			p.Premium = 2 + b.rng.Int63n(3)
 		}
 		b.p = p
 		return b, nil
@@ -54,7 +62,7 @@ type grab struct {
 // corner signs, for each of the cheapest drills, its free capacity (counting our own contracts that end
 // now as free), split over our stores, all with one duration: the longest the cash allows.
 func (b *bot) corner(o *core.Obs) []core.Action {
-	maxDur := b.MaxDur(o)
+	maxDur := o.Set.MaxContractDur
 	if maxDur < 2 || len(o.Mine) == 0 || (b.end > 0 && o.Tick+1 < b.end) {
 		return nil
 	}
@@ -107,17 +115,21 @@ func (b *bot) corner(o *core.Obs) []core.Action {
 	}
 	var acts []core.Action
 	units := 0
+	parts := len(o.Mine) * b.p.Chunks // chunks: a rival's unit taken first no longer blocks the whole order
+	if parts < 1 {
+		parts = 1
+	}
 	for _, g := range gs {
 		left := g.qty
-		for i, m := range o.Mine {
-			q := left / (len(o.Mine) - i)
+		for i := 0; i < parts; i++ {
+			q := left / (parts - i)
 			if q < 1 {
 				continue
 			}
 			left -= q
 			units += q
-			acts = append(acts, core.Action{Kind: core.Sign, Supplier: g.sp.ID, Store: m.ID, Qty: q,
-				Price: g.sp.Price + b.p.Premium, Dur: dur, Tag: "corner"})
+			acts = append(acts, core.Action{Kind: core.Sign, Supplier: g.sp.ID, Store: o.Mine[i%len(o.Mine)].ID, Qty: q,
+				Price: g.sp.Price + b.p.Premium, Dur: dur, Tag: tag})
 		}
 	}
 	if len(acts) > 0 {
@@ -129,24 +141,18 @@ func (b *bot) corner(o *core.Obs) []core.Action {
 }
 
 func (b *bot) Act(o *core.Obs) ([]core.Action, int64) {
-	b.Observe(o)
-	if len(o.Suppliers) == 0 {
-		return nil, 0
-	}
-	acts := b.Prices(o, func(m core.MyStore) int64 { return advkit.Price(o, m.ID) })
-	switch o.Phase {
-	case core.Auction:
-		a, wake := b.Bids(o)
-		return append(acts, a...), wake
-	case core.Playing:
+	var acts []core.Action
+	if o.Phase == core.Playing && len(o.Suppliers) > 0 {
 		b.NoteNeighbours(o, advkit.MyIDs(o))
-		if c := b.corner(o); len(c) > 0 {
-			return append(acts, c...), 0
+		for _, c := range o.Contracts { // a chunk still queued two ticks after signing may expire unpaid: 80 % back
+			if c.Tag == tag && c.Status == core.Queued && o.Tick > c.EndTick-int64(c.Duration)+1 && !b.cancel[c.ID] {
+				b.cancel[c.ID] = true
+				b.C["cornerCancels"]++
+				acts = append(acts, core.Action{Kind: core.Cancel, Contract: c.ID, Tag: tag})
+			}
 		}
-		if b.MaxDur(o) == 0 {
-			return append(acts, b.Probe(o)...), 0
-		}
-		return append(acts, b.Supply(o, func(id int64) int64 { return advkit.Price(o, id) }, advkit.Supply())...), 0
+		acts = append(acts, b.corner(o)...) // before the brain's contracts: the corner is paid first
 	}
-	return acts, 0
+	a, wake := b.brain.Act(advkit.Hide(o, tag))
+	return append(acts, a...), wake
 }

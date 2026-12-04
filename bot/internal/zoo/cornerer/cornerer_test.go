@@ -34,7 +34,7 @@ func TestCorners(t *testing.T) {
 	acts, _ := s.Act(o)
 	units, cost := 0, int64(0)
 	for _, a := range acts {
-		if a.Kind != core.Sign {
+		if a.Kind != core.Sign || a.Tag != "corner" {
 			continue
 		}
 		if a.Supplier == 1 {

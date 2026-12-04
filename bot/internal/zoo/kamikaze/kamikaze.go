@@ -4,7 +4,8 @@
 // It loses money on every unit (bought at ~20, sold at 2): it spreads its cash over the game (Horizon) so
 // that the bombing lasts.
 //
-// Otherwise a competent house (advkit): late value bids, rolling supply.
+// The auction is the brain's (advkit, vanilla-opus-v2 by default); in PLAYING it runs its own prices and
+// a paced rolling supply (advkit.House).
 package kamikaze
 
 import (
@@ -18,24 +19,26 @@ import (
 
 // Params of kamikaze.
 type Params struct {
-	advkit.Auction
+	advkit.Common
 	Price   int64   `json:"price"`   // selling price; 0 = a random 1..3 per copy
 	Horizon float64 `json:"horizon"` // spread the cash over this share of the remaining game (0 = spend it all at once)
-	Stock   float64 `json:"stock"`   // order this multiple of the expected sales at that price
+	Stock   float64 `json:"stock"`   // order at most this multiple of the expected sales at that price
 }
 
 type bot struct {
-	advkit.House
-	p Params
+	*advkit.House
+	advkit.Marks
+	p     Params
+	brain core.Strategy
 }
 
 func init() {
 	core.Register("kamikaze", func(raw json.RawMessage, seed int64) (core.Strategy, error) {
-		p := Params{Auction: advkit.DefAuction(), Horizon: 1, Stock: 1.0}
+		p := Params{Common: advkit.DefCommon(), Horizon: 1, Stock: 1.0}
 		if err := advkit.Decode(raw, &p); err != nil {
 			return nil, err
 		}
-		b := &bot{House: advkit.NewHouse(seed, p.Auction)}
+		b := &bot{House: advkit.NewHouse(seed, p.Auction), Marks: advkit.NewMarks(), brain: advkit.NewBrain(p.Common, seed)}
 		if p.Price <= 0 {
 			p.Price = 1 + b.Rng.Int63n(3)
 		}
@@ -76,8 +79,8 @@ func (b *bot) Act(o *core.Obs) ([]core.Action, int64) {
 	acts := b.Prices(o, func(core.MyStore) int64 { return b.p.Price })
 	switch o.Phase {
 	case core.Auction:
-		a, wake := b.Bids(o)
-		return append(acts, a...), wake
+		a, wake := b.brain.Act(o)
+		return append(acts, advkit.Drop(a, func(a core.Action) bool { return a.Kind == core.SetPrice })...), wake
 	case core.Playing:
 		b.NoteNeighbours(o, advkit.MyIDs(o))
 		s := advkit.Supply()
