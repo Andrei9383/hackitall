@@ -4,7 +4,8 @@
 // (avg − p)/avg goes far below zero and their ratings collapse, while the free store climbs to the cap.
 //
 // Otherwise a competent house (advkit): late value bids, profit-maximizing price on its other store, and
-// it keeps the free store stocked as if it were selling normally (sized for the demand at price 0).
+// it stocks the free store as if it sold at that price too (the bug is only the missing price): the
+// stock sells out at once for nothing, so every unit it buys there is a loss of its cost.
 package unpriced
 
 import (
@@ -40,14 +41,6 @@ func (b *bot) Name() string { return "unpriced" }
 
 func (b *bot) isFree(id int64) bool { return b.p.All || id == b.free }
 
-// price is what the store sells at: 0 for the free store (for sizing its orders), else the competent price.
-func (b *bot) price(o *core.Obs, id int64) int64 {
-	if b.isFree(id) {
-		return 0
-	}
-	return advkit.Price(o, id)
-}
-
 func (b *bot) Act(o *core.Obs) ([]core.Action, int64) {
 	b.Observe(o)
 	if b.free == 0 && len(o.Mine) > 0 {
@@ -69,12 +62,12 @@ func (b *bot) Act(o *core.Obs) ([]core.Action, int64) {
 			if b.isFree(m.ID) {
 				free = append(free, m.ID)
 				if m.Price < 0 {
-					b.C["freeTicks"] = float64(o.Tick)
+					b.C["lastFreeTick"] = float64(o.Tick)
 				}
 			}
 		}
 		b.NoteNeighbours(o, free)
-		return append(acts, b.Supply(o, func(id int64) int64 { return b.price(o, id) }, advkit.Supply())...), 0
+		return append(acts, b.Supply(o, func(id int64) int64 { return advkit.Price(o, id) }, advkit.Supply())...), 0
 	}
 	return acts, 0
 }
