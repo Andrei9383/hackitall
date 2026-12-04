@@ -1,0 +1,470 @@
+{
+ "name": "cheap-pebble",
+ "stores": [
+  {
+   "name": "Dune Depot",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Ember Salt Shop",
+   "shelfCapacity": 300
+  },
+  {
+   "name": "Viper Bazaar",
+   "shelfCapacity": 300
+  },
+  {
+   "name": "Amber Trading Post",
+   "shelfCapacity": 390
+  },
+  {
+   "name": "Gazelle Outfitter",
+   "shelfCapacity": 270
+  },
+  {
+   "name": "Kestrel Outfitter",
+   "shelfCapacity": 520
+  },
+  {
+   "name": "Mirage Outfitter",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Viper Exchange",
+   "shelfCapacity": 280
+  },
+  {
+   "name": "Sunwake Salt Shop",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Basalt Trading Post",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Amber Exchange",
+   "shelfCapacity": 520
+  },
+  {
+   "name": "Gazelle Trading Post",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Ember Depot",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Ochre Waystation",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Salt Exchange",
+   "shelfCapacity": 320
+  },
+  {
+   "name": "Salt Trading Post",
+   "shelfCapacity": 440
+  },
+  {
+   "name": "Kestrel Bazaar",
+   "shelfCapacity": 390
+  },
+  {
+   "name": "Flint Salt Shop",
+   "shelfCapacity": 320
+  },
+  {
+   "name": "Juniper Salt Shop",
+   "shelfCapacity": 490
+  },
+  {
+   "name": "Viper Waystation",
+   "shelfCapacity": 270
+  },
+  {
+   "name": "Saffron Market",
+   "shelfCapacity": 490
+  },
+  {
+   "name": "Viper Market",
+   "shelfCapacity": 410
+  },
+  {
+   "name": "Cinder Exchange",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Sunwake Waystation",
+   "shelfCapacity": 510
+  },
+  {
+   "name": "Juniper Waystation",
+   "shelfCapacity": 410
+  },
+  {
+   "name": "Hoopoe Bazaar",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Salt Depot",
+   "shelfCapacity": 260
+  },
+  {
+   "name": "Saffron Exchange",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Amber Outfitter",
+   "shelfCapacity": 330
+  },
+  {
+   "name": "Cinder Salt Shop",
+   "shelfCapacity": 340
+  },
+  {
+   "name": "Kestrel Salt Shop",
+   "shelfCapacity": 290
+  },
+  {
+   "name": "Sunwake Bazaar",
+   "shelfCapacity": 320
+  },
+  {
+   "name": "Lantern Bazaar",
+   "shelfCapacity": 350
+  },
+  {
+   "name": "Wadi Trading Post",
+   "shelfCapacity": 260
+  },
+  {
+   "name": "Umber Bazaar",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Wadi Exchange",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Thorn Waystation",
+   "shelfCapacity": 250
+  },
+  {
+   "name": "Basalt Outfitter",
+   "shelfCapacity": 340
+  },
+  {
+   "name": "Wadi Bazaar",
+   "shelfCapacity": 260
+  },
+  {
+   "name": "Thorn Market",
+   "shelfCapacity": 440
+  },
+  {
+   "name": "Cinder Market",
+   "shelfCapacity": 470
+  },
+  {
+   "name": "Saffron Trading Post",
+   "shelfCapacity": 290
+  },
+  {
+   "name": "Amber Bazaar",
+   "shelfCapacity": 270
+  },
+  {
+   "name": "Gazelle Exchange",
+   "shelfCapacity": 490
+  },
+  {
+   "name": "Ochre Outfitter",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Gazelle Bazaar",
+   "shelfCapacity": 390
+  },
+  {
+   "name": "Hoopoe Market",
+   "shelfCapacity": 500
+  },
+  {
+   "name": "Lantern Trading Post",
+   "shelfCapacity": 260
+  },
+  {
+   "name": "Viper Salt Shop",
+   "shelfCapacity": 360
+  },
+  {
+   "name": "Kestrel Exchange",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Saffron Depot",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Hoopoe Outfitter",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Dune Market",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Juniper Depot",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Kestrel Waystation",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Flint Trading Post",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Wadi Outfitter",
+   "shelfCapacity": 270
+  },
+  {
+   "name": "Lantern Market",
+   "shelfCapacity": 270
+  },
+  {
+   "name": "Kestrel Market",
+   "shelfCapacity": 290
+  },
+  {
+   "name": "Umber Market",
+   "shelfCapacity": 340
+  }
+ ],
+ "zones": [
+  {
+   "name": "Juniper Plateau",
+   "population": 280,
+   "stores": [
+    "Sunwake Waystation",
+    "Saffron Market",
+    "Gazelle Outfitter",
+    "Viper Exchange"
+   ]
+  },
+  {
+   "name": "Sunwake Basin",
+   "population": 520,
+   "stores": [
+    "Hoopoe Market",
+    "Saffron Market",
+    "Ochre Outfitter",
+    "Amber Exchange"
+   ]
+  },
+  {
+   "name": "Hoopoe Basin",
+   "population": 500,
+   "stores": [
+    "Dune Depot",
+    "Wadi Exchange",
+    "Cinder Market",
+    "Kestrel Outfitter"
+   ]
+  },
+  {
+   "name": "Gazelle Cistern",
+   "population": 370,
+   "stores": [
+    "Ember Depot",
+    "Thorn Market",
+    "Cinder Salt Shop",
+    "Kestrel Outfitter"
+   ]
+  },
+  {
+   "name": "Viper Basin",
+   "population": 410,
+   "stores": [
+    "Flint Trading Post",
+    "Thorn Market",
+    "Kestrel Exchange",
+    "Dune Market"
+   ]
+  },
+  {
+   "name": "Cinder Hollow",
+   "population": 500,
+   "stores": [
+    "Sunwake Waystation",
+    "Juniper Salt Shop",
+    "Gazelle Exchange",
+    "Hoopoe Outfitter"
+   ]
+  },
+  {
+   "name": "Flint Basin",
+   "population": 370,
+   "stores": [
+    "Gazelle Bazaar",
+    "Cinder Exchange",
+    "Lantern Bazaar",
+    "Saffron Depot"
+   ]
+  },
+  {
+   "name": "Kestrel Refuge",
+   "population": 420,
+   "stores": [
+    "Umber Bazaar",
+    "Salt Trading Post",
+    "Cinder Exchange",
+    "Saffron Exchange",
+    "Saffron Depot"
+   ]
+  },
+  {
+   "name": "Gazelle Reach",
+   "population": 270,
+   "stores": [
+    "Salt Depot",
+    "Lantern Market",
+    "Kestrel Market",
+    "Wadi Trading Post"
+   ]
+  },
+  {
+   "name": "Cinder Reach",
+   "population": 400,
+   "stores": [
+    "Hoopoe Bazaar",
+    "Basalt Trading Post",
+    "Viper Salt Shop",
+    "Viper Market"
+   ]
+  },
+  {
+   "name": "Hoopoe Cistern",
+   "population": 330,
+   "stores": [
+    "Sunwake Bazaar",
+    "Basalt Outfitter",
+    "Amber Outfitter",
+    "Viper Bazaar"
+   ]
+  },
+  {
+   "name": "Flint Hollow",
+   "population": 400,
+   "stores": [
+    "Hoopoe Bazaar",
+    "Salt Trading Post",
+    "Sunwake Salt Shop",
+    "Mirage Outfitter"
+   ]
+  },
+  {
+   "name": "Gazelle Ridge",
+   "population": 250,
+   "stores": [
+    "Wadi Bazaar",
+    "Amber Bazaar",
+    "Lantern Trading Post",
+    "Dune Market"
+   ]
+  },
+  {
+   "name": "Ember Refuge",
+   "population": 310,
+   "stores": [
+    "Umber Market",
+    "Flint Salt Shop",
+    "Kestrel Salt Shop",
+    "Salt Exchange"
+   ]
+  },
+  {
+   "name": "Flint Cistern",
+   "population": 420,
+   "stores": [
+    "Juniper Waystation",
+    "Basalt Trading Post",
+    "Juniper Depot",
+    "Gazelle Trading Post"
+   ]
+  },
+  {
+   "name": "Ochre Reach",
+   "population": 250,
+   "stores": [
+    "Viper Waystation",
+    "Wadi Exchange",
+    "Thorn Waystation",
+    "Viper Market"
+   ]
+  },
+  {
+   "name": "Basalt Hollow",
+   "population": 410,
+   "stores": [
+    "Kestrel Bazaar",
+    "Amber Trading Post",
+    "Ochre Waystation",
+    "Kestrel Waystation"
+   ]
+  },
+  {
+   "name": "Saffron Plateau",
+   "population": 290,
+   "stores": [
+    "Saffron Trading Post",
+    "Flint Salt Shop",
+    "Ember Salt Shop",
+    "Wadi Outfitter"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Salt Supply Cooperative",
+   "pricePerUnit": 20,
+   "capacityPerTick": 1642
+  },
+  {
+   "name": "Kestrel Carriers",
+   "pricePerUnit": 9,
+   "capacityPerTick": 251
+  },
+  {
+   "name": "Amber Trade Combine",
+   "pricePerUnit": 25,
+   "capacityPerTick": 2053
+  },
+  {
+   "name": "Ember Carriers",
+   "pricePerUnit": 19,
+   "capacityPerTick": 1560
+  },
+  {
+   "name": "Basalt Spice Company",
+   "pricePerUnit": 18,
+   "capacityPerTick": 1478
+  },
+  {
+   "name": "Dune Trade Combine",
+   "pricePerUnit": 25,
+   "capacityPerTick": 2053
+  },
+  {
+   "name": "Umber Supply Cooperative",
+   "pricePerUnit": 22,
+   "capacityPerTick": 1806
+  },
+  {
+   "name": "Saffron Carriers",
+   "pricePerUnit": 21,
+   "capacityPerTick": 1724
+  }
+ ]
+}

@@ -1,0 +1,298 @@
+{
+ "name": "odd-names",
+ "stores": [
+  {
+   "name": "Ünïcødé Bazaar ☀",
+   "shelfCapacity": 410
+  },
+  {
+   "name": "O'Brien's \"Spice\" Shop",
+   "shelfCapacity": 350
+  },
+  {
+   "name": "Key: Value Market",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "# Not A Comment",
+   "shelfCapacity": 440
+  },
+  {
+   "name": "- Dash Depot",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "123",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "0",
+   "shelfCapacity": 330
+  },
+  {
+   "name": "true",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "null",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Tab\tStore",
+   "shelfCapacity": 410
+  },
+  {
+   "name": "Back\\slash Post",
+   "shelfCapacity": 330
+  },
+  {
+   "name": "Ω",
+   "shelfCapacity": 390
+  },
+  {
+   "name": "Sand \u0026 Salt \u003cb\u003eMarket\u003c/b\u003e",
+   "shelfCapacity": 350
+  },
+  {
+   "name": "LongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLong",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "名前の店",
+   "shelfCapacity": 280
+  },
+  {
+   "name": "Comma, Shop",
+   "shelfCapacity": 410
+  },
+  {
+   "name": "[Bracket] {Brace}",
+   "shelfCapacity": 360
+  },
+  {
+   "name": "Emoji 🐪 Caravan",
+   "shelfCapacity": 300
+  },
+  {
+   "name": "Dune Salt Shop",
+   "shelfCapacity": 520
+  },
+  {
+   "name": "DUNE SALT SHOP",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Ember Waystation",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Viper Salt Shop",
+   "shelfCapacity": 440
+  },
+  {
+   "name": "Gazelle Bazaar",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Mirage Trading Post",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Ochre Exchange",
+   "shelfCapacity": 350
+  },
+  {
+   "name": "Wadi Waystation",
+   "shelfCapacity": 510
+  },
+  {
+   "name": "Amber Salt Shop",
+   "shelfCapacity": 260
+  },
+  {
+   "name": "Ember Exchange",
+   "shelfCapacity": 340
+  },
+  {
+   "name": "Wadi Exchange",
+   "shelfCapacity": 350
+  },
+  {
+   "name": "Gazelle Trading Post",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Lantern Exchange",
+   "shelfCapacity": 270
+  },
+  {
+   "name": "Lantern Waystation",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Ochre Waystation",
+   "shelfCapacity": 340
+  },
+  {
+   "name": "Flint Depot",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Saffron Salt Shop",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Sunwake Salt Shop",
+   "shelfCapacity": 520
+  }
+ ],
+ "zones": [
+  {
+   "name": "Zone: One",
+   "population": 480,
+   "stores": [
+    "Dune Salt Shop",
+    "# Not A Comment",
+    "Wadi Waystation",
+    "Sunwake Salt Shop"
+   ]
+  },
+  {
+   "name": "ゾーン",
+   "population": 260,
+   "stores": [
+    "Amber Salt Shop",
+    "123",
+    "Lantern Exchange",
+    "0"
+   ]
+  },
+  {
+   "name": "\"Quoted\" Reach",
+   "population": 280,
+   "stores": [
+    "Emoji 🐪 Caravan",
+    "Ember Exchange",
+    "Wadi Waystation",
+    "名前の店"
+   ]
+  },
+  {
+   "name": "999",
+   "population": 390,
+   "stores": [
+    "Tab\tStore",
+    "true",
+    "Saffron Salt Shop",
+    "null"
+   ]
+  },
+  {
+   "name": "Thorn Refuge",
+   "population": 420,
+   "stores": [
+    "Lantern Waystation",
+    "123",
+    "Gazelle Bazaar",
+    "Ember Waystation"
+   ]
+  },
+  {
+   "name": "Wadi Reach",
+   "population": 420,
+   "stores": [
+    "Gazelle Trading Post",
+    "Ünïcødé Bazaar ☀",
+    "Viper Salt Shop",
+    "Comma, Shop"
+   ]
+  },
+  {
+   "name": "Sunwake Hollow",
+   "population": 340,
+   "stores": [
+    "Mirage Trading Post",
+    "Back\\slash Post",
+    "- Dash Depot",
+    "Ω"
+   ]
+  },
+  {
+   "name": "Ember Pass",
+   "population": 360,
+   "stores": [
+    "Dune Salt Shop",
+    "Ember Exchange",
+    "Flint Depot",
+    "Ochre Waystation"
+   ]
+  },
+  {
+   "name": "Ochre Pass",
+   "population": 360,
+   "stores": [
+    "[Bracket] {Brace}",
+    "Wadi Exchange",
+    "LongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLong",
+    "0"
+   ]
+  },
+  {
+   "name": "Flint Basin",
+   "population": 350,
+   "stores": [
+    "O'Brien's \"Spice\" Shop",
+    "Sand \u0026 Salt \u003cb\u003eMarket\u003c/b\u003e",
+    "Key: Value Market",
+    "DUNE SALT SHOP"
+   ]
+  },
+  {
+   "name": "Sunwake Plateau",
+   "population": 360,
+   "stores": [
+    "Ochre Exchange",
+    "Sand \u0026 Salt \u003cb\u003eMarket\u003c/b\u003e",
+    "Key: Value Market",
+    "Ω"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Drill #1",
+   "pricePerUnit": 24,
+   "capacityPerTick": 1145
+  },
+  {
+   "name": "Drill: Two",
+   "pricePerUnit": 20,
+   "capacityPerTick": 955
+  },
+  {
+   "name": "ドリル",
+   "pricePerUnit": 23,
+   "capacityPerTick": 1098
+  },
+  {
+   "name": "Saffron Carriers",
+   "pricePerUnit": 23,
+   "capacityPerTick": 1098
+  },
+  {
+   "name": "Ochre Spice Company",
+   "pricePerUnit": 22,
+   "capacityPerTick": 1050
+  },
+  {
+   "name": "Sunwake Spice Company",
+   "pricePerUnit": 25,
+   "capacityPerTick": 1193
+  },
+  {
+   "name": "Hoopoe Spice Company",
+   "pricePerUnit": 21,
+   "capacityPerTick": 1002
+  }
+ ]
+}

@@ -1,0 +1,358 @@
+{
+ "name": "finals40-11",
+ "stores": [
+  {
+   "name": "Amber Trading Post",
+   "shelfCapacity": 690
+  },
+  {
+   "name": "Ochre Outfitter",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Flint Outfitter",
+   "shelfCapacity": 560
+  },
+  {
+   "name": "Mirage Bazaar",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Wadi Trading Post",
+   "shelfCapacity": 610
+  },
+  {
+   "name": "Viper Exchange",
+   "shelfCapacity": 350
+  },
+  {
+   "name": "Viper Bazaar",
+   "shelfCapacity": 570
+  },
+  {
+   "name": "Juniper Outfitter",
+   "shelfCapacity": 500
+  },
+  {
+   "name": "Cinder Bazaar",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Hoopoe Waystation",
+   "shelfCapacity": 500
+  },
+  {
+   "name": "Flint Bazaar",
+   "shelfCapacity": 660
+  },
+  {
+   "name": "Viper Trading Post",
+   "shelfCapacity": 580
+  },
+  {
+   "name": "Thorn Market",
+   "shelfCapacity": 570
+  },
+  {
+   "name": "Sunwake Bazaar",
+   "shelfCapacity": 640
+  },
+  {
+   "name": "Mirage Waystation",
+   "shelfCapacity": 690
+  },
+  {
+   "name": "Flint Depot",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Wadi Exchange",
+   "shelfCapacity": 340
+  },
+  {
+   "name": "Salt Market",
+   "shelfCapacity": 530
+  },
+  {
+   "name": "Sunwake Depot",
+   "shelfCapacity": 570
+  },
+  {
+   "name": "Kestrel Bazaar",
+   "shelfCapacity": 310
+  },
+  {
+   "name": "Amber Salt Shop",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Kestrel Trading Post",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Kestrel Depot",
+   "shelfCapacity": 610
+  },
+  {
+   "name": "Dune Market",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Salt Exchange",
+   "shelfCapacity": 310
+  },
+  {
+   "name": "Kestrel Salt Shop",
+   "shelfCapacity": 560
+  },
+  {
+   "name": "Hoopoe Outfitter",
+   "shelfCapacity": 570
+  },
+  {
+   "name": "Mirage Market",
+   "shelfCapacity": 480
+  },
+  {
+   "name": "Kestrel Exchange",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Viper Waystation",
+   "shelfCapacity": 590
+  },
+  {
+   "name": "Hoopoe Depot",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Umber Exchange",
+   "shelfCapacity": 630
+  },
+  {
+   "name": "Juniper Salt Shop",
+   "shelfCapacity": 360
+  },
+  {
+   "name": "Mirage Exchange",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Ember Waystation",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Mirage Outfitter",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Lantern Waystation",
+   "shelfCapacity": 510
+  },
+  {
+   "name": "Viper Depot",
+   "shelfCapacity": 320
+  },
+  {
+   "name": "Viper Market",
+   "shelfCapacity": 590
+  },
+  {
+   "name": "Umber Outfitter",
+   "shelfCapacity": 560
+  }
+ ],
+ "zones": [
+  {
+   "name": "Saffron Refuge",
+   "population": 360,
+   "stores": [
+    "Mirage Market",
+    "Ember Waystation",
+    "Mirage Exchange",
+    "Kestrel Trading Post",
+    "Mirage Bazaar"
+   ]
+  },
+  {
+   "name": "Kestrel Plateau",
+   "population": 510,
+   "stores": [
+    "Juniper Outfitter",
+    "Mirage Waystation",
+    "Viper Bazaar",
+    "Flint Outfitter",
+    "Dune Market"
+   ]
+  },
+  {
+   "name": "Cinder Plateau",
+   "population": 590,
+   "stores": [
+    "Kestrel Exchange",
+    "Ember Waystation",
+    "Umber Outfitter",
+    "Hoopoe Depot",
+    "Flint Depot"
+   ]
+  },
+  {
+   "name": "Wadi Plateau",
+   "population": 550,
+   "stores": [
+    "Hoopoe Waystation",
+    "Kestrel Salt Shop",
+    "Lantern Waystation",
+    "Hoopoe Outfitter"
+   ]
+  },
+  {
+   "name": "Lantern Cistern",
+   "population": 630,
+   "stores": [
+    "Umber Exchange",
+    "Mirage Waystation",
+    "Amber Trading Post",
+    "Ochre Outfitter"
+   ]
+  },
+  {
+   "name": "Hoopoe Basin",
+   "population": 600,
+   "stores": [
+    "Ember Waystation",
+    "Viper Waystation",
+    "Viper Bazaar",
+    "Thorn Market",
+    "Wadi Trading Post"
+   ]
+  },
+  {
+   "name": "Viper Ridge",
+   "population": 380,
+   "stores": [
+    "Mirage Market",
+    "Viper Exchange",
+    "Mirage Exchange",
+    "Flint Outfitter",
+    "Juniper Salt Shop"
+   ]
+  },
+  {
+   "name": "Dune Cistern",
+   "population": 340,
+   "stores": [
+    "Cinder Bazaar",
+    "Viper Market",
+    "Viper Trading Post",
+    "Kestrel Trading Post"
+   ]
+  },
+  {
+   "name": "Sunwake Reach",
+   "population": 550,
+   "stores": [
+    "Salt Market",
+    "Viper Market",
+    "Viper Trading Post",
+    "Sunwake Depot",
+    "Flint Depot"
+   ]
+  },
+  {
+   "name": "Viper Basin",
+   "population": 610,
+   "stores": [
+    "Sunwake Bazaar",
+    "Flint Bazaar",
+    "Kestrel Depot",
+    "Sunwake Depot"
+   ]
+  },
+  {
+   "name": "Flint Pass",
+   "population": 330,
+   "stores": [
+    "Viper Depot",
+    "Viper Exchange",
+    "Salt Exchange",
+    "Flint Outfitter",
+    "Kestrel Bazaar"
+   ]
+  },
+  {
+   "name": "Amber Basin",
+   "population": 370,
+   "stores": [
+    "Wadi Exchange",
+    "Amber Salt Shop",
+    "Mirage Outfitter",
+    "Flint Outfitter",
+    "Flint Depot"
+   ]
+  },
+  {
+   "name": "Lantern Ridge",
+   "population": 400,
+   "stores": [
+    "Cinder Bazaar",
+    "Kestrel Salt Shop",
+    "Hoopoe Depot",
+    "Thorn Market"
+   ]
+  },
+  {
+   "name": "Flint Hollow",
+   "population": 480,
+   "stores": [
+    "Mirage Market",
+    "Viper Market",
+    "Viper Bazaar",
+    "Ochre Outfitter",
+    "Dune Market"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Dune Spice Company",
+   "pricePerUnit": 26,
+   "capacityPerTick": 1279
+  },
+  {
+   "name": "Cinder Trade Combine",
+   "pricePerUnit": 22,
+   "capacityPerTick": 1279
+  },
+  {
+   "name": "Viper Carriers",
+   "pricePerUnit": 17,
+   "capacityPerTick": 1279
+  },
+  {
+   "name": "Amber Caravan",
+   "pricePerUnit": 18,
+   "capacityPerTick": 1279
+  },
+  {
+   "name": "Viper Caravan",
+   "pricePerUnit": 20,
+   "capacityPerTick": 1279
+  },
+  {
+   "name": "Lantern Spice Company",
+   "pricePerUnit": 22,
+   "capacityPerTick": 1279
+  },
+  {
+   "name": "Gazelle Carriers",
+   "pricePerUnit": 25,
+   "capacityPerTick": 1279
+  },
+  {
+   "name": "Flint Caravan",
+   "pricePerUnit": 21,
+   "capacityPerTick": 1279
+  }
+ ]
+}
