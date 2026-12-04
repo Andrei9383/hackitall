@@ -20,6 +20,18 @@ gauntlet_mean_min (the worst room's mean paired change, ratio), gauntlet_tail_ga
 over rooms), gauntlet_worst (the worst paired change of any game, ratio), gauntlet_dnq (our DNQ rate over every
 game played, control included).
 
+A/B of two variants (--baseline ENTRY, a lineup entry like --us): every room and T is also played with the
+baseline in the "us" seat, same games (in the mirror room the 4 copies are copies of the seated variant). After
+the usual report for --us, one A/B table per T, the control room included as a row: mean score of us and of the
+baseline, the paired change (us - baseline) / baseline per game with its 95 % interval (Student t), mean rank,
+DNQ rate and games below -25 % for both, where both tails use one reference: the BASELINE's control score in the
+same game. Then LAB_METRIC lines over every (T, room), control included: ab_mean (mean of the rooms' paired
+changes, ratio), ab_mean_min (the worst room's), ab_tail_us and ab_tail_base (tail games, summed), ab_dnq (our
+DNQ rate). --baseline-league-bin plays the baseline with another league binary (a build of another branch);
+when the two entries and binaries are the same the games are played once and the A/B is all zeros.
+
+    python3 arena/gauntlet.py --us spice@bot/params/guard.json --baseline spice --rooms whale,allin,sniper
+
 House names are numbered per strategy across the whole lineup (league), so "us" is always <strategy>-1 even
 when the same strategy also plays as a rival (mirror room, or --us sniper).
 
@@ -219,8 +231,87 @@ def report(results: dict[tuple[int, str], dict[int, dict]], ticks: list[int], ro
         if rec["replay"]:
             lines.append(f"      replay: {rec['replay']}")
     lines.append("")
-    for k, v in metrics(results).items():
-        lines.append(f"LAB_METRIC {k}={v:.4f}" if isinstance(v, float) else f"LAB_METRIC {k}={v}")
+    lines += metric_lines(metrics(results))
+    return lines
+
+
+def metric_lines(m: dict) -> list[str]:
+    return [f"LAB_METRIC {k}={v:.4f}" if isinstance(v, float) else f"LAB_METRIC {k}={v}" for k, v in m.items()]
+
+
+# ---------- A/B against a baseline variant ----------
+
+T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228,
+       12: 2.179, 15: 2.131, 20: 2.086, 25: 2.060, 30: 2.042, 40: 2.021, 60: 2.000, 120: 1.980}
+
+
+def t95(df: int) -> float:
+    """Two-sided 95 % Student t quantile; between table rows the smaller df (wider interval)."""
+    return T95[max(k for k in T95 if k <= df)] if df <= 120 else 1.960
+
+
+def interval(xs: list[float]) -> tuple[float, float | None, float | None]:
+    """(mean, low, high) of the 95 % interval of the mean; no interval below 2 values."""
+    n = len(xs)
+    if n == 0:
+        return 0.0, None, None
+    m = sum(xs) / n
+    if n < 2:
+        return m, None, None
+    h = t95(n - 1) * (sum((x - m) ** 2 for x in xs) / (n - 1) / n) ** 0.5
+    return m, m - h, m + h
+
+
+def ab_row(us: dict[int, dict], base: dict[int, dict], base_ctl: dict[int, dict]) -> dict:
+    """One room: us vs the baseline on the games both played; tails against the baseline's control."""
+    ps = pair(base, us)
+    mean, lo, hi = interval([d for _, d in ps])
+    su, sb = summary(us, None), summary(base, None)
+    return {"n": len(ps), "us_score": su["score"], "base_score": sb["score"], "mean": mean, "lo": lo, "hi": hi,
+            "us_rank": su["rank"], "base_rank": sb["rank"], "us_dnq": su["dnq"], "base_dnq": sb["dnq"],
+            "us_tail": sum(1 for _, d in pair(base_ctl, us) if d < TAIL),
+            "base_tail": sum(1 for _, d in pair(base_ctl, base) if d < TAIL)}
+
+
+def ab_metrics(us: dict[tuple[int, str], dict[int, dict]], base: dict[tuple[int, str], dict[int, dict]]) -> dict:
+    """LAB_METRIC values of the A/B over every (ticks, room) both played, control rooms included."""
+    means, tail_us, tail_base, dnq, n = [], 0, 0, 0, 0
+    for (t, room), recs in us.items():
+        dnq += sum(1 for r in recs.values() if r["dnq"])
+        n += len(recs)
+        if (t, room) not in base:
+            continue
+        r = ab_row(recs, base[(t, room)], base[(t, CONTROL)])
+        if r["n"]:
+            means.append(r["mean"])
+        tail_us += r["us_tail"]
+        tail_base += r["base_tail"]
+    return {"ab_mean": sum(means) / len(means) if means else 0.0, "ab_mean_min": min(means) if means else 0.0,
+            "ab_tail_us": tail_us, "ab_tail_base": tail_base, "ab_dnq": dnq / max(1, n)}
+
+
+def pct(x: float | None) -> str:
+    return "n/a" if x is None else f"{100 * x:+.1f}%"
+
+
+def ab_report(us: dict[tuple[int, str], dict[int, dict]], base: dict[tuple[int, str], dict[int, dict]],
+              ticks: list[int], rooms: list[str]) -> list[str]:
+    lines = []
+    for t in ticks:
+        lines.append(f"A/B T={t}: {len(us[(t, CONTROL)])} games; change = (us - baseline) / baseline, same games; "
+                     f"<-25% against the baseline's control")
+        lines.append(f"{'room':12s} {'us score':>10s} {'base score':>10s} {'change':>7s} {'95% interval':>17s} "
+                     f"{'rank us/base':>13s} {'dnq% us/base':>13s} {'<-25% us/base':>13s}")
+        for room in [CONTROL] + rooms:
+            r = ab_row(us[(t, room)], base[(t, room)], base[(t, CONTROL)])
+            ci = f"[{pct(r['lo'])}, {pct(r['hi'])}]" if r["lo"] is not None else "n/a"
+            rank = f"{r['us_rank']:.2f}/{r['base_rank']:.2f}"
+            dnq = f"{100 * r['us_dnq']:.1f}/{100 * r['base_dnq']:.1f}"
+            tail = f"{r['us_tail']}/{r['base_tail']}"
+            lines.append(f"{label(room):12s} {r['us_score']:10,.0f} {r['base_score']:10,.0f} {pct(r['mean']):>7s} "
+                         f"{ci:>17s} {rank:>13s} {dnq:>13s} {tail:>13s}")
+        lines.append("")
+    lines += metric_lines(ab_metrics(us, base))
     return lines
 
 
@@ -238,18 +329,20 @@ def stem(room: str, t: int) -> str:
     return re.sub(r"[^A-Za-z0-9@_.-]+", "_", label(room)) + f"-T{t}"
 
 
-def run_room(exe: Path, room: str, t: int, a, out: Path, workers: int) -> Path:
-    path = out / f"{stem(room, t)}.jsonl"
-    cmd = [str(exe), "--lineup", lineup(room, a.us), "--suite", a.suite, "--preset", a.preset, "--ticks", str(t),
+def run_room(exe: Path, room: str, t: int, a, out: Path, workers: int, us: str | None = None, prefix: str = "") -> Path:
+    """Play one room with `us` (default --us) in our seat; prefix names the output files (base- for the baseline)."""
+    path = out / f"{prefix}{stem(room, t)}.jsonl"
+    cmd = [str(exe), "--lineup", lineup(room, us or a.us), "--suite", a.suite, "--preset", a.preset, "--ticks", str(t),
            "--games", str(a.games), "--seed", str(a.seed), "--workers", str(workers), "--out", str(path)]
     if not a.map_hidden:
         cmd.append("--map-visible")
     t0 = time.time()
     p = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
-    (out / f"{stem(room, t)}.txt").write_text(p.stdout + p.stderr)
+    (out / f"{prefix}{stem(room, t)}.txt").write_text(p.stdout + p.stderr)
     if p.returncode != 0:
-        raise SystemExit(f"league failed for room {label(room)} T={t} ({p.returncode}):\n{p.stderr[-2000:]}\n{' '.join(cmd)}")
-    print(f"[gauntlet] {label(room)} T={t}: {time.time() - t0:.0f}s", file=sys.stderr, flush=True)
+        raise SystemExit(f"league failed for room {prefix}{label(room)} T={t} ({p.returncode}):\n{p.stderr[-2000:]}\n"
+                         f"{' '.join(cmd)}")
+    print(f"[gauntlet] {prefix}{label(room)} T={t}: {time.time() - t0:.0f}s", file=sys.stderr, flush=True)
     return path
 
 
@@ -267,6 +360,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--suite", default="finals40")
     ap.add_argument("--preset", default="finals")
     ap.add_argument("--map-hidden", action="store_true", help="do not pass --map-visible")
+    ap.add_argument("--baseline", help="A/B: also play this lineup entry in our seat and compare room by room")
+    ap.add_argument("--baseline-league-bin", help="league binary for the baseline (default: the same as --us)")
     if argv is None:  # on the lab every --grid parameter arrives as LAB_PARAM_<NAME> (as in arena/gorun.py)
         argv = sys.argv[1:] + [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_")
                                for x in (f"--{k[10:].lower().replace('_', '-')}", v)]
@@ -285,25 +380,38 @@ def main(argv: list[str] | None = None) -> int:
         out = Path(tempfile.mkdtemp(prefix="gauntlet-"))
     out.mkdir(parents=True, exist_ok=True)
     print(f"[gauntlet] us={a.us} ticks={ticks} games={a.games} seed={a.seed} rooms={len(rooms)} workers={workers} "
-          f"out={out}", file=sys.stderr, flush=True)
+          f"out={out}" + (f" baseline={a.baseline}" if a.baseline else ""), file=sys.stderr, flush=True)
 
     tmp = None
     exe = Path(a.league_bin).resolve() if a.league_bin else None
+    bexe = Path(a.baseline_league_bin).resolve() if a.baseline_league_bin else exe
+    same = bool(a.baseline) and us_entry(a.baseline)[0] == us_entry(a.us)[0] and bexe == exe
     if exe is None:
         exe, tmp = build_league()
+        bexe = bexe or exe
     try:
-        jobs = [(room, t) for t in ticks for room in [CONTROL] + rooms]
+        jobs = [("", exe, a.us, room, t) for t in ticks for room in [CONTROL] + rooms]
+        if a.baseline and not same:
+            jobs += [("base-", bexe, a.baseline, room, t) for t in ticks for room in [CONTROL] + rooms]
         with concurrent.futures.ThreadPoolExecutor(par) as pool:
-            futs = {pool.submit(run_room, exe, room, t, a, out, max(1, workers // par)): (t, room) for room, t in jobs}
+            futs = {pool.submit(run_room, x, room, t, a, out, max(1, workers // par), us, pre): (pre, t, room)
+                    for pre, x, us, room, t in jobs}
             paths = {futs[f]: f.result() for f in concurrent.futures.as_completed(futs)}
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
     name = us_name(a.us)
-    results = {k: load(p, name) for k, p in paths.items()}
+    results = {(t, room): load(p, name) for (pre, t, room), p in paths.items() if not pre}
     print(f"gauntlet: us={a.us} ({name}), {a.games} games from seed {a.seed}, suite {a.suite}, preset {a.preset}, "
           f"map {'hidden' if a.map_hidden else 'visible'}; paired change = (room - control) / control, same games\n")
     print("\n".join(report(results, ticks, rooms)))
+    if a.baseline:
+        bname = us_name(a.baseline)
+        base = results if same else {(t, room): load(p, bname) for (pre, t, room), p in paths.items() if pre}
+        print(f"\nA/B: us={a.us} ({name}) vs baseline={a.baseline} ({bname})"
+              + (f", baseline league {bexe}" if bexe != exe else "")
+              + ("; same entry and binary: played once" if same else "") + "\n")
+        print("\n".join(ab_report(results, base, ticks, rooms)))
     print(f"\nper-room JSONL: {out}")
     return 0
 
