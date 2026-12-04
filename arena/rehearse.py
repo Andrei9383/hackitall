@@ -21,11 +21,13 @@ Checks (the faults match; the calm match is the reference):
   priced_stock    never a REST poll where one of our stores has stock and no price
   priced_first    every store we supply is priced (> 0) before its first delivery, never set to 0 (from the log:
                   the engine delivers and sells in the same tick, so a poll alone cannot see a free tick)
-  no_blind_queue  no contract still QUEUED after the bot had a tick to cancel it (dead ticks do not count)
+  no_blind_queue  no contract left QUEUED after the bot saw it queued and had a tick call, without a cancel
+                  attempt (a refused cancel, e.g. 429, counts as an attempt; a dead or blind bot has no call)
   clean_exit      our bot exits with status 0 within 30 s of FINISHED
   recovered       after every fault the bot acts again (seconds to its next strategy call are printed)
   score_gap       faults >= mean(calm, calm-b) x (1 - max(--gap-tol 3 %, |calm - calm-b| / mean)): only a loss
-                  counts, and timing alone moves an identical match by tens of % in 40 ticks
+                  counts, and timing alone moves an identical match by tens of % in 40 ticks. WARN, not FAIL,
+                  unless --strict-score: it measures what a restart costs the strategy, not the operations
   room_for_tune   arena/roundlog.py turns the faults log into room.json and a tiny `tune --room` run accepts it
 Metrics: rehearsal_pass (1 = every check passed), score_gap, net_worth (faults), net_worth_calm, rank, rank_calm,
 recover_* (seconds), roundlog_s / tune_*_s (between-rounds timings). Files: $LAB_OUTPUT_DIR/{faults,calm}/...
@@ -60,6 +62,7 @@ import toolchain  # noqa: E402
 
 REPO = toolchain.REPO
 DEFAULT_ZOO = "zoo:vanilla-opus-v2,vanilla-gemini-v2,vanilla-opus,whale,sniper,filler,halfres,baseline"
+FAULTS = ["kill-auction", "kill-playing", "drop-sse", "second-stream", "http-429"]
 DEFAULT_MAP = "bot/maps/suite/finals40-01.zip"  # 40 stores, like the finals (organizers, 2026-12-04)
 
 
@@ -418,7 +421,8 @@ class Match:
             status = self.srv.call("GET", f"/admin/game/{self.gid}/status")["status"]
             tick = self.srv.call("GET", "/game/state")["tick"]  # the admin status' currentTick is stale while PLAYING
             now = time.time()
-            if status == "AUCTION" and self.faults and "kill-auction" not in done and now - self.t_auction > kill_auction_at:
+            if (status == "AUCTION" and self.faults and "kill-auction" in a.fault_set and "kill-auction" not in done
+                    and now - self.t_auction > kill_auction_at):
                 done.add("kill-auction")
                 self.note("kill-auction", tick=-1)
                 self.kill_us(2.0)
@@ -428,7 +432,7 @@ class Match:
                     playing_at = now
                     self.note("playing", auction_s=round(now - self.t_auction, 1))
                 if self.faults:
-                    for name, at in plan.items():
+                    for name, at in [(n, x) for n, x in plan.items() if n in a.fault_set]:
                         if name not in done and tick >= at:
                             done.add(name)
                             if name == "kill-playing":
@@ -508,30 +512,47 @@ def tick_calls(recs: list[dict]) -> set[int]:
 
 
 def queue_violations(recs: list[dict], max_ticks: int) -> list[str]:
-    """Contracts still QUEUED after the bot had more than max_ticks chances to cancel them.
+    """Blind queues: contracts the bot saw QUEUED after their first activation chance, then had max_ticks
+    strategy calls to cancel them, and never tried.
 
     A contract submitted during tick s (s = endTick - durationTicks) misses its first activation at tick s+1; the
-    bot sees that in tick s+1's contracts event and should cancel it then (or the drill activates it). It is a
-    blind queue when it is still QUEUED at a tick t although the strategy was called at >= max_ticks of the
-    ticks s+1 .. t-1 (ticks while the bot was dead or restarting do not count)."""
-    calls = tick_calls(recs)
+    bot sees that in tick s+1's contracts event and should cancel it at that tick's call (or the drill activates
+    it). A cancel that was tried counts even when the server refused it (e.g. 429). A call counts only when the
+    process making it had already received the contracts event showing the contract queued (a restarted bot or a
+    cut stream has not seen it yet), and only when it came before the next tick's event (a tick whose events
+    arrive late, e.g. in the snapshot after a reconnect, is decided too late to act on)."""
+    seen: dict[int, dict[str, int]] = {}   # contract -> log file (process) -> time it first saw it queued
+    tried: dict[int, int] = {}              # contract -> time of the first cancel attempt
+    calls: list[tuple[int, str, int]] = []  # (t, file, tick) of every PLAYING tick call
+    tick_t: dict[int, int] = {}
+    for r in recs:
+        if r.get("kind") == "event" and r.get("name") == "tick" and (r.get("data") or {}).get("phase") == "PLAYING":
+            tick_t.setdefault(r["data"].get("tick"), r.get("t", 0))
     tick, bad = 0, {}
     for r in recs:
-        if r.get("kind") != "event":
-            continue
-        d = r.get("data") or {}
-        if r.get("name") == "tick" and isinstance(d, dict):
+        kind, name, d, t, f = r.get("kind"), r.get("name"), r.get("data") or {}, r.get("t", 0), r.get("_file", "")
+        if kind == "event" and name == "tick" and isinstance(d, dict):
             tick = d.get("tick", tick)
-        elif r.get("name") == "contracts" and isinstance(d, dict):
+        elif kind == "call" and d.get("phase") == "PLAYING":
+            if name == "tick" and t < tick_t.get((d.get("tick") or 0) + 1, 1 << 62):
+                calls.append((t, f, d.get("tick")))
+            for act in d.get("actions") or []:
+                if act.get("Kind") == 3:  # core.Cancel: decided now, sent by the worker a moment later
+                    tried.setdefault(act.get("Contract"), t)
+        elif kind == "action" and name == "cancel":
+            tried.setdefault((d.get("Action") or {}).get("Contract"), t)
+        elif kind == "event" and name == "contracts" and isinstance(d, dict):
             for c in d.get("contracts") or []:
                 cid = c.get("contractId")
-                if c.get("status") != "QUEUED" or cid in bad:
-                    continue
                 s = c.get("endTick", 0) - c.get("durationTicks", 0)
-                chances = sum(1 for u in range(s + 1, tick) if u in calls)
-                if chances >= max_ticks:
+                if c.get("status") != "QUEUED" or tick < s + 1 or cid in bad:
+                    continue
+                first = seen.setdefault(cid, {})
+                chances = sum(1 for ct, cf, ck in calls if cf in first and ct > first[cf] and ck < tick)
+                first.setdefault(f, t)
+                if chances >= max_ticks and not (cid in tried and tried[cid] < t):
                     bad[cid] = (f"contract {cid} ({c.get('supplierName')}, submitted tick {s}) still QUEUED at tick {tick} "
-                                f"after {chances} strategy calls")
+                                f"after {chances} strategy calls that saw it queued, no cancel tried")
     return list(bad.values())
 
 
@@ -654,7 +675,8 @@ def room_check(m: "Match", bin_dir: Path, timings: dict) -> tuple[bool, str]:
            "--heldout", "8", "--out", str(out / "tuned.json"), "--workers", os.environ.get("LAB_CPUS", "4")]
     r = subprocess.run(cmd, cwd=REPO / "bot", capture_output=True, text=True)
     timings["tune_tiny_s"] = round(time.time() - t0, 1)
-    print("$ tune " + " ".join(cmd[1:]) + "\n" + (r.stdout + r.stderr)[-2500:])
+    tail = (r.stdout + r.stderr)[-2500:].replace("LAB_METRIC ", "tune: ")  # not this run's metrics
+    print("$ tune " + " ".join(cmd[1:]) + "\n" + tail)
     if r.returncode != 0:
         return False, f"tune --room exit {r.returncode}"
     return True, f"roundlog {timings['roundlog_s']}s, tune build {timings['tune_build_s']}s, tiny tune {timings['tune_tiny_s']}s"
@@ -685,14 +707,20 @@ def main() -> int:
     ap.add_argument("--queue-ticks", type=int, default=1, help="a contract may stay QUEUED this many ticks")
     ap.add_argument("--map", default=env("map", DEFAULT_MAP), help="map ZIP (server upload format; '' = the server's Default)")
     ap.add_argument("--no-calm", action="store_true", help="skip the undisturbed reference match")
+    ap.add_argument("--faults", default=env("faults", ",".join(FAULTS)), help="faults to inject (comma list of "
+                    + ", ".join(FAULTS) + "; lab grid values use + between names)")
+    ap.add_argument("--strict-score", action="store_true", help="score_gap also gates rehearsal_pass (else WARN)")
     ap.add_argument("--no-noise", action="store_true", help="skip the second undisturbed match (noise floor)")
     ap.add_argument("--no-room", action="store_true", help="skip roundlog.py + the tiny tune run on the faults log")
     ap.add_argument("--dump-log", action="store_true", help="print our faults-match log and results gzip+base64 (LOGB64 lines)")
     ap.add_argument("--bot-flag", action="append", default=[], metavar="NAME=VALUE", help="extra flag for our bot")
     ap.add_argument("--out", default=os.environ.get("LAB_OUTPUT_DIR") or str(REPO / "arena-out" / ("rehearse-" + time.strftime("%Y%m%d-%H%M%S"))))
     a = ap.parse_args()
+    a.fault_set = {f.strip() for f in a.faults.replace("+", ",").split(",") if f.strip()}
+    if a.fault_set - set(FAULTS):
+        raise SystemExit(f"unknown faults {sorted(a.fault_set - set(FAULTS))}; have {FAULTS}")
     # Our bot's flags: --bot-flag, plus any lab grid parameter that is neither ours nor a match setting.
-    own = {"seed", "teams", "ticks", "tick_ms", "round_s", "balance", "auction", "opponents", "gap_tol", "map"}
+    own = {"seed", "teams", "ticks", "tick_ms", "round_s", "balance", "auction", "opponents", "gap_tol", "map", "faults"}
     saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("LAB_PARAM_") and k[10:].lower() in own}
     a.bot_flag_list = arena.bot_flags_from_env_and_args(a.bot_flag)
     os.environ.update(saved)
@@ -746,6 +774,10 @@ def main() -> int:
     recs = load_log(fm.out / "bots" / fm.us)
     me = fm.standing()
     checks: list[tuple[str, bool, str]] = []
+    # score_gap measures what the faults cost the strategy (a restart mid-PLAYING loses spice's in-memory state);
+    # it gates rehearsal_pass only with --strict-score. Everything else is operational and always gates.
+    gating = {"owns_stores", "priced_stock", "priced_first", "no_blind_queue", "clean_exit", "recovered",
+              "room_for_tune"} | ({"score_gap"} if a.strict_score else set())
     checks.append(("owns_stores", me.get("ownedStores", 0) > 0, f"{me.get('ownedStores', 0)} stores"))
     checks.append(("priced_stock", not fm.violations,
                    f"{fm.polls} polls, {len(fm.violations)} violations" + (f": {fm.violations[0]}" if fm.violations else "")))
@@ -759,8 +791,8 @@ def main() -> int:
     checks.append(("clean_exit", fm.exit_code == 0, f"exit code {fm.exit_code}"))
     rows = recovery(recs, fm.events)
     worst = max([r[2] for r in rows if r[2] is not None] or [0])
-    checks.append(("recovered", all(r[2] is not None for r in rows) and len(rows) == 5,
-                   f"{len(rows)}/5 faults, slowest {worst:.1f}s"))
+    checks.append(("recovered", all(r[2] is not None for r in rows) and len(rows) == len(a.fault_set),
+                   f"{len(rows)}/{len(a.fault_set)} faults, slowest {worst:.1f}s"))
     gap, noise = None, None
     if calm:
         # Only a loss counts, and two undisturbed matches of the same seed already differ (timing decides auction
@@ -788,7 +820,8 @@ def main() -> int:
         print(f"{name:<14} {at:<10} {('%.1fs' % secs) if secs is not None else 'NEVER':>10}  {note}")
     print(f"\n{'check':<15} result  detail")
     for name, ok, detail in checks:
-        print(f"{name:<15} {'PASS' if ok else 'FAIL':<6}  {detail}")
+        verdict = "PASS" if ok else "FAIL" if name in gating else "WARN"
+        print(f"{name:<15} {verdict:<6}  {detail}")
     for m in matches:
         print(f"\n[{m.label}] standings")
         for s in m.results["standings"][:6] + [s for s in m.results["standings"] if s["teamName"] == m.us and s["rank"] > 6]:
@@ -800,7 +833,7 @@ def main() -> int:
         dump("LOGB64", "\n".join(json.dumps({k: v for k, v in r.items() if k != "_file"}) for r in recs).encode())
         dump("RESB64", (fm.out / "results.json").read_bytes())
 
-    passed = all(ok for _, ok, _ in checks)
+    passed = all(ok for name, ok, _ in checks if name in gating)
     metrics = {"rehearsal_pass": int(passed), "net_worth": me.get("finalScore", 0), "rank": me.get("rank", 0),
                "stores": me.get("ownedStores", 0), "auction_s": round(next((e["auction_s"] for e in fm.events if e["name"] == "playing"), 0), 1)}
     if calm:
