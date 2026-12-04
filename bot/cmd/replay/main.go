@@ -186,9 +186,12 @@ func main() {
 		}
 	}
 	n += refused
+	an := checkAuction(logs, cfg, owners)
+	n += an
 	fmt.Printf("divergences %d\n", n)
 	fmt.Printf("LAB_METRIC divergences=%d\n", n)
 	fmt.Printf("LAB_METRIC refused_in_sim=%d\n", refused)
+	fmt.Printf("LAB_METRIC auction_divergences=%d\n", an)
 	fmt.Printf("LAB_METRIC actions=%d\n", len(acts))
 	fmt.Printf("LAB_METRIC near_boundary=%d\n", stats.ambiguous)
 	if n > 0 {
@@ -588,4 +591,121 @@ func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "replay:", err)
 	fmt.Println("LAB_METRIC divergences=-1")
 	os.Exit(1)
+}
+
+// checkAuction replays the simulator's close rule (internal/sim auction.close: bids from the highest down,
+// the first house below the store limit that can pay, first-price) on the bids every house logged, in the
+// order the rounds closed, and compares with the server: high bid and leader of the closed event, outcome,
+// the store's owner (zone-stats) and what each house paid in total.
+func checkAuction(logs []houseLog, cfg core.GameConfig, owners map[string]string) int {
+	type bidRec struct {
+		house  string
+		amount int64
+	}
+	type roundRec struct {
+		store, outcome, leader string
+		high                   int64
+		closedAt               int64
+		bids                   []bidRec
+	}
+	rounds := map[int64]*roundRec{}
+	get := func(id int64) *roundRec {
+		if rounds[id] == nil {
+			rounds[id] = &roundRec{}
+		}
+		return rounds[id]
+	}
+	paidReal := map[string]int64{}
+	for _, l := range logs {
+		for _, r := range l.recs {
+			switch {
+			case r.Kind == "event" && r.Name == "auction":
+				var ae client.AuctionEvent
+				if json.Unmarshal(r.Data, &ae) != nil {
+					continue
+				}
+				rr := get(ae.RoundId)
+				rr.store = ae.StoreName
+				if strings.EqualFold(ae.Status, "CLOSED") && (rr.closedAt == 0 || r.T < rr.closedAt) {
+					rr.closedAt, rr.outcome, rr.leader, rr.high = r.T, ae.WinOutcome, ae.CurrentLeader, ae.CurrentHighBid
+				}
+			case r.Kind == "action":
+				var lr loggedResult
+				if json.Unmarshal(r.Data, &lr) == nil && lr.OK && lr.Action.Kind == core.Bid {
+					get(lr.Action.Round).bids = append(get(lr.Action.Round).bids, bidRec{l.name, lr.Action.Amount})
+				}
+			case r.Kind == "call" && paidReal[l.name] == 0:
+				var c struct {
+					Phase   string `json:"phase"`
+					Balance int64  `json:"balance"`
+				}
+				if json.Unmarshal(r.Data, &c) == nil && c.Phase == string(core.Playing) {
+					paidReal[l.name] = cfg.StartingBalance - c.Balance
+				}
+			}
+		}
+	}
+	var order []*roundRec
+	for _, rr := range rounds {
+		if rr.closedAt > 0 {
+			order = append(order, rr)
+		}
+	}
+	sort.Slice(order, func(i, j int) bool { return order[i].closedAt < order[j].closedAt })
+	balance, owned, paid := map[string]int64{}, map[string]int{}, map[string]int64{}
+	for _, l := range logs {
+		balance[l.name] = cfg.StartingBalance
+	}
+	n := 0
+	report := func(format string, args ...any) {
+		n++
+		if n <= *maxShow {
+			fmt.Printf("AUCTION "+format+"\n", args...)
+		}
+	}
+	for _, rr := range order {
+		sort.SliceStable(rr.bids, func(i, j int) bool { return rr.bids[i].amount < rr.bids[j].amount })
+		var high bidRec
+		if k := len(rr.bids); k > 0 {
+			high = rr.bids[k-1]
+		}
+		if high.amount != rr.high || (high.amount > 0 && high.house != rr.leader) {
+			report("%s: closed with high bid %d by %q, logged bids say %d by %q", rr.store, rr.high, rr.leader, high.amount, high.house)
+		}
+		winner, outcome, skipped := "", "NO_BIDS", false
+		if len(rr.bids) > 0 {
+			outcome = "NO_WINNER"
+		}
+		for i := len(rr.bids) - 1; i >= 0; i-- {
+			b := rr.bids[i]
+			if owned[b.house] >= cfg.AuctionMaxStoresPerTeam || balance[b.house] < b.amount {
+				skipped = true
+				continue
+			}
+			winner, outcome = b.house, "HIGH_BIDDER"
+			if skipped {
+				outcome = "FALLBACK"
+			}
+			balance[b.house] -= b.amount
+			paid[b.house] += b.amount
+			owned[b.house]++
+			break
+		}
+		if outcome != rr.outcome || winner != owners[rr.store] {
+			report("%s: server %s won by %q, close rule gives %s won by %q", rr.store, rr.outcome, owners[rr.store], outcome, winner)
+		}
+	}
+	for _, l := range logs {
+		if paid[l.name] != paidReal[l.name] {
+			report("%s paid %d in the auction, close rule gives %d", l.name, paidReal[l.name], paid[l.name])
+		}
+	}
+	fmt.Printf("auction: %d rounds closed, %d bids checked\n", len(order), func() int {
+		k := 0
+		for _, rr := range order {
+			k += len(rr.bids)
+		}
+		return k
+	}())
+	return n
 }
