@@ -1,0 +1,465 @@
+{
+ "name": "org-20-renamed",
+ "stores": [
+  {
+   "name": "Goldsand Trading Post 2",
+   "shelfCapacity": 280
+  },
+  {
+   "name": "Dustveil Trade Depot 2",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Addax Dry Goods 2",
+   "shelfCapacity": 320
+  },
+  {
+   "name": "Sandgrouse Caravan Market 2",
+   "shelfCapacity": 320
+  },
+  {
+   "name": "Aloe Water Market 2",
+   "shelfCapacity": 440
+  },
+  {
+   "name": "Sunstone Trading Post 2",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Juniper Water Market 2",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Cinder Night Market 2",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Saffron Bazaar",
+   "shelfCapacity": 470
+  },
+  {
+   "name": "Amber Salt Shop 3",
+   "shelfCapacity": 340
+  },
+  {
+   "name": "Basalt Outfitter",
+   "shelfCapacity": 410
+  },
+  {
+   "name": "Ochre Waystation",
+   "shelfCapacity": 440
+  },
+  {
+   "name": "Wadi Bazaar 2",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Flint Outfitter",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Saffron Market",
+   "shelfCapacity": 480
+  },
+  {
+   "name": "Amber Exchange 5",
+   "shelfCapacity": 290
+  },
+  {
+   "name": "Kestrel Bazaar",
+   "shelfCapacity": 340
+  },
+  {
+   "name": "Kestrel Market",
+   "shelfCapacity": 390
+  },
+  {
+   "name": "Ember Bazaar 4",
+   "shelfCapacity": 440
+  },
+  {
+   "name": "Hoopoe Outfitter",
+   "shelfCapacity": 340
+  },
+  {
+   "name": "Hoopoe Exchange",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Dune Waystation 3",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Ember Market",
+   "shelfCapacity": 480
+  },
+  {
+   "name": "Ember Depot",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Umber Depot 2",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Ember Trading Post",
+   "shelfCapacity": 220
+  },
+  {
+   "name": "Flint Exchange",
+   "shelfCapacity": 410
+  },
+  {
+   "name": "Viper Salt Shop 5",
+   "shelfCapacity": 210
+  },
+  {
+   "name": "Sunwake Depot",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Dune Bazaar",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Mirage Trading Post 4",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Wadi Exchange",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Sunwake Trading Post",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Basalt Depot 3",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Amber Trading Post",
+   "shelfCapacity": 310
+  },
+  {
+   "name": "Salt Trading Post",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Saffron Trading Post 2",
+   "shelfCapacity": 440
+  },
+  {
+   "name": "Gazelle Bazaar",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Umber Waystation",
+   "shelfCapacity": 260
+  },
+  {
+   "name": "Viper Bazaar 5",
+   "shelfCapacity": 270
+  },
+  {
+   "name": "Gazelle Exchange",
+   "shelfCapacity": 270
+  },
+  {
+   "name": "Dune Salt Shop",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Flint Trading Post 4",
+   "shelfCapacity": 410
+  },
+  {
+   "name": "Ochre Bazaar",
+   "shelfCapacity": 300
+  },
+  {
+   "name": "Umber Exchange",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Ochre Market 3",
+   "shelfCapacity": 340
+  },
+  {
+   "name": "Sunwake Outfitter",
+   "shelfCapacity": 480
+  },
+  {
+   "name": "Dune Market",
+   "shelfCapacity": 440
+  },
+  {
+   "name": "Dune Trading Post 2",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Dune Depot",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Juniper Exchange",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Viper Trading Post 5",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Saffron Depot",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Hoopoe Bazaar",
+   "shelfCapacity": 300
+  },
+  {
+   "name": "Cinder Exchange 4",
+   "shelfCapacity": 350
+  },
+  {
+   "name": "Umber Trading Post",
+   "shelfCapacity": 290
+  },
+  {
+   "name": "Salt Market",
+   "shelfCapacity": 340
+  },
+  {
+   "name": "Ochre Salt Shop 3",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Flint Depot",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Lantern Depot",
+   "shelfCapacity": 390
+  }
+ ],
+ "zones": [
+  {
+   "name": "Ember Hollow 2",
+   "population": 440,
+   "stores": [
+    "Flint Exchange",
+    "Saffron Bazaar",
+    "Umber Exchange",
+    "Ember Market"
+   ]
+  },
+  {
+   "name": "Sunwake Plateau",
+   "population": 420,
+   "stores": [
+    "Ochre Waystation",
+    "Dune Market",
+    "Mirage Trading Post 4",
+    "Umber Depot 2"
+   ]
+  },
+  {
+   "name": "Flint Cistern 2",
+   "population": 380,
+   "stores": [
+    "Ochre Salt Shop 3",
+    "Dune Market",
+    "Ochre Market 3",
+    "Wadi Exchange"
+   ]
+  },
+  {
+   "name": "Mirage Hollow",
+   "population": 420,
+   "stores": [
+    "Flint Depot",
+    "Juniper Water Market 2",
+    "Basalt Outfitter",
+    "Viper Trading Post 5"
+   ]
+  },
+  {
+   "name": "Hoopoe Plateau 2",
+   "population": 370,
+   "stores": [
+    "Amber Salt Shop 3",
+    "Ember Depot",
+    "Sunwake Depot",
+    "Juniper Exchange"
+   ]
+  },
+  {
+   "name": "Sunwake Ridge",
+   "population": 300,
+   "stores": [
+    "Ochre Bazaar",
+    "Saffron Trading Post 2",
+    "Sandgrouse Caravan Market 2",
+    "Goldsand Trading Post 2"
+   ]
+  },
+  {
+   "name": "Mirage Plateau 2",
+   "population": 400,
+   "stores": [
+    "Dune Salt Shop",
+    "Dune Bazaar",
+    "Aloe Water Market 2",
+    "Dune Trading Post 2"
+   ]
+  },
+  {
+   "name": "Basalt Cistern",
+   "population": 280,
+   "stores": [
+    "Sunwake Outfitter",
+    "Umber Waystation",
+    "Viper Bazaar 5",
+    "Dune Trading Post 2",
+    "Amber Trading Post"
+   ]
+  },
+  {
+   "name": "Salt Basin 2",
+   "population": 430,
+   "stores": [
+    "Ember Bazaar 4",
+    "Saffron Trading Post 2",
+    "Dune Depot",
+    "Flint Trading Post 4"
+   ]
+  },
+  {
+   "name": "Amber Refuge",
+   "population": 220,
+   "stores": [
+    "Viper Salt Shop 5",
+    "Hoopoe Exchange",
+    "Ember Trading Post",
+    "Salt Trading Post"
+   ]
+  },
+  {
+   "name": "Ochre Reach 2",
+   "population": 450,
+   "stores": [
+    "Sunwake Outfitter",
+    "Basalt Depot 3",
+    "Saffron Market",
+    "Salt Trading Post"
+   ]
+  },
+  {
+   "name": "Hoopoe Cistern",
+   "population": 290,
+   "stores": [
+    "Gazelle Exchange",
+    "Umber Waystation",
+    "Addax Dry Goods 2",
+    "Umber Trading Post"
+   ]
+  },
+  {
+   "name": "Salt Pass 2",
+   "population": 360,
+   "stores": [
+    "Hoopoe Outfitter",
+    "Cinder Night Market 2",
+    "Flint Outfitter",
+    "Juniper Exchange"
+   ]
+  },
+  {
+   "name": "Umber Reach",
+   "population": 470,
+   "stores": [
+    "Gazelle Bazaar",
+    "Wadi Bazaar 2",
+    "Saffron Depot",
+    "Wadi Exchange"
+   ]
+  },
+  {
+   "name": "Flint Reach 2",
+   "population": 300,
+   "stores": [
+    "Flint Depot",
+    "Ember Depot",
+    "Amber Exchange 5",
+    "Hoopoe Bazaar"
+   ]
+  },
+  {
+   "name": "Ember Reach",
+   "population": 390,
+   "stores": [
+    "Sunstone Trading Post 2",
+    "Hoopoe Exchange",
+    "Flint Outfitter",
+    "Sunwake Trading Post"
+   ]
+  },
+  {
+   "name": "Gazelle Plateau 2",
+   "population": 420,
+   "stores": [
+    "Dune Waystation 3",
+    "Dustveil Trade Depot 2",
+    "Kestrel Market",
+    "Lantern Depot"
+   ]
+  },
+  {
+   "name": "Thorn Refuge",
+   "population": 360,
+   "stores": [
+    "Cinder Exchange 4",
+    "Kestrel Bazaar",
+    "Salt Market",
+    "Flint Trading Post 4"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Basalt Caravan",
+   "pricePerUnit": 18,
+   "capacityPerTick": 1518
+  },
+  {
+   "name": "Ember Trade Combine 3",
+   "pricePerUnit": 24,
+   "capacityPerTick": 2024
+  },
+  {
+   "name": "Wadi Caravan",
+   "pricePerUnit": 19,
+   "capacityPerTick": 1603
+  },
+  {
+   "name": "Mirage Caravan 3",
+   "pricePerUnit": 20,
+   "capacityPerTick": 1687
+  },
+  {
+   "name": "Viper Trade Combine",
+   "pricePerUnit": 18,
+   "capacityPerTick": 1518
+  },
+  {
+   "name": "Umber Carriers 3",
+   "pricePerUnit": 26,
+   "capacityPerTick": 2193
+  },
+  {
+   "name": "Kestrel Trade Combine",
+   "pricePerUnit": 24,
+   "capacityPerTick": 2024
+  }
+ ]
+}

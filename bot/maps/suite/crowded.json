@@ -1,0 +1,131 @@
+{
+ "name": "crowded",
+ "stores": [
+  {
+   "name": "Basalt Salt Shop",
+   "shelfCapacity": 1800
+  },
+  {
+   "name": "Basalt Waystation",
+   "shelfCapacity": 1260
+  },
+  {
+   "name": "Mirage Exchange",
+   "shelfCapacity": 1900
+  },
+  {
+   "name": "Gazelle Waystation",
+   "shelfCapacity": 1190
+  },
+  {
+   "name": "Thorn Salt Shop",
+   "shelfCapacity": 1650
+  },
+  {
+   "name": "Sunwake Outfitter",
+   "shelfCapacity": 1620
+  },
+  {
+   "name": "Cinder Outfitter",
+   "shelfCapacity": 2190
+  },
+  {
+   "name": "Juniper Outfitter",
+   "shelfCapacity": 1730
+  },
+  {
+   "name": "Amber Depot",
+   "shelfCapacity": 2120
+  },
+  {
+   "name": "Viper Exchange",
+   "shelfCapacity": 2250
+  },
+  {
+   "name": "Dune Salt Shop",
+   "shelfCapacity": 1490
+  },
+  {
+   "name": "Saffron Bazaar",
+   "shelfCapacity": 1650
+  }
+ ],
+ "zones": [
+  {
+   "name": "Wadi Reach",
+   "population": 2090,
+   "stores": [
+    "Mirage Exchange",
+    "Viper Exchange",
+    "Cinder Outfitter",
+    "Amber Depot"
+   ]
+  },
+  {
+   "name": "Thorn Ridge",
+   "population": 1700,
+   "stores": [
+    "Mirage Exchange",
+    "Juniper Outfitter",
+    "Sunwake Outfitter"
+   ]
+  },
+  {
+   "name": "Juniper Ridge",
+   "population": 1640,
+   "stores": [
+    "Basalt Salt Shop",
+    "Thorn Salt Shop",
+    "Saffron Bazaar",
+    "Dune Salt Shop"
+   ]
+  },
+  {
+   "name": "Saffron Pass",
+   "population": 1270,
+   "stores": [
+    "Gazelle Waystation",
+    "Basalt Waystation",
+    "Saffron Bazaar",
+    "Dune Salt Shop"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Viper Supply Cooperative",
+   "pricePerUnit": 19,
+   "capacityPerTick": 1658
+  },
+  {
+   "name": "Juniper Spice Company",
+   "pricePerUnit": 26,
+   "capacityPerTick": 2269
+  },
+  {
+   "name": "Basalt Trade Combine",
+   "pricePerUnit": 22,
+   "capacityPerTick": 1920
+  },
+  {
+   "name": "Ochre Carriers",
+   "pricePerUnit": 18,
+   "capacityPerTick": 1571
+  },
+  {
+   "name": "Ochre Spice Company",
+   "pricePerUnit": 18,
+   "capacityPerTick": 1571
+  },
+  {
+   "name": "Saffron Supply Cooperative",
+   "pricePerUnit": 21,
+   "capacityPerTick": 1833
+  },
+  {
+   "name": "Saffron Caravan",
+   "pricePerUnit": 20,
+   "capacityPerTick": 1746
+  }
+ ]
+}

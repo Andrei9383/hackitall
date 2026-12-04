@@ -230,7 +230,17 @@ func ScenarioFamily(seed int64) (core.MapDef, core.GameConfig, string) {
 	return m, cfg, family
 }
 
-func init() { maps.Scenario = Scenario }
+func init() {
+	maps.Scenario = Scenario
+	maps.Suite = func(sel string) ([]maps.SuiteEntry, error) {
+		es, err := SelectSuite(sel)
+		var out []maps.SuiteEntry
+		for _, e := range es {
+			out = append(out, maps.SuiteEntry{Name: e.Name, Tags: e.Tags, Build: e.Build})
+		}
+		return out, err
+	}
+}
 
 // Houses a scenario is meant for: about as many as its stores divided by stores per player.
 func Houses(m core.MapDef, seed int64) int {

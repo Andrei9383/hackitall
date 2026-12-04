@@ -35,13 +35,13 @@ They are also in the lab Library: `lab library search "…"`.
 |---|---|
 | Phases | LOBBY → AUCTION → PLAYING → FINISHED. Connect (`GET /teams/me` + `GET /stream`) in LOBBY or miss rounds. |
 | Start cash | 100,000 (assigned when the auction starts) |
-| Auction | each store once, SEQUENTIAL (or ZONE_PARALLEL); 10 s rounds; deadlines never extend; max 2 stores per team; 500 ms between bid attempts (even rejected ones); bid > current high, integer; the leader cannot raise; winner pays its bid; no store = DNQ |
+| Auction | each store once, **SEQUENTIAL** (confirmed for final match, 2026-12-04; not ZONE_PARALLEL); 10 s rounds; deadlines never extend; max 2 stores per team; 500 ms between bid attempts (even rejected ones); bid > current high, integer; the leader cannot raise; winner pays its bid; no store = DNQ |
 | Game length | `playingTicks` per game (local default 50 ticks × 2 s; README example 1800 × 500 ms). **Competition: PLAYING ticks probably 2 s** (SAP, 2026-12-04); the number of ticks is unknown (Q10) |
 | Contracts | `offeredPrice ≥ supplier price`, paid in full up front (`price × qty × duration`); duration ≤ 10% of playingTicks (5 in a 50-tick game); QUEUED until it fits in the supplier's capacity (highest offer first, whole quantity must fit); first delivery the tick after activation; `endTick = submitTick + duration` is fixed, so queue time eats deliveries; overflow beyond shelf capacity is destroyed, no refund; cancel = refund of the remaining part minus 20% |
 | Selling | one price per store; **no price = sells for free**; customers per zone split by rating; demand per customer 1.5; willing demand falls linearly to 0 at the reservation price `k × average supplier price` (k = 3); one shelf shared by all the store's zones |
 | Rating | 0.5–5.0, starts 3.0; fulfillment of *willing* demand vs 80% target (+0.02 / −0.05 scale); price vs the zone's sales-weighted average (scale 0.05, only with ≥ 2 selling stores) |
 | Net worth | cash + shelf stock × cheapest supplier price + refund value of QUEUED/ACTIVE contracts. The store purchase is a sunk cost. |
-| Default map | 8 zones, 24 stores (shelf 220–440), 7 suppliers (price 18–24, total 5,027 units/tick). **The competition map will be different from Default** (confirmed); whether it changes between the three rounds is unknown (Q9). Read the world at runtime, hardcode nothing. |
+| Default map | 8 zones, 24 stores (shelf 220–440), 7 suppliers (price 18–24, total 5,027 units/tick). **The 3 final rounds will use 3 different maps, all different from Default** (confirmed, 2026-12-04, Q9). Read the world at runtime, hardcode nothing. |
 | Limits | 1,000 req/s per team, 100 writes/s; one SSE stream per key (a new one replaces the old); 12 reconnects/min; 256 live contracts |
 
 ## Facts checked in the engine code (not obvious from the manual)
@@ -69,7 +69,7 @@ per game. What the bot can and cannot find out by itself:
 | `tickIntervalMs` (probably 2 s) | measurable from the `tick` events |
 | `playingTicks` | no (the contract duration cap in a refusal message gives 10% of it) |
 | Starting balance, auction round length, bid cooldown, max stores, min/max bid | yes, `auctionSettings` in `GET /game/state` |
-| SEQUENTIAL vs ZONE_PARALLEL | not directly (several rounds open at once = parallel) |
+| SEQUENTIAL vs ZONE_PARALLEL | not directly (several rounds open at once = parallel); **SEQUENTIAL confirmed** for final match |
 | Cancel penalty, max contract duration fraction | no |
 | `demandPerCustomer`, `k`, rating start/limits/scales, fulfillment target | no |
 | Visibility flags (rivals' prices/stock, queued demand, supplier links, revenue) | indirectly (403 or missing fields) |
@@ -84,5 +84,4 @@ and 335 population per player, ~4 stores per zone, 79% of stores in one zone and
 
 ## Open questions for the organizers (record answers with `lab plan answer`)
 
-See `lab brief` (answers are recorded there with their source). Still open: same map in all three rounds (Q9),
-number of PLAYING ticks per round (Q10), auction settings (Q4), demand/rating parameters and visibility (Q6).
+See `lab brief` (answers are recorded there with their source). Answered: 3 different maps across the 3 final rounds (Q9); auction strategy is SEQUENTIAL (Q4 partial). Still open: number of PLAYING ticks per round (Q10), remaining auction settings (Q4), demand/rating parameters and visibility (Q6), whether `GET /game/map` returns geometry (Q13).
