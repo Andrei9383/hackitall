@@ -34,6 +34,11 @@ type Params struct {
 	PriceTrend float64 `json:"priceTrend"`
 	// Prior elasticity of a store's price to its value (price ~ (V / median V)^this; then learned, within [0, 1.5]).
 	PriceValueElasticity float64 `json:"priceValueElasticity"`
+	// Future prices rise with live scarcity: x (sigma_j / sigma_now)^this, sigma = active rival slots / stores left.
+	PriceScarcityElasticity float64 `json:"priceScarcityElasticity"`
+	// A rival that neither led nor won a round once this share of the stores was auctioned is not counted as
+	// demand (absent teams keep their cash forever). Patient snipers lead late: keep it well above 0.25.
+	InactiveAfterFrac float64 `json:"inactiveAfterFrac"`
 	// Chance that a future attempt at the room's price wins, before scarcity and our losses scale it.
 	WinProbBase float64 `json:"winProbBase"`
 	// Each round we bid on and lost multiplies that chance by LossDecay (we are being outbid: wait less).
@@ -53,8 +58,8 @@ type Params struct {
 	SnipeLeadMs  int64   `json:"snipeLeadMs"`
 	LeadRTTMult  float64 `json:"leadRttMult"`
 	LeadMarginMs int64   `json:"leadMarginMs"`
-	// With no store yet and at most this many chances left (plus one per rival with no store and at least
-	// our cash), bid everything we can afford, at once.
+	// With no store yet: at most this many chances left (or fewer than the active rivals with no store and at
+	// least our cash) = bid everything we can afford, at once; at most this many plus those rivals = bid the cap.
 	DNQSafetyRounds int `json:"dnqSafetyRounds"`
 	// Cash kept per store for its first contracts: this many ticks of expected purchases.
 	WorkingCapitalTicks int `json:"workingCapitalTicks"`
@@ -111,27 +116,29 @@ type Params struct {
 func DefaultParams() Params {
 	return Params{
 		DefaultTicks:      50,
-		ValueRealization:  0.8,
+		ValueRealization:  0.6,
 		PriorAvgFrac:      0.55,
 		AvgSmooth:         0.5,
 		AssumedZoneRivals: 3,
 
-		BlindTicks:           500,
-		PriorPriceFrac:       0.5,
-		PriceTrend:           0.97,
-		PriceValueElasticity: 0.6,
-		WinProbBase:          0.5,
-		LossDecay:            0.85,
-		DNQPenalty:           10,
-		PriceMarkup:          1,
-		SnipeShade:           0.3,
-		RecoveryShade:        0.5,
-		FirstStoreBudgetFrac: 0.8,
-		SnipeLeadMs:          500,
-		LeadRTTMult:          1,
-		LeadMarginMs:         100,
-		DNQSafetyRounds:      3,
-		WorkingCapitalTicks:  3,
+		BlindTicks:              500,
+		PriorPriceFrac:          0.5,
+		PriceTrend:              0.97,
+		PriceValueElasticity:    0.6,
+		PriceScarcityElasticity: 1,
+		InactiveAfterFrac:       0.5,
+		WinProbBase:             0.5,
+		LossDecay:               0.85,
+		DNQPenalty:              10,
+		PriceMarkup:             1,
+		SnipeShade:              0.3,
+		RecoveryShade:           0.5,
+		FirstStoreBudgetFrac:    0.8,
+		SnipeLeadMs:             500,
+		LeadRTTMult:             1,
+		LeadMarginMs:            100,
+		DNQSafetyRounds:         3,
+		WorkingCapitalTicks:     3,
 
 		RepWeight:       1,
 		RepHorizonCap:   100,
@@ -179,7 +186,7 @@ func (p Params) validate() error {
 		p.AvgSmooth < 0, p.AvgSmooth > 1, p.ShieldFactor < 1, p.BufferAdjustTicks <= 0, p.MaxTranches < 1,
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
-		p.FirstStoreBudgetFrac > 1, p.BlindTicks < 1, p.PriorPriceFrac < 0, p.PriceTrend <= 0, p.PriceValueElasticity < 0, p.WinProbBase <= 0,
+		p.FirstStoreBudgetFrac > 1, p.BlindTicks < 1, p.PriorPriceFrac < 0, p.PriceTrend <= 0, p.PriceValueElasticity < 0, p.PriceScarcityElasticity < 0, p.InactiveAfterFrac < 0, p.InactiveAfterFrac > 1, p.WinProbBase <= 0,
 		p.WinProbBase > 1, p.LossDecay <= 0, p.LossDecay > 1, p.DNQPenalty < 0, p.PriceMarkup < 0, p.LeadRTTMult < 0,
 		p.LeadMarginMs < 0, p.DNQSafetyRounds < 0, p.RecoveryShade <= 0, p.RecoveryShade > 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)

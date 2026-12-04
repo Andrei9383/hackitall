@@ -33,13 +33,13 @@ func TestShippedSpaceIsValid(t *testing.T) {
 func TestSpaceErrorsBeforeTheSearch(t *testing.T) {
 	base := readJSONMap("params/default.json")
 	cases := map[string]string{
-		"unknown field":      `{"dims":[{"name":"alpha","min":0.1,"max":1,"kind":"float"},{"name":"winProbBaseTypo","min":0,"max":1,"kind":"float"}]}`,
-		"typo in a dim key":  `{"dims":[{"name":"alpha","mim":0.1,"max":1,"kind":"float"}]}`,
+		"unknown field":      `{"dims":[{"name":"valueRealization","min":0.3,"max":1,"kind":"float"},{"name":"winProbBaseTypo","min":0,"max":1,"kind":"float"}]}`,
+		"typo in a dim key":  `{"dims":[{"name":"valueRealization","mim":0.3,"max":1,"kind":"float"}]}`,
 		"float on int field": `{"dims":[{"name":"snipeLeadMs","min":150,"max":800,"kind":"float"}]}`,
 		"box spice refuses":  `{"dims":[{"name":"snipeShade","min":0,"max":2,"kind":"float"}]}`,
-		"bad kind":           `{"dims":[{"name":"alpha","min":0,"max":1,"kind":"double"}]}`,
-		"empty box":          `{"dims":[{"name":"alpha","min":1,"max":1,"kind":"float"}]}`,
-		"twice":              `[{"name":"alpha","min":0,"max":1,"kind":"float"},{"name":"alpha","min":0,"max":1,"kind":"float"}]`,
+		"bad kind":           `{"dims":[{"name":"valueRealization","min":0.3,"max":1,"kind":"double"}]}`,
+		"empty box":          `{"dims":[{"name":"valueRealization","min":1,"max":1,"kind":"float"}]}`,
+		"twice":              `[{"name":"valueRealization","min":0.3,"max":1,"kind":"float"},{"name":"valueRealization","min":0.3,"max":1,"kind":"float"}]`,
 	}
 	for name, body := range cases {
 		space, err := loadSpace(writeTemp(t, body))
@@ -53,7 +53,7 @@ func TestSpaceErrorsBeforeTheSearch(t *testing.T) {
 		}
 	}
 	// A plain list of dims is accepted too.
-	space, err := loadSpace(writeTemp(t, `[{"name":"alpha","min":0.1,"max":1.5,"kind":"float"}]`))
+	space, err := loadSpace(writeTemp(t, `[{"name":"valueRealization","min":0.3,"max":1.2,"kind":"float"}]`))
 	if err != nil || checkSpace(space, base) != nil {
 		t.Fatalf("list form: %v", err)
 	}

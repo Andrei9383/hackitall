@@ -26,9 +26,10 @@ type Spice struct {
 	// auction
 	bids        map[int64]*bidState
 	nextBidMs   int64
-	rttMs       int64 // estimated round trip of a bid (0 = not measured yet)
-	extraLeadMs int64 // added to the bid lead after bids arrived too late
-	losses      int   // closed rounds we bid on and lost
+	rttMs       int64           // estimated round trip of a bid (0 = not measured yet)
+	extraLeadMs int64           // added to the bid lead after bids arrived too late
+	losses      int             // closed rounds we bid on and lost
+	active      map[string]bool // rivals that led or won a round or hold a store
 
 	// pricing
 	pendPrice  map[int64]int64 // SetPrice sent, result not seen

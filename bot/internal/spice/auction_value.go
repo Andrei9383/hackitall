@@ -253,7 +253,7 @@ type stopping struct {
 	qual    []float64 // price factor of each sampled store
 	prices  []float64 // prices[j] = expected price of an average store j rounds ahead (j = 1..n)
 	bound   float64   // no price above this (richest rival + 1); 0 = none
-	w       float64   // chance a future attempt at the room price succeeds
+	ws      []float64 // ws[j] = chance an attempt j rounds ahead at the room price succeeds
 	penalty float64   // cost of ending without any store (only when we hold none)
 }
 
@@ -276,7 +276,10 @@ func (st *stopping) wait(m int, slot, first float64, holdNone bool) float64 {
 	}
 	inv := 1 / float64(len(st.vals))
 	for j := len(st.prices) - 1; j >= 1; j-- {
-		pj := st.prices[j]
+		pj, w := st.prices[j], 1.0
+		if j < len(st.ws) {
+			w = st.ws[j]
+		}
 		cur[0] = 0
 		for mm := 1; mm <= m; mm++ {
 			budget := slot
@@ -300,7 +303,7 @@ func (st *stopping) wait(m int, slot, first float64, holdNone bool) float64 {
 					sum += g
 				}
 			}
-			cur[mm] = cont + st.w*sum*inv
+			cur[mm] = cont + w*sum*inv
 		}
 		next = cur
 	}
@@ -363,4 +366,72 @@ func (st *stopping) decide(val float64, lo, hi int64, held, m int, spend, firstF
 		}
 	}
 	return best, theta
+}
+
+// Bid shading from the room's competing bids.
+const (
+	bidWindow  = 16 // closed rounds used
+	minBidObs  = 4  // fewer observations: fixed shading
+	shadeSteps = 32
+)
+
+// competingBids: the highest competing bid of each of the last bidWindow closed rounds that we did not win
+// (its price; 0 when nobody bought), divided by the store's quality factor (an average-store equivalent).
+func competingBids(o *core.Obs, pp pricePath, value func(int64) float64) []float64 {
+	var xs []float64
+	for i := len(o.Closed) - 1; i >= 0 && len(xs) < bidWindow; i-- {
+		r := o.Closed[i]
+		if r.Winner != "" && r.Winner == o.Me {
+			continue // our own price is only an upper bound of the competition
+		}
+		p := 0.0
+		if r.Winner != "" {
+			p = float64(r.PricePaid)
+			if p <= 0 {
+				p = float64(r.HighBid)
+			}
+		}
+		q := 1.0
+		if v := value(r.StoreID); v > 0 {
+			q = pp.qual(v)
+		}
+		xs = append(xs, p/q)
+	}
+	return xs
+}
+
+// shadeBid picks the bid in [lo, cap] that maximizes P(competing bid < bid | competing bid >= above) x
+// (cap - bid), the competing bid of a store with price factor q being q x a draw of xs. ok = false with too few
+// observations above `above`.
+func shadeBid(xs []float64, q, above float64, lo, cap int64) (int64, bool) {
+	if cap < lo {
+		return 0, false
+	}
+	var ys []float64
+	for _, x := range xs {
+		if y := x * q; y >= above {
+			ys = append(ys, y)
+		}
+	}
+	if len(ys) < minBidObs {
+		return 0, false
+	}
+	sort.Float64s(ys)
+	try := func(a int64, best *int64, bestScore *float64) {
+		if a < lo || a > cap {
+			return
+		}
+		n := sort.SearchFloat64s(ys, float64(a)) // competing bids strictly below a
+		if score := float64(n) / float64(len(ys)) * float64(cap-a); score > *bestScore {
+			*best, *bestScore = a, score
+		}
+	}
+	best, bestScore := cap, 0.0
+	for _, y := range ys {
+		try(int64(math.Floor(y))+1, &best, &bestScore) // just above an observed bid
+	}
+	for i := 0; i <= shadeSteps; i++ {
+		try(lo+(cap-lo)*int64(i)/shadeSteps, &best, &bestScore)
+	}
+	return best, true
 }

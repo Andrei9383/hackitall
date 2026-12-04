@@ -450,14 +450,18 @@ func TestAuctionNeverDNQ(t *testing.T) {
 		o.Teams[i].Stores = 0
 	}
 	ix = newIndex(o)
-	if v := s.auctionView(o, ix); !v.desperate {
-		t.Fatal("5 chances, 3 safety rounds + 5 rivals with no store and as much cash: desperate")
+	if v := s.auctionView(o, ix); !v.urgent || v.desperate {
+		t.Fatal("5 chances, 3 safety rounds + 5 rivals with no store and as much cash: urgent, not yet desperate")
+	}
+	o.Teams = append(o.Teams, core.Team{Name: "r6", Balance: 100_000})
+	if v := s.auctionView(o, newIndex(o)); !v.desperate {
+		t.Fatal("5 chances for 6 rivals with no store and as much cash: desperate")
 	}
 	for i := 1; i < len(o.Teams); i++ {
 		o.Teams[i].Balance = 40_000
 	}
-	if v := s.auctionView(o, newIndex(o)); v.desperate {
-		t.Fatal("poorer rivals cannot take every chance from us: not desperate")
+	if v := s.auctionView(o, newIndex(o)); v.desperate || v.urgent {
+		t.Fatal("poorer rivals cannot take every chance from us")
 	}
 }
 

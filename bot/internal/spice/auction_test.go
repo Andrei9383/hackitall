@@ -9,9 +9,9 @@ import (
 
 // flatStopping: n future rounds, each a store worth one of vals at price p (no quality factor).
 func flatStopping(n int, p float64, w float64, vals ...float64) *stopping {
-	st := &stopping{vals: vals, w: w, prices: make([]float64, n+1)}
+	st := &stopping{vals: vals, prices: make([]float64, n+1), ws: make([]float64, n+1)}
 	for j := 1; j <= n; j++ {
-		st.prices[j] = p
+		st.prices[j], st.ws[j] = p, w
 	}
 	return st
 }
@@ -109,7 +109,7 @@ func TestMarginalCustomers(t *testing.T) {
 func TestRoomPrices(t *testing.T) {
 	s := mustNew(t, "")
 	o := auctionWorld()
-	ri := rivals(o)
+	ri := rivals(o, nil)
 	val := func(int64) float64 { return 0 }
 	pp := s.roomPrices(o, ri, 0, val)
 	if pp.recent != s.p.PriorPriceFrac*100_000 || pp.delta != s.p.PriceTrend {
@@ -166,5 +166,68 @@ func TestAuctionDecisionIsFast(t *testing.T) {
 	})
 	if per := res.NsPerOp(); per > 1_000_000 {
 		t.Fatalf("Act takes %d ns", per)
+	}
+}
+
+// Future prices follow the live scarcity: with more active rival slots than stores left they rise towards the
+// end (the DNQ war), with fewer they do not; a rival that never bid after InactiveAfterRounds is not demand.
+func TestFuturePathFollowsLiveScarcity(t *testing.T) {
+	path := func(rivalsWithSlots int, closed int, idle bool) []float64 {
+		s := mustNew(t, `{"priceTrend": 1}`)
+		o := auctionWorld()
+		o.Teams = o.Teams[:1]
+		for i := 0; i < rivalsWithSlots; i++ {
+			o.Teams = append(o.Teams, core.Team{Name: "x" + string(rune('a'+i)), Balance: 100_000})
+		}
+		for i := 0; i < closed; i++ {
+			// Rounds won by someone else, at a flat price; the rivals above never led any of them.
+			o.Closed = append(o.Closed, core.Round{ID: int64(100 + i), StoreID: int64(1000 + i), Winner: "zz", PricePaid: 30_000})
+		}
+		if !idle {
+			for i := 1; i < len(o.Teams); i++ { // each rival led the open round at some point
+				o.Open[0].Leader = o.Teams[i].Name
+				s.markActive(o)
+			}
+			o.Open[0].Leader = ""
+		}
+		v := s.auctionView(o, newIndex(o))
+		return v.st.prices
+	}
+	// 5 stores to come (6 left), 5 rivals with 2 free slots each: sigma = 10/6, rising to 5/1.
+	scarce := path(5, 0, false)
+	if scarce[len(scarce)-1] <= 2*scarce[1] {
+		t.Fatalf("scarce room: the last stores must cost much more: %v", scarce)
+	}
+	// 2 rivals with 2 slots for 6 stores: sigma < 1, no rise.
+	surplus := path(2, 0, false)
+	if surplus[len(surplus)-1] > surplus[1]*1.0001 {
+		t.Fatalf("surplus room: prices must not rise: %v", surplus)
+	}
+	// The same 5 rivals, but none of them bid in 10 closed rounds: not demand, nobody else can buy.
+	idle := path(5, 10, true) // 10 closed rounds of 6 stores: past InactiveAfterFrac
+	if idle[len(idle)-1] > 1 {
+		t.Fatalf("idle rivals counted as demand: %v", idle)
+	}
+}
+
+// Bid shading: against competing bids of 10k-40k and a cap of 100k the best bid sits just above one of them;
+// conditioned on "the competing bid is at least 35k" it moves up; with too few observations: no answer.
+func TestShadeBid(t *testing.T) {
+	xs := []float64{10_000, 20_000, 30_000, 40_000, 0, 0}
+	a, ok := shadeBid(xs, 1, 0, 1, 100_000)
+	if !ok || a != 40_001 {
+		t.Fatalf("want 40001 (win always, keep 60k), got %d %v", a, ok)
+	}
+	// A store half as good clears half as high.
+	if a2, _ := shadeBid(xs, 0.5, 0, 1, 100_000); a2 != 20_001 {
+		t.Fatalf("weaker store: %d, want 20001", a2)
+	}
+	// Refused at 35k: only 40k is left as a competing bid above it (too few observations).
+	if _, ok := shadeBid(xs, 1, 35_000, 35_001, 100_000); ok {
+		t.Fatal("one observation above the refused bid must not be enough")
+	}
+	// Every competing bid above the cap: bid the cap (the only chance, no surplus lost).
+	if a, ok := shadeBid([]float64{50_000, 60_000, 70_000, 80_000}, 1, 0, 1, 45_000); !ok || a != 45_000 {
+		t.Fatalf("all above the cap: %d %v", a, ok)
 	}
 }

@@ -1,6 +1,6 @@
 {
   "defaultTicks": 50,
-  "valueRealization": 0.8,
+  "valueRealization": 0.6,
   "priorAvgFrac": 0.55,
   "avgSmooth": 0.5,
   "assumedZoneRivals": 3,
@@ -8,6 +8,8 @@
   "priorPriceFrac": 0.5,
   "priceTrend": 0.97,
   "priceValueElasticity": 0.6,
+  "priceScarcityElasticity": 1,
+  "inactiveAfterFrac": 0.5,
   "winProbBase": 0.5,
   "lossDecay": 0.85,
   "dnqPenalty": 10,
