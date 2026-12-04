@@ -49,6 +49,30 @@ type Params struct {
 	// Cash kept per store for its first contracts: this many ticks of expected purchases.
 	WorkingCapitalTicks int `json:"workingCapitalTicks"`
 
+	// ---- auction guard (card #49, auction_guard.go): every rule is off by default ----
+
+	// Rule 1: panic only when the stores left could all go to rivals' free slots: with no store, stay calm
+	// while (stores left - rivals' free slots) >= GuardSlotMargin.
+	GuardSlotPanic  bool `json:"guardSlotPanic"`
+	GuardSlotMargin int  `json:"guardSlotMargin"`
+	// Rule 1 failsafe: with no store and at most this many other rounds left, bid the minimum at once on a
+	// round nobody has bid on (0 = off).
+	GuardFailsafeRounds int `json:"guardFailsafeRounds"`
+	// Rule 2: do not buy a store outside the best (free slots) of what is still for sale (within GuardWantTol of
+	// the k-th best) while the slots can still be filled later. GuardDisciplineSlack = slots we may leave at risk
+	// (0: only when the leftovers can fill every slot; never at the risk of ending with no store).
+	GuardDiscipline      bool    `json:"guardDiscipline"`
+	GuardWantTol         float64 `json:"guardWantTol"`
+	GuardDisciplineSlack int     `json:"guardDisciplineSlack"`
+	// Rule 3: predict the top rival bid from the bid standing on the store and each rival's highest bid on stores
+	// of comparable quality; for a wanted store raise the cap to (1 + GuardMu) x that, at most GuardAlphaMax x V
+	// and the budget, and bid at least that much.
+	GuardRoomPrice bool    `json:"guardRoomPrice"`
+	GuardMu        float64 `json:"guardMu"`
+	GuardAlphaMax  float64 `json:"guardAlphaMax"`
+	// Rule 3: a store is comparable when its expected customers are within this factor (1+x) of the store's.
+	GuardCompTol float64 `json:"guardCompTol"`
+
 	// ---- pricing ----
 
 	// Weight of the reputation discount (0 = monopoly price, 1 = the formula of strategy.md 4.3).
@@ -150,6 +174,17 @@ func DefaultParams() Params {
 		DNQSafetyRounds:      3,
 		WorkingCapitalTicks:  3,
 
+		GuardSlotPanic:       false,
+		GuardSlotMargin:      2,
+		GuardFailsafeRounds:  0,
+		GuardDiscipline:      false,
+		GuardWantTol:         0.1,
+		GuardDisciplineSlack: 0,
+		GuardRoomPrice:       false,
+		GuardMu:              0.1,
+		GuardAlphaMax:        0.8,
+		GuardCompTol:         0.25,
+
 		RepWeight:       1,
 		RepHorizonCap:   100,
 		MaxUndercut:     0.15,
@@ -213,7 +248,9 @@ func (p Params) validate() error {
 		p.FirstStoreBudgetFrac > 1, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
 		p.UncontestedPremium < 0, p.MaxPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
-		p.FreeCancelPct < 0, p.FreeCancelPct > 100:
+		p.FreeCancelPct < 0, p.FreeCancelPct > 100,
+		p.GuardSlotMargin < 1, p.GuardFailsafeRounds < 0, p.GuardWantTol < 0, p.GuardWantTol >= 1,
+		p.GuardDisciplineSlack < 0, p.GuardMu < 0, p.GuardAlphaMax < 0, p.GuardCompTol < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

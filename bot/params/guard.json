@@ -1,0 +1,7 @@
+{
+  "guardSlotPanic": true,
+  "guardFailsafeRounds": 3,
+  "guardDiscipline": true,
+  "guardDisciplineSlack": 1,
+  "guardRoomPrice": true
+}

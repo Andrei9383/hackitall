@@ -26,6 +26,7 @@ type Spice struct {
 	// auction
 	bids      map[int64]*bidState
 	nextBidMs int64
+	gd        *guard // auction_guard.go (card #49); nil until first used
 
 	// pricing
 	pendPrice  map[int64]int64 // SetPrice sent, result not seen

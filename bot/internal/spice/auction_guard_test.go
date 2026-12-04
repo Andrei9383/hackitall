@@ -1,0 +1,432 @@
+package spice
+
+import (
+	"os"
+	"reflect"
+	"testing"
+
+	"hackitall/bot/internal/core"
+)
+
+// saleWorld: zones A (400 people), B (300), C (300). Stores 1 (A+B) and 2 (B+C) serve two zones, 3-6 serve A,
+// 7-10 serve C. Houses us, r1, r2, r3 with 100k each, two stores at most. The round of store onSale is open
+// with 10 s to go.
+func saleWorld(onSale int64) *core.Obs {
+	o := world()
+	o.Phase, o.Why = core.Auction, core.WhyAuction
+	o.Zones = []core.Zone{
+		{ID: 1, Name: "A", Population: 400, Stores: []int64{1, 3, 4, 5, 6}},
+		{ID: 2, Name: "B", Population: 300, Stores: []int64{1, 2}},
+		{ID: 3, Name: "C", Population: 300, Stores: []int64{2, 7, 8, 9, 10}},
+	}
+	o.Stores = nil
+	for id := int64(1); id <= 10; id++ {
+		zs := []int64{1}
+		switch {
+		case id == 1:
+			zs = []int64{1, 2}
+		case id == 2:
+			zs = []int64{2, 3}
+		case id >= 7:
+			zs = []int64{3}
+		}
+		o.Stores = append(o.Stores, core.Store{ID: id, Name: "s", Shelf: 300, Zones: zs, ZonesKnown: true,
+			Rating: 3, PublicPrice: -1})
+	}
+	o.Open = []core.Round{{ID: 100 + onSale, StoreID: onSale, EndsAtMs: o.NowMs + 10_000, Open: true}}
+	return o
+}
+
+// sold closes the round of a store: to a house (its store count and cash follow) or to nobody ("").
+func sold(o *core.Obs, store int64, to string, price int64) {
+	o.Closed = append(o.Closed, core.Round{ID: 100 + store, StoreID: store, HighBid: price, Leader: to, Winner: to,
+		PricePaid: price})
+	if to == "" {
+		return
+	}
+	o.Stores[store-1].Owner = to
+	for i := range o.Teams {
+		if o.Teams[i].Name == to {
+			o.Teams[i].Stores++
+			o.Teams[i].Balance -= price
+			if to == o.Me {
+				o.Balance -= price
+			}
+		}
+	}
+}
+
+func team(o *core.Obs, name string) *core.Team {
+	for i := range o.Teams {
+		if o.Teams[i].Name == name {
+			return &o.Teams[i]
+		}
+	}
+	return nil
+}
+
+func lead(o *core.Obs, name string, bid int64) {
+	o.Open[0].Leader, o.Open[0].HighBid = name, bid
+}
+
+const (
+	rule1 = `{"guardSlotPanic": true, "guardFailsafeRounds": 3}`
+	rule2 = `{"guardDiscipline": true}`
+	rule3 = `{"guardRoomPrice": true}`
+)
+
+func TestGuardOffByDefault(t *testing.T) {
+	p := DefaultParams()
+	if p.GuardSlotPanic || p.GuardFailsafeRounds != 0 || p.GuardDiscipline || p.GuardRoomPrice {
+		t.Fatalf("a guard rule is on by default: %+v", p)
+	}
+	raw, err := os.ReadFile("../../params/guard.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := ParseParams(raw)
+	if err != nil {
+		t.Fatalf("bot/params/guard.json: %v", err)
+	}
+	if reflect.DeepEqual(g, p) {
+		t.Fatal("bot/params/guard.json turns nothing on")
+	}
+}
+
+// (a) filler/creeper game 17: four stores left (one on sale, three to come), no store yet, and the rivals
+// have two free slots between them: two stores are guaranteed. Main panics (half the cash at once); the guard
+// stays calm and puts the minimum bid on a round nobody has bid on.
+func recordedA() *core.Obs {
+	o := saleWorld(6)
+	sold(o, 3, "r1", 30_000)
+	sold(o, 4, "r1", 30_000)
+	sold(o, 7, "r2", 30_000)
+	sold(o, 8, "r2", 30_000)
+	sold(o, 5, "", 0)
+	sold(o, 9, "", 0)
+	return o // left: 6 (open), 1, 2, 10; r3 has 2 free slots
+}
+
+func TestGuardSlotAwarePanicRecordedA(t *testing.T) {
+	main := mustNew(t, "")
+	o := recordedA()
+	ix := newIndex(o)
+	if v := main.auctionView(o, ix); !v.desperate {
+		t.Fatal("main: desperate expected with 3 chances left")
+	}
+	acts, _ := main.Act(o)
+	if b := kinds(acts, core.Bid); len(b) != 1 || b[0].Amount < 30_000 {
+		t.Fatalf("main panics at once with a large bid: %v", acts)
+	}
+
+	g := mustNew(t, rule1)
+	o = recordedA()
+	ix = newIndex(o)
+	if v := g.auctionView(o, ix); v.desperate {
+		t.Fatal("guard: 4 stores left, rivals' free slots 2: not desperate")
+	}
+	acts, _ = g.Act(o)
+	if b := kinds(acts, core.Bid); len(b) != 1 || b[0].Amount != 1 {
+		t.Fatalf("guard failsafe: the minimum bid at once on a round nobody bid on: %v", acts)
+	}
+	if g.rep["aguard_calm"] != 1 || g.rep["aguard_failsafe"] != 1 {
+		t.Fatalf("report: %v", g.rep)
+	}
+
+	// A rival already bid: no early bid; wait for the snipe, and never above the normal cap.
+	g = mustNew(t, rule1)
+	o = recordedA()
+	lead(o, "r3", 500)
+	acts, wake := g.Act(o)
+	if len(kinds(acts, core.Bid)) != 0 || wake != o.Open[0].EndsAtMs-g.p.SnipeLeadMs {
+		t.Fatalf("guard with a rival bid: no bid until the snipe: %v wake %d", acts, wake)
+	}
+	o.NowMs = wake
+	ix = newIndex(o)
+	v := g.auctionView(o, ix)
+	cap := g.bidCap(o, ix, &v, &o.Open[0])
+	acts, _ = g.Act(o)
+	if b := kinds(acts, core.Bid); len(b) != 1 || b[0].Amount > cap || cap > 30_000 {
+		t.Fatalf("calm: normal cap %d, bids %v", cap, b)
+	}
+	// A rival above our normal cap: let it take the store (it uses one of its free slots).
+	g = mustNew(t, rule1)
+	o = recordedA()
+	lead(o, "r3", 30_000)
+	o.NowMs = o.Open[0].EndsAtMs - 100
+	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("calm: no bid above the normal cap: %v", acts)
+	}
+}
+
+func TestGuardPanicsWhenRivalsCanAbsorbEverything(t *testing.T) {
+	g := mustNew(t, rule1)
+	o := recordedA()
+	// r2 only bought one: free slots 3, stores left 4 -> S-F = 1 < margin 2.
+	o.Stores[8-1].Owner = ""
+	team(o, "r2").Stores--
+	o.Closed[3].Winner, o.Closed[3].Leader = "", ""
+	if v := g.auctionView(o, newIndex(o)); !v.desperate {
+		t.Fatal("S-F = 1 below the margin: desperate")
+	}
+	// Standings unknown: fall back to main's rule.
+	o = recordedA()
+	for i := range o.Teams {
+		o.Teams[i].Balance = 0
+	}
+	if v := g.auctionView(o, newIndex(o)); !v.desperate {
+		t.Fatal("no balances: main's rule")
+	}
+}
+
+func TestGuardFailsafeOnlyInTheLastRoundsWithoutStore(t *testing.T) {
+	g := mustNew(t, rule1)
+	o := saleWorld(6) // nine stores to come: not the end of the sale
+	acts, _ := g.Act(o)
+	if len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("no failsafe bid early in the sale: %v", acts)
+	}
+	// Outbid after the failsafe bid: the normal snipe comes back.
+	g = mustNew(t, rule1)
+	o = recordedA()
+	acts, _ = g.Act(o)
+	b := kinds(acts, core.Bid)
+	o.Why, o.NowMs = core.WhyResults, o.NowMs+600
+	o.Results = []core.Result{{Action: b[0], OK: true}}
+	lead(o, "r3", 2)
+	acts, wake := g.Act(o)
+	if len(kinds(acts, core.Bid)) != 0 || wake != o.Open[0].EndsAtMs-g.p.SnipeLeadMs {
+		t.Fatalf("outbid: wait for the snipe: %v wake %d", acts, wake)
+	}
+	o.NowMs, o.Results = wake, nil
+	acts, _ = g.Act(o)
+	if nb := kinds(acts, core.Bid); len(nb) != 1 || nb[0].Amount <= 2 {
+		t.Fatalf("snipe after the failsafe was outbid: %v", acts)
+	}
+}
+
+// (b) whale game 8: no store, a one-zone store on sale while the two-zone stores are still to come. Main takes
+// it; the guard keeps the slots when the leftovers can still fill them.
+func recordedB(rivalsFull bool) *core.Obs {
+	o := saleWorld(3)
+	o.NowMs = o.Open[0].EndsAtMs - 100 // snipe time
+	if rivalsFull {
+		sold(o, 7, "r1", 20_000)
+		sold(o, 8, "r1", 20_000)
+		sold(o, 9, "r2", 20_000)
+		sold(o, 10, "r2", 20_000)
+	} else {
+		// every round sold so far, one store each: stores left - 1 - rivals' free slots = 1 = our slots - 1
+		sold(o, 7, "r1", 20_000)
+		sold(o, 9, "r2", 20_000)
+		sold(o, 8, "", 0)
+		sold(o, 10, "", 0)
+	}
+	return o // left: 3 (open, one zone), 1 and 2 (two zones), 4, 5, 6
+}
+
+func TestGuardSlotDisciplineRecordedB(t *testing.T) {
+	main := mustNew(t, "")
+	o := recordedB(true)
+	if acts, _ := main.Act(o); len(kinds(acts, core.Bid)) != 1 {
+		t.Fatalf("main buys the one-zone store: %v", acts)
+	}
+	g := mustNew(t, rule2)
+	o = recordedB(true)
+	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 0 || g.rep["aguard_veto"] != 1 {
+		t.Fatalf("guard: leftovers fill both slots (5 - 2 >= 2): no bid on a store outside the best two: %v %v", acts, g.rep)
+	}
+	// The two-zone store itself is wanted.
+	o = recordedB(true)
+	o.Open[0].StoreID = 1
+	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 1 {
+		t.Fatalf("a wanted store is never vetoed: %v", acts)
+	}
+
+	// Leftovers fill only one slot: slack 0 falls back to main, slack 1 keeps the slot.
+	g = mustNew(t, rule2)
+	o = recordedB(false)
+	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 1 {
+		t.Fatalf("slack 0: not safe, bid as main: %v", acts)
+	}
+	g = mustNew(t, `{"guardDiscipline": true, "guardDisciplineSlack": 1}`)
+	o = recordedB(false)
+	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("slack 1: one slot may stay at risk: %v", acts)
+	}
+}
+
+func TestGuardDisciplineNeverRisksNoStore(t *testing.T) {
+	slack := `{"guardDiscipline": true, "guardDisciplineSlack": 2}`
+	// No rival full, two stores unsold: stores left 6, free slots 5 -> nothing guaranteed after a skip.
+	g := mustNew(t, slack)
+	o := saleWorld(3)
+	o.NowMs = o.Open[0].EndsAtMs - 100
+	sold(o, 7, "r1", 20_000)
+	for _, id := range []int64{8, 9, 10} {
+		sold(o, id, "", 0)
+	}
+	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 1 {
+		t.Fatalf("no store and nothing guaranteed after a skip: bid: %v", acts)
+	}
+	// The end of the sale with no store: never veto.
+	g = mustNew(t, slack)
+	o = saleWorld(3)
+	o.NowMs = o.Open[0].EndsAtMs - 100
+	sold(o, 7, "r1", 20_000)
+	sold(o, 8, "r1", 20_000)
+	sold(o, 9, "r2", 20_000)
+	sold(o, 10, "r2", 20_000)
+	sold(o, 4, "r3", 20_000)
+	sold(o, 5, "r3", 20_000)
+	sold(o, 6, "", 0) // left: 3 (open), 1, 2: two chances besides this one
+	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 1 {
+		t.Fatalf("end of the sale without a store: bid: %v", acts)
+	}
+	// With one store, one slot may stay empty: the veto applies.
+	g = mustNew(t, `{"guardDiscipline": true, "guardDisciplineSlack": 1}`)
+	o = recordedB(false)
+	sold(o, 4, "us", 5_000)
+	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("one store held, a one-zone store vs two-zone stores to come: veto: %v", acts)
+	}
+}
+
+// (c) the room pays more than our cap for two-zone stores: a rival stands above our cap. Main cannot bid; the
+// guard follows the room on a wanted store, within alphaMax x V and the budget.
+func TestGuardRoomPriceRecordedC(t *testing.T) {
+	base := `{"alpha": 0.3}` // caps of 32-40k on two-zone stores, as recorded
+	main := mustNew(t, base)
+	o := saleWorld(1)
+	ix := newIndex(o)
+	v := main.auctionView(o, ix)
+	mainCap := main.bidCap(o, ix, &v, &o.Open[0])
+	high := mainCap + 2_000
+	o.NowMs = o.Open[0].EndsAtMs - 100
+	lead(o, "r1", high)
+	if acts, _ := main.Act(o); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("main: high bid %d above its cap %d, no bid expected: %v", high, mainCap, acts)
+	}
+
+	g := mustNew(t, `{"alpha": 0.3, "guardRoomPrice": true}`)
+	acts, _ := g.Act(o)
+	b := kinds(acts, core.Bid)
+	ix = newIndex(o)
+	v = g.auctionView(o, ix)
+	val := g.m.storeValue(ix, ix.store[1], v.closed)
+	want := int64(1.1 * float64(high))
+	if len(b) != 1 || b[0].Amount <= high || b[0].Amount < want-1 || float64(b[0].Amount) > g.p.GuardAlphaMax*val {
+		t.Fatalf("guard: high %d, want >= %d (V %.0f): %v", high, want, val, acts)
+	}
+	if g.rep["aguard_raise"] != 1 {
+		t.Fatalf("report: %v", g.rep)
+	}
+	// Not for a store outside the best two.
+	g = mustNew(t, `{"alpha": 0.3, "guardRoomPrice": true}`)
+	o = saleWorld(3)
+	ix = newIndex(o)
+	v = g.auctionView(o, ix)
+	c0 := mustNew(t, base).bidCap(o, ix, &v, &o.Open[0])
+	if c := g.bidCap(o, ix, &v, &o.Open[0]); c != c0 {
+		t.Fatalf("one-zone store: cap %d, main %d", c, c0)
+	}
+}
+
+func TestGuardPredictFromComparableStores(t *testing.T) {
+	g := mustNew(t, rule3)
+	o := saleWorld(1)
+	sold(o, 2, "r2", 40_000) // the other two-zone store
+	sold(o, 7, "r3", 45_000) // a one-zone store: not comparable
+	lead(o, "r1", 10_000)
+	predict := func() float64 {
+		ix := newIndex(o)
+		v := g.auctionView(o, ix)
+		g.guardObserve(o, ix, &v)
+		return g.guardPredict(o, ix, &v, &o.Open[0], ix.store[1])
+	}
+	if p := predict(); p != 40_000 {
+		t.Fatalf("r2 paid 40k for a comparable store and can still buy: predicted %v", p)
+	}
+	team(o, "r2").Balance = 25_000
+	if p := predict(); p != 25_000 {
+		t.Fatalf("bounded by r2's cash: %v", p)
+	}
+	team(o, "r2").Stores = 2
+	if p := predict(); p != 10_000 {
+		t.Fatalf("r2 is full: only the standing bid counts: %v", p)
+	}
+}
+
+func TestGuardBudgetKeepsTheOtherSlot(t *testing.T) {
+	g := mustNew(t, `{"alpha": 0.3, "guardRoomPrice": true, "guardAlphaMax": 5}`)
+	o := saleWorld(1)
+	o.NowMs = o.Open[0].EndsAtMs - 100
+	lead(o, "r1", 90_000)
+	ix := newIndex(o)
+	v := g.auctionView(o, ix)
+	g.guardObserve(o, ix, &v)
+	cap := g.bidCap(o, ix, &v, &o.Open[0])
+	minBid := int64(1)
+	if left := o.Balance - cap - 2*v.wc - minBid; cap <= 0 || left < 0 {
+		t.Fatalf("cap %d leaves %d for two stores' working capital and the second slot", cap, left)
+	}
+	if float64(cap) > g.p.FirstStoreBudgetFrac*float64(o.Balance-2*v.wc)+1 &&
+		float64(cap) > 0.75*float64(o.Balance) {
+		t.Fatalf("first store takes too much: %d", cap)
+	}
+}
+
+// Hidden zones, every rule on, a whole sale of rounds: no panic, never two bids at once on a round, a store
+// in the end.
+func TestGuardWholeSaleHiddenZones(t *testing.T) {
+	g := mustNew(t, `{"guardSlotPanic": true, "guardFailsafeRounds": 3, "guardDiscipline": true,
+		"guardDisciplineSlack": 1, "guardRoomPrice": true}`)
+	o := saleWorld(1)
+	for i := range o.Stores {
+		o.Stores[i].ZonesKnown = false
+		o.Stores[i].Zones = nil
+	}
+	rivals := []string{"r1", "r2", "r3"}
+	won := 0
+	for id := int64(1); id <= 10; id++ {
+		o.Open = []core.Round{{ID: 100 + id, StoreID: id, EndsAtMs: o.NowMs + 10_000, Open: true}}
+		o.Stores[id-1].Zones, o.Stores[id-1].ZonesKnown = saleWorld(1).Stores[id-1].Zones, true
+		var mine *core.Action
+		for now := o.NowMs; now < o.Open[0].EndsAtMs; now += 250 {
+			o.NowMs = now
+			acts, _ := g.Act(o)
+			o.Results = nil
+			for _, a := range kinds(acts, core.Bid) {
+				a := a
+				if a.Amount <= o.Open[0].HighBid {
+					t.Fatalf("bid %d not above %d", a.Amount, o.Open[0].HighBid)
+				}
+				mine = &a
+				o.Results = append(o.Results, core.Result{Action: a, OK: true})
+				lead(o, o.Me, a.Amount)
+			}
+			// Rivals with a free slot outbid us once on every two-zone store and on half the others.
+			if mine != nil && o.Open[0].Leader == o.Me && (id <= 2 || id%2 == 0) {
+				for _, r := range rivals {
+					if team(o, r).Stores < 2 {
+						lead(o, r, o.Open[0].HighBid+1_000)
+						mine = nil
+						break
+					}
+				}
+			}
+		}
+		o.NowMs = o.Open[0].EndsAtMs + 300
+		w := o.Open[0].Leader
+		if w == o.Me {
+			won++
+		}
+		sold(o, id, w, o.Open[0].HighBid)
+	}
+	if g.rep["panics"] != 0 {
+		t.Fatalf("panics: %v", g.rep)
+	}
+	if won == 0 {
+		t.Fatalf("no store: %v", g.rep)
+	}
+}
