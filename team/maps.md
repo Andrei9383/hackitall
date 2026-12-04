@@ -1,9 +1,9 @@
 # Map suite
 
 We are scored on **3 maps we have never seen** (all different from Default, one per round). Tuning on one map
-over-fits it. The map suite has 60 named maps that together cover every way a map can differ.
+over-fits it. The map suite has 68 named maps that together cover every way a map can differ.
 A bot change is judged on all of them, and the per-map table shows **where** it breaks, not only the mean.
-Card #29. Co-designed with andrei/neon (`bridge-pump`, `one-drill-scarce`, `mixed-density`, the dead-store fix).
+Cards #29, #30, #31. Co-designed with andrei/neon (`bridge-pump`, `one-drill-scarce`, `mixed-density`, the dead-store fix, `real-17`..`real-24`).
 
 - Code: `bot/internal/mapgen/suite.go` (`Suite()`, `BuildSpec`, `Validate` = the server's upload rules, `Describe`).
 - Files: `bot/maps/suite/<name>.json` (simulator, `core.MapDef`) and `<name>.zip` (server upload), variant 1.
@@ -35,13 +35,16 @@ Game settings (ticks, max stores, balance, demand parameters) are separate from 
 
 ## Tags
 
-**Tune on `realistic,likely`** (24 plausible maps). The final maps are not expected to be extreme. Use the other
+**Tune on `realistic,likely`** (32 plausible maps). The final maps are not expected to be extreme. Use the other
 tags as a regression check: a change may not *break* them, but it should not be tuned on them.
 
-- **realistic**: 16 playable maps for a ~20-house room. Each is a different draw of the generator's knobs in
-  plausible ranges: 14–26 players, 2.5–3.5 stores per player, 3–5 stores per zone, 10–35 % multi-zone stores
-  (sometimes a few 3-zone ones), population spread, 5–10 drills at 18/22/26 ± 10–30 %, capacity 0.8–1.5×.
-  Like #9's `--scenarios` organizers family, but fixed and named, so per-map results can be compared run to run.
+- **realistic**: 24 playable maps for a ~20-house room. `real-01`..`real-16` are draws of the generator's knobs
+  near Default (14–26 players, 2.5–3.5 stores/player, 3–5 stores/zone, 10–35 % multi-zone, 5–10 drills at
+  18/22/26 ± 10–30 %, capacity 0.8–1.5×). `real-17`..`real-24` add broader non-extreme final-round themes:
+  mildly contested supply (`cap/d` 0.58–0.72), 3-band tiered drills, higher/lower wholesale prices (14 / 34),
+  metro core + suburbs, 3/4-zone crossroads, tighter/roomier shelves (1.35t / 3.5t), and duopoly-leaning
+  districts with 12 drills. Like #9's `--scenarios` organizers family, but fixed and named so per-map results
+  compare run to run.
 - **likely**: the organizers' generator (`generation.json`: 3 stores and 335 people per player, ~4 stores per
   zone, 79/21 % one/two-zone stores, 7 drills at 22 ± 20 %, capacity 1.13 × pop × 1.66, shelf ≈ zone
   population as on Default) for 8–30 players. The finals most likely look like these. `org-8` with a
@@ -134,6 +137,14 @@ tags as a regression check: a change may not *break* them, but it should not be 
 | `real-14` | realistic | organizers' generator, 15 players, 43 stores, ~4.9 stores/zone, 33 % multi-zone, 10 drills, capacity ×1.18 | plausible final: tune on these |
 | `real-15` | realistic | organizers' generator, 18 players, 56 stores, ~4.8 stores/zone, 18 % multi-zone, 8 drills, capacity ×1.14 | plausible final: tune on these |
 | `real-16` | realistic | organizers' generator, 18 players, 58 stores, ~3.5 stores/zone, 25 % multi-zone, 5 drills, capacity ×1.18 | plausible final: tune on these |
+| `real-17` | realistic | contested normal supply: 56 stores, ~3.8/zone, 25 % two-zone, 7 drills @ 22 ± 20 %, capacity ×0.52 (cap/d ≈ 0.58) | plausible final with mildly tight supply: cheap drills fill up so offer premiums and overlap renewal matter without starving the map |
+| `real-18` | realistic | tiered realistic drills: 60 stores, ~4/zone, 8 drills in 3 bands (2 @ 15, 3 @ 22, 3 @ 30), capacity ×0.65 (cap/d ≈ 0.72) | plausible final with tiered wholesale costs: fighting for cheap drills pays while expensive ones stay profitable |
+| `real-19` | realistic | higher wholesale cost: 54 stores, ~3.8/zone, 7 drills @ 34 ± 20 % (R ≈ 102), capacity ×1.05 | plausible final with ~1.5× higher spice cost: contract prepayments press against 100k working capital and auction budget |
+| `real-20` | realistic | compact lower-cost town: 44 stores, ~3.5/zone, 4,600 people, 6 drills @ 14 ± 20 % (R ≈ 42), capacity ×1.00 | plausible final with tighter auction (44 stores) and lower operating profit relative to 100k start cash: auction discipline matters |
+| `real-21` | realistic | metro core + suburbs: 58 stores, ~4.2/zone, 7,600 people with 3 rich downtown zones (~3–5× outer suburbs), 28 % multi-zone | plausible final with uneven city geography: population-weighted store valuation and selective bidding drive big score spread |
+| `real-22` | realistic | crossroads overlap: 56 stores, ~4.5/zone, 55/30/12/3 % 1–4 zone stores, 8 equal-cap drills @ 21 ± 25 %, capacity ×0.90 | plausible final using the generator's 3- and 4-zone crossroads stores: super-store valuation and shared-shelf pricing |
+| `real-23` | realistic | tight-normal shelves & few drills: 52 stores, ~3.5/zone, shelves ≈ 1.35 ticks of demand, 4 drills @ 23 ± 18 %, capacity ×0.75 | plausible final with leaner shelves and fewer larger drills: overflow/stockout discipline and chunking under moderate contention |
+| `real-24` | realistic | duopoly-leaning & roomy shelves: 50 stores, ~2.5/zone, shelves ≈ 3.5 ticks of demand, 12 drills @ 20 ± 25 %, capacity ×1.15 | plausible final with small 2–3 store zones, roomy shelves for buffering, and many drills to split across |
 
 ## Numbers (variant 1)
 
@@ -201,6 +212,14 @@ real-13            realistic           14     42    9    4845    10183  1.40   2
 real-14            realistic           12     43   10    5085     9924  1.30   20–33        80    14     0     0   330–540  
 real-15            realistic           14     56    8    6372    12093  1.27   15–19        52    10     0     0   340–660  
 real-16            realistic           22     58    5    5652    11104  1.31   19–24        65    15     0     0   170–400  
+real-17            realistic           18     56    7    6700     5784  0.58   18–24        64    14     0     0   230–520  
+real-18            realistic           18     60    8    6700     7229  0.72   14–33        71    13     0     0   270–560  
+real-19            realistic           18     54    7    6400    11154  1.16   27–41       100    13     0     0   230–540  
+real-20            realistic           15     44    6    4600     7635  1.11   12–15        40     9     0     0   230–400  
+real-21            realistic           18     58    7    7600    11986  1.05   18–24        63    16     0     0   150–1360 
+real-22            realistic           20     56    8    6800    10160  1.00   18–26        63    25     0     0   190–430  
+real-23            realistic           18     52    4    6600     8216  0.83   20–22        63    11     0     0   130–510  
+real-24            realistic           24     50   12    6400    12218  1.27   17–24        64     9     0     0   300–1500 
 ```
 
 ## Relation to #9 (map + scenario generator)

@@ -547,10 +547,11 @@ func Suite() []SuiteMap {
 	return append(entries, realisticMaps()...)
 }
 
-// realisticMaps: 16 playable maps for a ~20-house room, each a different draw of the organizers' generator
-// knobs (players, stores per player, stores per zone, zone overlap, population spread, drill count, price
-// spread and level, capacity). No extremes: this is what the finals most plausibly look like, and what to
-// tune on; the stress maps only check that nothing breaks.
+// realisticMaps: 24 playable maps for a ~20-house room. real-01..real-16 are draws of the organizers'
+// generator knobs near Default; real-17..real-24 add broader non-extreme final-round themes (mildly
+// contested supply, tiered drills, higher/lower wholesale prices, metro+suburbs, 3/4-zone crossroads,
+// tighter/roomier shelves, duopoly-leaning districts). This is what to tune on; the other tags are
+// regression checks.
 func realisticMaps() []SuiteMap {
 	var out []SuiteMap
 	for i := 1; i <= 16; i++ {
@@ -578,7 +579,82 @@ func realisticMaps() []SuiteMap {
 			Stresses: "plausible final: tune on these",
 			Build:    spec(name, sp)})
 	}
-	return out
+
+	themed := []SuiteMap{
+		{Name: "real-17", Tags: []string{"realistic"},
+			Desc:     "contested normal supply: 56 stores, ~3.8/zone, 25 % two-zone, 7 drills @ 22 ± 20 %, capacity ×0.52 (cap/d ≈ 0.58)",
+			Stresses: "plausible final with mildly tight supply: cheap drills fill up so offer premiums and overlap renewal matter without starving the map",
+			Build: spec("real-17", Spec{
+				Stores: 56, TargetPerZone: 3.8, ZonesPerStore: []float64{0.75, 0.25},
+				Population: 6700, PopVariation: 0.35, Drills: orgDrills(7, 22, 0.2), CapacityMult: 0.52,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "real-18", Tags: []string{"realistic"},
+			Desc:     "tiered realistic drills: 60 stores, ~4/zone, 8 drills in 3 bands (2 @ 15, 3 @ 22, 3 @ 30), capacity ×0.65 (cap/d ≈ 0.72)",
+			Stresses: "plausible final with tiered wholesale costs: fighting for cheap drills pays while expensive ones stay profitable",
+			Build: spec("real-18", Spec{
+				Stores: 60, TargetPerZone: 4.0, ZonesPerStore: []float64{0.78, 0.22},
+				Population: 6700, PopVariation: 0.35, CapacityMult: 0.65,
+				Drills: []DrillGroup{
+					{Count: 2, Price: 15, PriceVar: 0.1, CapShare: 0.25, CapMode: "equal"},
+					{Count: 3, Price: 22, PriceVar: 0.1, CapShare: 0.45, CapMode: "equal"},
+					{Count: 3, Price: 30, PriceVar: 0.1, CapShare: 0.30, CapMode: "equal"},
+				},
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "real-19", Tags: []string{"realistic"},
+			Desc:     "higher wholesale cost: 54 stores, ~3.8/zone, 7 drills @ 34 ± 20 % (R ≈ 102), capacity ×1.05",
+			Stresses: "plausible final with ~1.5× higher spice cost: contract prepayments press against 100k working capital and auction budget",
+			Build: spec("real-19", Spec{
+				Stores: 54, TargetPerZone: 3.8, ZonesPerStore: []float64{0.75, 0.25},
+				Population: 6400, PopVariation: 0.35, Drills: orgDrills(7, 34, 0.2), CapacityMult: 1.05,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "real-20", Tags: []string{"realistic"},
+			Desc:     "compact lower-cost town: 44 stores, ~3.5/zone, 4,600 people, 6 drills @ 14 ± 20 % (R ≈ 42), capacity ×1.00",
+			Stresses: "plausible final with tighter auction (44 stores) and lower operating profit relative to 100k start cash: auction discipline matters",
+			Build: spec("real-20", Spec{
+				Stores: 44, TargetPerZone: 3.5, ZonesPerStore: []float64{0.80, 0.20},
+				Population: 4600, PopVariation: 0.30, Drills: orgDrills(6, 14, 0.2), CapacityMult: 1.00,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "real-21", Tags: []string{"realistic"},
+			Desc:     "metro core + suburbs: 58 stores, ~4.2/zone, 7,600 people with 3 rich downtown zones (~3–5× outer suburbs), 28 % multi-zone",
+			Stresses: "plausible final with uneven city geography: population-weighted store valuation and selective bidding drive big score spread",
+			Build: spec("real-21", Spec{
+				Stores: 58, TargetPerZone: 4.2, ZonesPerStore: []float64{0.72, 0.24, 0.04},
+				Population: 7600, PopWeights: []float64{3.0, 2.5, 2.2, 1.4, 1.2, 1.0, 0.9, 0.8, 0.7, 0.6, 0.6, 0.5, 0.5, 0.4, 0.4, 0.4, 0.4, 0.4},
+				Drills: orgDrills(7, 22, 0.2), CapacityMult: 0.95,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "real-22", Tags: []string{"realistic"},
+			Desc:     "crossroads overlap: 56 stores, ~4.5/zone, 55/30/12/3 % 1–4 zone stores, 8 equal-cap drills @ 21 ± 25 %, capacity ×0.90",
+			Stresses: "plausible final using the generator's 3- and 4-zone crossroads stores: super-store valuation and shared-shelf pricing",
+			Build: spec("real-22", Spec{
+				Stores: 56, TargetPerZone: 4.5, ZonesPerStore: []float64{0.55, 0.30, 0.12, 0.03},
+				Population: 6800, PopVariation: 0.35, CapacityMult: 0.90,
+				Drills:    []DrillGroup{{Count: 8, Price: 21, PriceVar: 0.25, CapShare: 1, CapMode: "equal"}},
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "real-23", Tags: []string{"realistic"},
+			Desc:     "tight-normal shelves & few drills: 52 stores, ~3.5/zone, shelves ≈ 1.35 ticks of demand, 4 drills @ 23 ± 18 %, capacity ×0.75",
+			Stresses: "plausible final with leaner shelves and fewer larger drills: overflow/stockout discipline and chunking under moderate contention",
+			Build: spec("real-23", Spec{
+				Stores: 52, TargetPerZone: 3.5, ZonesPerStore: []float64{0.78, 0.22},
+				Population: 6600, PopVariation: 0.35, Drills: orgDrills(4, 23, 0.18), CapacityMult: 0.75,
+				ShelfMode: "demand", ShelfTicks: 1.35, ShelfJitter: 0.20, ShelfMin: 120, ShelfMax: 800,
+			})},
+		{Name: "real-24", Tags: []string{"realistic"},
+			Desc:     "duopoly-leaning & roomy shelves: 50 stores, ~2.5/zone, shelves ≈ 3.5 ticks of demand, 12 drills @ 20 ± 25 %, capacity ×1.15",
+			Stresses: "plausible final with small 2–3 store zones, roomy shelves for buffering, and many drills to split across",
+			Build: spec("real-24", Spec{
+				Stores: 50, TargetPerZone: 2.5, ZonesPerStore: []float64{0.82, 0.18},
+				Population: 6400, PopVariation: 0.35, CapacityMult: 1.15,
+				Drills:    []DrillGroup{{Count: 12, Price: 20, PriceVar: 0.25, CapShare: 1, CapMode: "random"}},
+				ShelfMode: "demand", ShelfTicks: 3.5, ShelfJitter: 0.20, ShelfMin: 250, ShelfMax: 1500,
+			})},
+	}
+	return append(out, themed...)
 }
 
 // SuiteByName finds a suite entry.
