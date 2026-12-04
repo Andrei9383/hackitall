@@ -3,6 +3,12 @@
 //	league --lineup spice:1,baseline:19 --games 500
 //	league --lineup spice@params/tuned.json:1,whale:5,filler:5,vanilla-opus:9 --games 2000 --ticks 300 --seed 100
 //	league --lineup spice:1,baseline:19 --scenarios --set auctionMaxStoresPerTeam=3 --out games.jsonl
+//	league --lineup spice:1,vanilla-opus-v2:9,vanilla-gemini-v2:10 --suite all --games 410 --ticks 300
+//	league --lineup spice:1,baseline:19 --suite likely,trap --games 200      (tags and map names: mapgen --suite list)
+//
+// --suite rotates the games over the named suite maps (game i: map i mod n, variant 1 + i div n) and adds a
+// per-map table for "us": where a change helps and where it breaks. Scores of different maps are not
+// comparable (penny vs rich), so compare suite runs by rank, win%, vs-best and the per-map table.
 //
 // Game i uses seed+i for everything random (map/scenario, seating, latencies, strategy seeds): two lineups run
 // with the same --seed and --games meet the same games, so their difference is a paired comparison.
@@ -47,6 +53,7 @@ func main() {
 	seed := flag.Int64("seed", 1, "seed of the first game")
 	mapFile := flag.String("map", "", "map JSON (core.MapDef); default: the organizers' Default map")
 	scenarios := flag.Bool("scenarios", false, "a random map and settings per game (needs the map generator)")
+	suiteSel := flag.String("suite", "", "play the map suite: all | tags and map names, comma-separated (mapgen --suite list)")
 	ticks := flag.Int("ticks", 0, "playingTicks (0 = the scenario's or 50)")
 	latency := flag.String("latency", "20-120", "one-way latency per house, ms: min-max")
 	mapVisible := flag.Bool("map-visible", false, "every store's zones are known before the auction")
@@ -67,6 +74,15 @@ func main() {
 	}
 	if *scenarios && maps.Scenario == nil {
 		fatal(fmt.Errorf("--scenarios needs the map generator (bot/internal/mapgen), which is not linked in yet"))
+	}
+	var suite []maps.SuiteEntry
+	if *suiteSel != "" {
+		if maps.Suite == nil {
+			fatal(fmt.Errorf("--suite needs the map generator (bot/internal/mapgen)"))
+		}
+		if suite, err = maps.Suite(*suiteSel); err != nil {
+			fatal(err)
+		}
 	}
 	baseMap := maps.Default()
 	if *mapFile != "" {
@@ -108,6 +124,9 @@ func main() {
 				if *scenarios {
 					m, cfg = maps.Scenario(gseed)
 				}
+				if len(suite) > 0 {
+					m = suite[gi%len(suite)].Build(int64(1 + gi/len(suite)))
+				}
 				if *ticks > 0 {
 					cfg.PlayingTicks = *ticks
 				}
@@ -147,7 +166,11 @@ func main() {
 				for i := range r.Houses {
 					r.Houses[i].Strategy = labels[i]
 				}
-				results[gi] = &gameOut{Game: gi, Seed: gseed, Map: m.Name, Config: cfg, Result: r, labels: labels}
+				mapName := m.Name
+				if len(suite) > 0 {
+					mapName = suite[gi%len(suite)].Name
+				}
+				results[gi] = &gameOut{Game: gi, Seed: gseed, Map: mapName, Config: cfg, Result: r, labels: labels}
 			}
 		}()
 	}
@@ -244,6 +267,145 @@ func main() {
 	fmt.Printf("LAB_METRIC dnq_rate=%.4f\n", float64(us.dnq)/float64(us.n))
 	fmt.Printf("LAB_METRIC vs_best=%.4f\n", mean(us.rel))
 	fmt.Printf("LAB_METRIC games=%d\n", *games)
+	if len(suite) > 0 {
+		var rows []row
+		for _, r := range results {
+			rows = append(rows, usRow(r.Map, r.Houses, order[0]))
+		}
+		suiteReport(suite, rows)
+	}
+}
+
+// row is "us" in one game: our mean score, the best other house, the field's mean, our best rank, DNQ.
+type row struct {
+	mapName                 string
+	us, best, field         float64
+	rank                    float64
+	win, dnq                bool
+	stores, rating, auction float64
+}
+
+func usRow(mapName string, hs []sim.HouseResult, us string) row {
+	r := row{mapName: mapName, rank: math.Inf(1), best: math.Inf(-1)}
+	n, nf := 0, 0
+	for _, h := range hs {
+		if h.Strategy != us {
+			r.field += float64(h.Score)
+			nf++
+			if h.Class == "" && float64(h.Score) > r.best {
+				r.best = float64(h.Score)
+			}
+			continue
+		}
+		n++
+		r.us += float64(h.Score)
+		r.rank = math.Min(r.rank, float64(h.Rank))
+		r.stores += float64(h.Stores)
+		r.rating += h.Tel.FinalRating
+		r.auction += float64(h.Tel.AuctionSpend)
+		if h.Rank == 1 {
+			r.win = true
+		}
+		if h.Class != "" {
+			r.dnq = true
+		}
+	}
+	if n > 0 {
+		r.us /= float64(n)
+		r.stores /= float64(n)
+		r.rating /= float64(n)
+		r.auction /= float64(n)
+	}
+	if nf > 0 {
+		r.field /= float64(nf)
+	}
+	return r
+}
+
+// suiteReport prints, per suite map, how "us" did; then per tag; then the LAB_METRICs of a suite run.
+func suiteReport(suite []maps.SuiteEntry, rows []row) {
+	type acc struct {
+		rel, rank, us, field, stores, rating, auction []float64
+		wins, dnq, n                                  int
+	}
+	by := map[string]*acc{}
+	add := func(k string, r row) {
+		a := by[k]
+		if a == nil {
+			a = &acc{}
+			by[k] = a
+		}
+		a.n++
+		if r.best > 0 && !math.IsInf(r.best, 0) {
+			a.rel = append(a.rel, r.us/r.best)
+		}
+		a.rank = append(a.rank, r.rank)
+		a.us = append(a.us, r.us)
+		a.field = append(a.field, r.field)
+		a.stores = append(a.stores, r.stores)
+		a.rating = append(a.rating, r.rating)
+		a.auction = append(a.auction, r.auction)
+		if r.win {
+			a.wins++
+		}
+		if r.dnq {
+			a.dnq++
+		}
+	}
+	tags := map[string][]string{}
+	tagOrder := []string{}
+	for _, e := range suite {
+		tags[e.Name] = e.Tags
+	}
+	for _, r := range rows {
+		add(r.mapName, r)
+		add("ALL", r)
+		for _, t := range tags[r.mapName] {
+			if by["#"+t] == nil {
+				tagOrder = append(tagOrder, t)
+			}
+			add("#"+t, r)
+		}
+	}
+	line := func(k string) {
+		a := by[k]
+		if a == nil {
+			return
+		}
+		fmt.Printf("%-20s %4d %11.0f %11.0f %6.2f %6.2f %6.1f %6.1f %6.2f %6.2f %9.0f\n", k, a.n, mean(a.us), mean(a.field),
+			mean(a.rel), mean(a.rank), 100*float64(a.wins)/float64(a.n), 100*float64(a.dnq)/float64(a.n),
+			mean(a.stores), mean(a.rating), mean(a.auction))
+	}
+	fmt.Printf("\nper suite map, for us (vs best = our score / best other house's; field = mean of the others)\n")
+	fmt.Printf("%-20s %4s %11s %11s %6s %6s %6s %6s %6s %6s %9s\n", "map", "n", "us", "field", "vsbest", "rank", "win%", "dnq%", "stores", "rating", "auction")
+	for _, e := range suite {
+		line(e.Name)
+	}
+	fmt.Println()
+	for _, t := range tagOrder {
+		line("#" + t)
+	}
+	line("ALL")
+	worst, worstRel := "", math.Inf(1)
+	for _, e := range suite {
+		if a := by[e.Name]; a != nil && len(a.rel) > 0 && mean(a.rel) < worstRel {
+			worst, worstRel = e.Name, mean(a.rel)
+		}
+	}
+	fmt.Println()
+	all := by["ALL"]
+	fmt.Printf("LAB_METRIC suite_vs_best=%.4f\n", mean(all.rel))
+	fmt.Printf("LAB_METRIC suite_rank=%.3f\n", mean(all.rank))
+	fmt.Printf("LAB_METRIC suite_win_rate=%.4f\n", float64(all.wins)/float64(all.n))
+	fmt.Printf("LAB_METRIC suite_dnq_rate=%.4f\n", float64(all.dnq)/float64(all.n))
+	if l := by["#likely"]; l != nil {
+		fmt.Printf("LAB_METRIC likely_vs_best=%.4f\n", mean(l.rel))
+		fmt.Printf("LAB_METRIC likely_rank=%.3f\n", mean(l.rank))
+	}
+	if worst != "" {
+		fmt.Printf("LAB_METRIC suite_worst_vs_best=%.4f\n", worstRel)
+		fmt.Printf("worst map for us: %s (vs best %.2f)\n", worst, worstRel)
+	}
 }
 
 func parseLineup(s string) ([]entry, error) {

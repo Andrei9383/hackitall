@@ -1,0 +1,46 @@
+{
+ "name": "tiny",
+ "stores": [
+  {
+   "name": "Lantern Waystation",
+   "shelfCapacity": 550
+  },
+  {
+   "name": "Flint Depot",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Gazelle Exchange",
+   "shelfCapacity": 640
+  },
+  {
+   "name": "Saffron Market",
+   "shelfCapacity": 580
+  }
+ ],
+ "zones": [
+  {
+   "name": "Wadi Plateau",
+   "population": 592,
+   "stores": [
+    "Lantern Waystation",
+    "Flint Depot"
+   ]
+  },
+  {
+   "name": "Hoopoe Ridge",
+   "population": 608,
+   "stores": [
+    "Saffron Market",
+    "Gazelle Exchange"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Umber Trade Combine",
+   "pricePerUnit": 22,
+   "capacityPerTick": 2251
+  }
+ ]
+}

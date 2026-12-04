@@ -1,0 +1,250 @@
+{
+ "name": "mega-zone",
+ "stores": [
+  {
+   "name": "Mirage Outfitter",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Amber Exchange",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Flint Salt Shop",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Juniper Salt Shop",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Gazelle Depot",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Amber Depot",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Gazelle Waystation",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Ochre Exchange",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Dune Salt Shop",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Gazelle Trading Post",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Wadi Salt Shop",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Kestrel Trading Post",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Umber Bazaar",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Mirage Market",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Mirage Trading Post",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Ochre Salt Shop",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Hoopoe Market",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Flint Trading Post",
+   "shelfCapacity": 580
+  },
+  {
+   "name": "Basalt Exchange",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Gazelle Salt Shop",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Viper Exchange",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Salt Depot",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Viper Waystation",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Basalt Trading Post",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Ember Exchange",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Saffron Depot",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Umber Salt Shop",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Ember Salt Shop",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Juniper Bazaar",
+   "shelfCapacity": 570
+  },
+  {
+   "name": "Cinder Outfitter",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Viper Outfitter",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Mirage Bazaar",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Sunwake Market",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Ochre Waystation",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Lantern Outfitter",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Mirage Depot",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Juniper Depot",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Thorn Exchange",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Saffron Waystation",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Umber Trading Post",
+   "shelfCapacity": 600
+  }
+ ],
+ "zones": [
+  {
+   "name": "Basalt Cistern",
+   "population": 6700,
+   "stores": [
+    "Gazelle Trading Post",
+    "Ember Salt Shop",
+    "Gazelle Salt Shop",
+    "Flint Salt Shop",
+    "Umber Bazaar",
+    "Cinder Outfitter",
+    "Mirage Market",
+    "Saffron Depot",
+    "Sunwake Market",
+    "Thorn Exchange",
+    "Hoopoe Market",
+    "Lantern Outfitter",
+    "Gazelle Waystation",
+    "Viper Outfitter",
+    "Juniper Depot",
+    "Amber Exchange",
+    "Ochre Exchange",
+    "Ochre Salt Shop",
+    "Saffron Waystation",
+    "Dune Salt Shop",
+    "Viper Exchange",
+    "Kestrel Trading Post",
+    "Mirage Outfitter",
+    "Ochre Waystation",
+    "Mirage Depot",
+    "Salt Depot",
+    "Flint Trading Post",
+    "Basalt Trading Post",
+    "Mirage Bazaar",
+    "Wadi Salt Shop",
+    "Basalt Exchange",
+    "Amber Depot",
+    "Juniper Salt Shop",
+    "Ember Exchange",
+    "Juniper Bazaar",
+    "Umber Trading Post",
+    "Umber Salt Shop",
+    "Mirage Trading Post",
+    "Gazelle Depot",
+    "Viper Waystation"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Cinder Carriers",
+   "pricePerUnit": 19,
+   "capacityPerTick": 1541
+  },
+  {
+   "name": "Ember Trade Combine",
+   "pricePerUnit": 18,
+   "capacityPerTick": 1459
+  },
+  {
+   "name": "Kestrel Supply Cooperative",
+   "pricePerUnit": 25,
+   "capacityPerTick": 2027
+  },
+  {
+   "name": "Juniper Carriers",
+   "pricePerUnit": 25,
+   "capacityPerTick": 2027
+  },
+  {
+   "name": "Salt Spice Company",
+   "pricePerUnit": 21,
+   "capacityPerTick": 1703
+  },
+  {
+   "name": "Viper Spice Company",
+   "pricePerUnit": 26,
+   "capacityPerTick": 2108
+  },
+  {
+   "name": "Flint Caravan",
+   "pricePerUnit": 21,
+   "capacityPerTick": 1703
+  }
+ ]
+}
