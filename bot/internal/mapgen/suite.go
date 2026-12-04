@@ -396,6 +396,8 @@ func Suite() []SuiteMap {
 			Stresses: "fewer rivals per zone, more shared shelves",
 			Build:    spec("org-20-tight", with(o20, func(s *Spec) { s.TargetPerZone = 3; s.ZonesPerStore = []float64{0.7, 0.3} }))},
 
+		// ---- realistic: generation.json knobs drawn in plausible ranges, appended below (realisticMaps) ----
+
 		// ---- scale: houses vs stores (the league plays 20 houses unless told otherwise) ----
 		{Name: "crowded", Tags: []string{"scale"}, Desc: "12 stores, ~4 zones, 6,700 people, for a room of 20",
 			Stresses: "most houses get nothing: DNQ avoidance, bidding wars, 8+ houses with 100k and no store",
@@ -542,7 +544,41 @@ func Suite() []SuiteMap {
 			Stresses: "rounding to zero: zero customers, zero willing demand, 1-unit orders",
 			Build:    spec("minimal", with(org(8), func(s *Spec) { s.Population = 100; s.ShelfMin = 1 }))},
 	}
-	return entries
+	return append(entries, realisticMaps()...)
+}
+
+// realisticMaps: 16 playable maps for a ~20-house room, each a different draw of the organizers' generator
+// knobs (players, stores per player, stores per zone, zone overlap, population spread, drill count, price
+// spread and level, capacity). No extremes: this is what the finals most plausibly look like, and what to
+// tune on; the stress maps only check that nothing breaks.
+func realisticMaps() []SuiteMap {
+	var out []SuiteMap
+	for i := 1; i <= 16; i++ {
+		rng := rand.New(rand.NewSource(int64(i)*104729 + 7))
+		players := 14 + rng.Intn(13)
+		sp := Spec{
+			Stores:        int(math.Round(float64(players) * (2.5 + rng.Float64()))),
+			TargetPerZone: 3 + 2*rng.Float64(),
+			PopVariation:  0.2 + 0.25*rng.Float64(),
+			Population:    players * (280 + rng.Intn(120)),
+			CapacityMult:  0.8 + 0.7*rng.Float64(),
+			ShelfMode:     "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+		}
+		two := 0.1 + 0.25*rng.Float64()
+		three := 0.0
+		if rng.Intn(3) == 0 {
+			three = 0.05
+		}
+		sp.ZonesPerStore = []float64{1 - two - three, two, three}
+		sp.Drills = orgDrills(5+rng.Intn(6), []float64{18, 22, 22, 26}[rng.Intn(4)], 0.1+0.2*rng.Float64())
+		name := fmt.Sprintf("real-%02d", i)
+		out = append(out, SuiteMap{Name: name, Tags: []string{"realistic"},
+			Desc: fmt.Sprintf("organizers' generator, %d players, %d stores, ~%.1f stores/zone, %.0f %% multi-zone, %d drills, capacity ×%.2f",
+				players, sp.Stores, sp.TargetPerZone, 100*(two+three), sp.Drills[0].Count, sp.CapacityMult),
+			Stresses: "plausible final: tune on these",
+			Build:    spec(name, sp)})
+	}
+	return out
 }
 
 // SuiteByName finds a suite entry.
