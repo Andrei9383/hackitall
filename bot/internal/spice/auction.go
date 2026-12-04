@@ -1,25 +1,39 @@
 package spice
 
 import (
+	"fmt"
 	"math"
+	"os"
 	"sort"
 
 	"hackitall/bot/internal/core"
 )
 
-// Auction policy (team/strategy.md 4.2): value every store, cap the bid by value and by cash, use the rivals'
-// public cash and free slots, bid late on the server clock, never end without a store.
+// Auction policy (card #19). Valuation and the stopping rule are in auction_value.go; this file turns the
+// cap into bids:
+//   - which rounds to bid on (the best stores first, never more than the free slots, never over-committed);
+//   - the amount: the room's price (PriceMarkup × the expected price) shaded towards the cap (SnipeShade);
+//   - the timing, robust to latency: the first bid at EndsAt − lead − one bid gap, so that if it is refused
+//     or outbid a recovery bid still fits before EndsAt − lead; lead follows our measured round trip and
+//     widens for the rest of the game after a bid arrived too late;
+//   - never DNQ: holding nothing with few chances left, bid the full cap as soon as the round opens.
+
+var debugAuction = os.Getenv("SPICE_DEBUG") != ""
 
 // bidState is what we remember about our bidding in one round.
 type bidState struct {
 	amount  int64 // our last bid
-	highAt  int64 // the high bid we saw when we sent it
 	pending bool  // sent, result not seen yet
-	ok      bool  // the server accepted it
+	ok      bool  // the server accepted our last bid
 	dead    bool  // the server told us this round is over for us
-	early   bool  // the insurance bid was used
-	fresh   bool  // refused: wait for a broadcast with a different high bid before bidding again
+	refused int64 // the highest amount refused as too low: the high bid is at least this
+	sentAt  int64 // NowMs when the pending bid was sent (round-trip estimate)
+	bids    int   // bids sent in this round
 	retries int   // network / rate-limit retries in a row
+	counted bool  // the closed round was counted as a win or a loss
+
+	cap             int64 // decision at the last bid (report)
+	theta, cus, val float64
 }
 
 func (s *Spice) bid(id int64) *bidState {
@@ -43,14 +57,16 @@ func believedLeading(o *core.Obs, r *core.Round, b *bidState) bool {
 }
 
 type rivalInfo struct {
-	known   bool  // the public standings are available
-	slots   int   // free store slots of all rivals
-	maxCash int64 // the richest rival that can still buy
+	known     bool  // the public standings are available
+	slots     int   // free store slots of all rivals
+	cashSlots int   // free store slots of rivals that can still pay the minimum bid
+	maxCash   int64 // the richest rival that can still buy
 }
 
 func rivals(o *core.Obs) rivalInfo {
 	var ri rivalInfo
 	maxS := maxStores(o)
+	minBid := max(1, o.Set.MinBid)
 	anyCash := false
 	for _, t := range o.Teams {
 		if t.Name == o.Me {
@@ -59,6 +75,9 @@ func rivals(o *core.Obs) rivalInfo {
 		ri.known = true
 		if free := maxS - t.Stores; free > 0 {
 			ri.slots += free
+			if t.Balance >= minBid {
+				ri.cashSlots += free
+			}
 			if t.Balance > ri.maxCash {
 				ri.maxCash = t.Balance
 			}
@@ -76,20 +95,24 @@ func rivals(o *core.Obs) rivalInfo {
 // auctionView is the state of the sale shared by every round's decision in one call.
 type auctionView struct {
 	closed    map[int64]bool // stores whose round is over
+	ours      map[int64]bool // stores we own or lead
 	toCome    int            // stores not on sale yet
-	need      int            // slots we still want to fill (not counting rounds we lead)
-	holding   int            // stores owned + rounds we lead
+	held      int            // stores owned + rounds we lead
 	committed int64          // cash our leading bids would take
 	desperate bool
-	wc        int64
+	wc        int64 // working capital per store
 	ri        rivalInfo
-	values    []float64 // V of everything still for sale, descending
+	pp        pricePath
+	st        stopping
 }
 
 func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
-	v := auctionView{closed: map[int64]bool{}, ri: rivals(o), wc: s.m.workingCapital(ix)}
+	v := auctionView{closed: map[int64]bool{}, ours: map[int64]bool{}, ri: rivals(o), wc: s.m.workingCapital(ix)}
 	for _, r := range o.Closed {
 		v.closed[r.StoreID] = true
+	}
+	for _, id := range ix.owned {
+		v.ours[id] = true
 	}
 	open := map[int64]bool{}
 	leading := 0
@@ -98,6 +121,7 @@ func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
 		open[r.StoreID] = true
 		if b := s.bids[r.ID]; believedLeading(o, r, b) {
 			leading++
+			v.ours[r.StoreID] = true
 			amt := r.HighBid
 			if b != nil && b.amount > amt {
 				amt = b.amount
@@ -105,73 +129,126 @@ func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
 			v.committed += amt
 		}
 	}
+	allKnown := true
+	var future []*core.Store
 	for i := range o.Stores {
 		st := &o.Stores[i]
-		if st.Owner != "" || v.closed[st.ID] {
-			continue
+		if !st.ZonesKnown {
+			allKnown = false
 		}
-		if !open[st.ID] {
+		if st.Owner == "" && !v.closed[st.ID] && !open[st.ID] {
 			v.toCome++
+			future = append(future, st)
 		}
-		v.values = append(v.values, s.m.storeValue(ix, st, v.closed))
 	}
-	sort.Sort(sort.Reverse(sort.Float64Slice(v.values)))
-	v.holding = len(ix.owned) + leading
-	v.need = maxStores(o) - len(ix.owned)
-	// Chances left besides the round at hand: stores to come plus the other rounds open now.
-	v.desperate = v.holding == 0 && v.toCome+len(o.Open)-1 <= s.p.DNQSafetyRounds
+	v.held = len(ix.owned) + leading
+
+	// Chances besides the round at hand: stores to come plus the other rounds open now.
+	chances := v.toCome + max(0, len(o.Open)-1)
+
+	// Never DNQ: rivals with no store and at least our cash must each buy one and can match any bid of ours.
+	contenders := 0
+	for _, t := range o.Teams {
+		if t.Name != o.Me && t.Stores == 0 && t.Balance >= o.Balance && maxStores(o) > 0 {
+			contenders++
+		}
+	}
+	v.desperate = v.held == 0 && chances <= s.p.DNQSafetyRounds+contenders
+
+	// The stopping problem: values of the stores to come, the price path, the chance to win an attempt.
+	if allKnown {
+		for _, st := range future {
+			val, _ := s.m.valueOf(ix, st, v.closed, v.ours)
+			v.st.vals = append(v.st.vals, val)
+		}
+	} else {
+		// Unseen stores look like the ones seen so far (any owner): an empirical distribution of V.
+		for i := range o.Stores {
+			if st := &o.Stores[i]; st.ZonesKnown && len(st.Zones) > 0 && !v.ours[st.ID] {
+				val, _ := s.m.valueOf(ix, st, v.closed, v.ours)
+				v.st.vals = append(v.st.vals, val)
+			}
+		}
+		neutral := float64(max(1, s.m.valueTicks(o)-2)) * s.m.neutralCustomers(ix) *
+			s.m.profitPerCustomer(ix, s.m.monopolyPrice(ix)) * s.p.ValueRealization
+		for len(v.st.vals) < 3 {
+			v.st.vals = append(v.st.vals, neutral)
+		}
+	}
+	vbar := median(v.st.vals)
+	v.pp = s.roomPrices(o, v.ri, vbar, func(id int64) float64 {
+		if st := ix.store[id]; st != nil && st.ZonesKnown && len(st.Zones) > 0 {
+			val, _ := s.m.valueOf(ix, st, v.closed, v.ours)
+			return val
+		}
+		return 0
+	})
+	v.st.qual = make([]float64, len(v.st.vals))
+	for k, x := range v.st.vals {
+		v.st.qual[k] = v.pp.qual(x)
+	}
+	v.st.bound = v.pp.bound
+	v.st.prices = make([]float64, chances+1)
+	for j := 1; j <= chances; j++ {
+		v.st.prices[j] = v.pp.recent * math.Pow(v.pp.delta, float64(j))
+	}
+	m := max(1, maxStores(o)-v.held)
+	w := s.p.WinProbBase * math.Pow(s.p.LossDecay, float64(s.losses))
+	if v.ri.known {
+		w *= math.Min(1, float64(chances+1)/float64(max(1, v.ri.cashSlots+m)))
+	}
+	v.st.w = math.Min(1, math.Max(0.05, w))
+	meanV := 0.0
+	for _, x := range v.st.vals {
+		meanV += x / float64(len(v.st.vals))
+	}
+	v.st.penalty = s.p.DNQPenalty * math.Max(startingBalance(o), meanV)
 	return v
 }
 
-// bidCap is the most we would pay for the store of round r right now.
-func (s *Spice) bidCap(o *core.Obs, ix *index, v *auctionView, r *core.Round) int64 {
+// decide is the bid cap for the store of round r given the view (which may include planned wins).
+func (s *Spice) decide(o *core.Obs, ix *index, v *auctionView, r *core.Round) decision {
 	st := ix.store[r.StoreID]
 	if st == nil {
-		return 0
+		return decision{}
 	}
+	var d decision
+	d.val, d.cust = s.m.valueOf(ix, st, v.closed, v.ours)
 	free := o.Balance - v.committed
+	lo := minValidBid(o, r)
+	m := maxStores(o) - v.held
+	if m <= 0 {
+		return d
+	}
 	var cap float64
 	if v.desperate {
-		// Survival: everything except the first contracts (and at least half the cash if that leaves nothing).
-		cap = math.Max(float64(free-v.wc), float64(free)/2)
+		// Survival: everything except the first contracts of one store.
+		cap = float64(free - v.wc)
 	} else {
-		val := s.m.storeValue(ix, st, v.closed)
-		cap = s.p.Alpha * val
-		// Wanted = among the best of what is still for sale, more easily as chances run out.
-		if n := len(v.values); n > 0 {
-			top := int(math.Ceil(float64(v.need) * s.p.Greed))
-			if top < 1 {
-				top = 1
-			}
-			if top < n && val < v.values[top-1] {
-				cap *= s.p.BargainFactor
-			}
+		hi := free - v.wc*int64(v.held+1)
+		spend := float64(free - v.wc*int64(v.held+m))
+		if v.held == 0 && m >= 2 {
+			hi = min(hi, int64(s.p.FirstStoreBudgetFrac*math.Max(0, spend)))
 		}
-		// More stores to come than every house can still take: later rounds will be cheap.
-		if v.ri.known && v.toCome >= v.ri.slots+v.need-v.holding+len(ix.owned) {
-			cap *= s.p.CollapseFactor
-		}
-		budget := float64(free - v.wc*int64(v.holding+1))
-		if v.holding == 0 && v.need >= 2 {
-			budget = s.p.FirstStoreBudgetFrac * float64(free-2*v.wc)
-		}
-		cap = math.Min(cap, budget)
+		var c int64
+		c, d.theta = v.st.decide(d.val, lo, hi, v.held, m, spend, s.p.FirstStoreBudgetFrac)
+		cap = float64(c)
 	}
 	if v.ri.known {
 		// Nobody can bid more than its cash: one credit above the richest rival with a free slot always wins.
 		cap = math.Min(cap, float64(v.ri.maxCash+1))
 		if v.ri.slots == 0 {
-			cap = math.Min(cap, float64(minValidBid(o, r)))
+			cap = math.Min(cap, float64(lo))
 		}
 	}
 	if o.Set.MaxBid > 0 {
 		cap = math.Min(cap, float64(o.Set.MaxBid))
 	}
 	cap = math.Min(cap, float64(free))
-	if cap < 0 {
-		return 0
+	if cap > 0 {
+		d.cap = int64(cap)
 	}
-	return int64(cap)
+	return d
 }
 
 func minValidBid(o *core.Obs, r *core.Round) int64 {
@@ -192,23 +269,52 @@ func cooldownMs(o *core.Obs) int64 {
 	return 500
 }
 
+// timing of the bids, from the measured round trip.
+type timing struct {
+	lead    int64 // the last bid goes at EndsAt − lead
+	gap     int64 // time between two bids of ours: cooldown or round trip, plus a margin
+	oneWay  int64 // a bid sent later than EndsAt − oneWay cannot arrive in time
+	cooldwn int64
+}
+
+func (s *Spice) timing(o *core.Obs) timing {
+	cool := cooldownMs(o)
+	rtt := s.rttMs
+	lead := max(s.p.SnipeLeadMs, int64(s.p.LeadRTTMult*float64(rtt))+s.p.LeadMarginMs) + s.extraLeadMs
+	gap := max(cool, rtt) + s.p.LeadMarginMs
+	oneWay := rtt / 2
+	if rtt <= 0 {
+		oneWay = s.p.SnipeLeadMs / 4
+	}
+	// Short rounds: the last bid never waits for the second half of the round (it must still arrive; the
+	// first bid then goes at the opening). Every constant here scales with the round, none assumes 10 s.
+	if o.Set.RoundSeconds > 0 {
+		half := int64(o.Set.RoundSeconds) * 500
+		lead = max(min(lead, half), oneWay+s.p.LeadMarginMs)
+	}
+	return timing{lead: lead, gap: gap, oneWay: max(1, oneWay), cooldwn: cool}
+}
+
 // auction returns the bids to send now and when to be called again. The wake-up time is returned on every
 // call: the driver keeps only the latest one.
 func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64) {
-	if len(o.Open) == 0 || len(o.Stores) == 0 {
+	if len(o.Stores) == 0 {
+		return nil, 0
+	}
+	s.countClosed(o)
+	if len(o.Open) == 0 {
 		return nil, 0
 	}
 	v := s.auctionView(o, ix)
-	if v.holding >= maxStores(o) {
+	if v.held >= maxStores(o) {
 		return nil, 0
 	}
-	now, cool := o.NowMs, cooldownMs(o)
+	now, tm := o.NowMs, s.timing(o)
 
 	// Candidate rounds, best store first. Obs slices are read-only: sort a copy.
 	type cand struct {
-		r   core.Round
-		cap int64
-		val float64
+		r core.Round
+		d decision
 	}
 	var open []cand
 	for _, r := range o.Open {
@@ -216,37 +322,41 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		if (b != nil && b.dead) || believedLeading(o, &r, b) {
 			continue
 		}
-		if r.EndsAtMs > 0 && now >= r.EndsAtMs {
+		if r.EndsAtMs > 0 && now >= r.EndsAtMs-tm.oneWay {
 			continue
 		}
 		val := 0.0
 		if st := ix.store[r.StoreID]; st != nil {
-			val = s.m.storeValue(ix, st, v.closed)
+			val, _ = s.m.valueOf(ix, st, v.closed, v.ours)
 		}
-		open = append(open, cand{r: r, val: val})
+		open = append(open, cand{r: r, d: decision{val: val}})
 	}
 	sort.SliceStable(open, func(a, b int) bool {
-		if open[a].val != open[b].val {
-			return open[a].val > open[b].val
+		if open[a].d.val != open[b].d.val {
+			return open[a].d.val > open[b].d.val
 		}
 		return open[a].r.ID < open[b].r.ID
 	})
 	// Targets: as many rounds as we have free slots, the best stores first. Each cap is computed as if the
-	// better targets were won at their caps, so the set is affordable in any closing order and a cap does
-	// not depend on which bid happens to be sent first.
+	// better targets were won at their caps, so the set is affordable in any closing order.
 	var cands []cand
 	plan := v
+	plan.ours = map[int64]bool{}
+	for k, x := range v.ours {
+		plan.ours[k] = x
+	}
 	for _, c := range open {
-		if plan.holding >= maxStores(o) {
+		if plan.held >= maxStores(o) {
 			break
 		}
-		c.cap = s.bidCap(o, ix, &plan, &c.r)
-		if c.cap < minValidBid(o, &c.r) {
+		c.d = s.decide(o, ix, &plan, &c.r)
+		if c.d.cap < minValidBid(o, &c.r) {
 			continue
 		}
 		cands = append(cands, c)
-		plan.committed += c.cap
-		plan.holding++
+		plan.committed += c.d.cap
+		plan.held++
+		plan.ours[c.r.StoreID] = true
 		plan.desperate = false
 	}
 
@@ -255,72 +365,117 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			wake = t
 		}
 	}
+	// Rounds we skip now may become worth a bid later (prices, rivals' cash): look again at the first-bid time.
+	for _, c := range open {
+		if c.r.EndsAtMs > 0 {
+			setWake(c.r.EndsAtMs - tm.lead - tm.gap)
+		}
+	}
 	sent := false
 	for i, c := range cands {
 		r, b := c.r, s.bid(c.r.ID)
 		if b.pending {
 			continue // wait for the result: never stack bids on one round
 		}
-		// One bid per cooldown for the whole team: with several rounds open, the best store bids last
-		// (closest to the deadline), the others one cooldown earlier each.
-		fire := r.EndsAtMs - s.p.SnipeLeadMs - int64(i)*(cool+50)
-		late := v.desperate || r.EndsAtMs == 0 || now >= fire
-		early := !late && s.p.EarlyBidFrac > 0 && !b.early
-		if !late && !early {
-			setWake(fire)
+		deadline := r.EndsAtMs - tm.lead
+		// With several rounds open, the best store bids last, the others one gap earlier each.
+		first := deadline - tm.gap*int64(1+i)
+		if b.bids == 0 && !v.desperate && r.EndsAtMs > 0 && now < first {
+			setWake(first)
 			continue
-		}
-		// After a refusal or after being outbid, bid again only on fresh information.
-		if b.fresh {
-			if r.HighBid == b.highAt {
-				if !late {
-					setWake(fire)
-				}
-				continue
-			}
-			b.fresh = false
 		}
 		if sent || now < s.nextBidMs {
-			setWake(maxInt64(s.nextBidMs, now+1))
+			setWake(max(s.nextBidMs, now+1))
 			continue
 		}
-		base := minValidBid(o, &r)
-		amount := base + int64(math.Round(s.p.SnipeShade*float64(c.cap-base)))
+		floor := max(minValidBid(o, &r), b.refused+1)
+		cap := c.d.cap
+		var amount int64
 		switch {
-		case early:
-			amount = maxInt64(base, int64(s.p.EarlyBidFrac*float64(c.cap)))
-		case v.desperate && b.amount > 0:
-			amount = c.cap // outbid with our back to the wall: everything
+		case v.desperate:
+			amount = cap // our back to the wall: everything, at once
 		case v.ri.known && v.ri.slots == 0:
-			amount = base // nobody else can buy
+			amount = floor // nobody else can buy
+		case b.bids == 0:
+			base := max(floor, int64(s.p.PriceMarkup*math.Max(float64(r.HighBid), v.pp.at(0, c.d.val))))
+			amount = base + int64(math.Round(s.p.SnipeShade*float64(cap-base)))
+		default:
+			// Refused or outbid: the high bid is at least what we saw or what was refused. Going to the cap
+			// gains nothing over waiting (the cap is where we are indifferent): step part of the way.
+			hi := max(r.HighBid, b.refused)
+			amount = hi + max(1, int64(math.Ceil(s.p.RecoveryShade*float64(cap-hi))))
+			s.rep["recoveries"]++
 		}
-		if amount > c.cap {
-			amount = c.cap
-		}
-		if amount < base {
+		amount = min(amount, cap)
+		if amount < floor {
 			continue
+		}
+		if debugAuction {
+			fmt.Fprintf(os.Stderr, "DBG %s r%d closed=%d V=%.0f cust=%.0f cap=%d theta=%.0f amt=%d hi=%d w=%.2f recent=%.0f delta=%.3f n=%d nv=%d des=%v held=%d bal=%d\n",
+				o.Me, r.ID, len(o.Closed), c.d.val, c.d.cust, cap, c.d.theta, amount, r.HighBid, v.st.w, v.pp.recent, v.pp.delta, len(v.st.prices)-1, len(v.st.vals), v.desperate, v.held, o.Balance)
 		}
 		acts = append(acts, core.Action{Kind: core.Bid, Round: r.ID, Amount: amount, Tag: "bid"})
-		b.amount, b.highAt, b.pending, b.ok = amount, r.HighBid, true, false
-		if early {
-			b.early = true
-			setWake(fire)
-		}
-		s.nextBidMs = now + cool
+		b.amount, b.pending, b.ok, b.sentAt = amount, true, false, now
+		b.bids++
+		b.cap, b.theta, b.cus, b.val = cap, c.d.theta, c.d.cust, c.d.val
+		s.nextBidMs = now + tm.cooldwn
 		s.rep["bids"]++
-		sent = true
-		v.committed += amount
-		v.holding++
-		if v.holding >= maxStores(o) {
-			break
+		s.rep["lead_ms"] = float64(tm.lead)
+		if v.desperate {
+			s.rep["bids_desperate"]++
 		}
+		sent = true
+		setWake(now + tm.cooldwn)
 	}
 	return acts, wake
+}
+
+// countClosed counts every closed round we bid on once: a win (report) or a loss (lowers the chance we give
+// our future attempts).
+func (s *Spice) countClosed(o *core.Obs) {
+	for _, r := range o.Closed {
+		b := s.bids[r.ID]
+		if b == nil || b.counted || b.bids == 0 {
+			continue
+		}
+		b.counted = true
+		if r.Winner == o.Me && o.Me != "" {
+			s.rep["wins"]++
+			price := r.PricePaid
+			if price <= 0 {
+				price = b.amount
+			}
+			s.rep["win_price"] += float64(price)
+			s.rep["win_cap"] += float64(b.cap)
+			s.rep["win_theta"] += b.theta
+			s.rep["win_customers"] += b.cus
+			s.rep["win_value"] += b.val
+			s.rep["win_round"] += float64(len(o.Closed))
+			continue
+		}
+		s.losses++
+		if debugAuction {
+			fmt.Fprintf(os.Stderr, "LOSS %s r%d to %s at %d/%d; our last %d cap %d cust %.0f bids %d refused %d\n", o.Me, r.ID, r.Winner, r.PricePaid, r.HighBid, b.amount, b.cap, b.cus, b.bids, b.refused)
+		}
+	}
 }
 
 // bidResult digests the server's answer to one of our bids.
 func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 	b := s.bid(r.Action.Round)
+	if b.pending && b.sentAt > 0 && o.NowMs > b.sentAt {
+		// Round trip, biased upwards so that jitter does not make our bids late.
+		sample := o.NowMs - b.sentAt
+		switch {
+		case s.rttMs == 0:
+			s.rttMs = sample
+		case sample > s.rttMs:
+			s.rttMs = (s.rttMs + 3*sample) / 4
+		default:
+			s.rttMs = (3*s.rttMs + sample) / 4
+		}
+		s.rep["rtt_ms"] = float64(s.rttMs)
+	}
 	b.pending = false
 	if r.OK {
 		b.ok, b.retries = true, 0
@@ -330,13 +485,13 @@ func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 	s.rep["bids_refused"]++
 	switch r.Code {
 	case "BID_TOO_LOW":
-		b.fresh = true // someone is above us: wait for a broadcast with the new high bid
+		b.refused = max(b.refused, r.Action.Amount) // someone is at or above it
 	case "RATE_LIMITED", "BID_RATE_LIMITED":
 		wait := r.RetryMs
 		if wait <= 0 {
 			wait = cooldownMs(o)
 		}
-		s.nextBidMs = maxInt64(s.nextBidMs, o.NowMs+wait)
+		s.nextBidMs = max(s.nextBidMs, o.NowMs+wait)
 		b.retries++
 		if b.retries > 3 {
 			b.dead = true
@@ -348,14 +503,12 @@ func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 		}
 	case "ALREADY_LEADING":
 		b.ok = true
-	default: // ROUND_EXPIRED, NO_OPEN_ROUND, STORE_LIMIT_REACHED, INSUFFICIENT_FUNDS, WRONG_PHASE, ...
+	case "ROUND_EXPIRED", "NO_OPEN_ROUND":
+		// Too late: bid earlier for the rest of the game.
+		b.dead = true
+		s.rep["bids_expired"]++
+		s.extraLeadMs = min(s.extraLeadMs+s.p.LeadMarginMs, 4*max(s.p.SnipeLeadMs, s.p.LeadMarginMs))
+	default: // STORE_LIMIT_REACHED, INSUFFICIENT_FUNDS, WRONG_PHASE, ...
 		b.dead = true
 	}
-}
-
-func maxInt64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
 }

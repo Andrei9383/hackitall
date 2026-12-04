@@ -87,8 +87,8 @@ func TestParamsAndRegistry(t *testing.T) {
 	if _, err := core.New("spice", json.RawMessage(`{"alpah": 0.4}`), 1); err == nil {
 		t.Fatal("an unknown field must be an error")
 	}
-	s := mustNew(t, `{"alpha": 0.25}`)
-	if s.p.Alpha != 0.25 || s.p.SnipeLeadMs != DefaultParams().SnipeLeadMs {
+	s := mustNew(t, `{"snipeShade": 0.25}`)
+	if s.p.SnipeShade != 0.25 || s.p.SnipeLeadMs != DefaultParams().SnipeLeadMs {
 		t.Fatalf("override on top of defaults: %+v", s.p)
 	}
 	raw, err := os.ReadFile("../../params/default.json")
@@ -220,19 +220,29 @@ func TestSalesAndOverflowAccounting(t *testing.T) {
 
 // ---- auction ----
 
+// auctionWorld: round 10 sells store 4 (two zones); stores 1-3, 5, 6 are to come. Each rival already holds a
+// store elsewhere (one free slot), so nobody is desperate yet.
 func auctionWorld() *core.Obs {
 	o := world()
 	o.Phase, o.Why = core.Auction, core.WhyAuction
 	o.Open = []core.Round{{ID: 10, StoreID: 4, HighBid: 0, EndsAtMs: o.NowMs + 10_000, Open: true}}
+	for i := 1; i < len(o.Teams); i++ {
+		o.Teams[i].Stores = 1
+	}
 	return o
 }
 
 func TestAuctionWaitsThenBidsLateWithinCap(t *testing.T) {
 	s := mustNew(t, "")
 	o := auctionWorld()
+	tm := s.timing(o)
+	first := o.Open[0].EndsAtMs - tm.lead - tm.gap
 	acts, wake := s.Act(o)
-	if len(acts) != 0 || wake != o.Open[0].EndsAtMs-s.p.SnipeLeadMs {
-		t.Fatalf("early in the round: acts=%v wake=%d", acts, wake)
+	if len(acts) != 0 || wake != first {
+		t.Fatalf("early in the round: acts=%v wake=%d, want the first-bid time %d", acts, wake, first)
+	}
+	if tm.lead < 500 || tm.gap < cooldownMs(o) {
+		t.Fatalf("default timing must be conservative: %+v", tm)
 	}
 	// The timer is returned on every call.
 	if _, w2 := s.Act(o); w2 != wake {
@@ -240,15 +250,15 @@ func TestAuctionWaitsThenBidsLateWithinCap(t *testing.T) {
 	}
 	o.Why, o.NowMs = core.WhyTimer, wake
 	o.Open[0].HighBid, o.Open[0].Leader = 500, "r1"
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	cap := s.decide(o, ix, &v, &o.Open[0]).cap
+	wc := s.m.workingCapital(ix)
 	acts, _ = s.Act(o)
 	bids := kinds(acts, core.Bid)
 	if len(bids) != 1 || bids[0].Round != 10 {
-		t.Fatalf("at the snipe time: %v", acts)
+		t.Fatalf("at the first-bid time: %v", acts)
 	}
-	ix := newIndex(o)
-	v := s.auctionView(o, ix)
-	cap := s.bidCap(o, ix, &v, &o.Open[0])
-	wc := s.m.workingCapital(ix)
 	if bids[0].Amount <= 500 || bids[0].Amount > cap || wc <= 0 || cap > o.Balance-wc {
 		t.Fatalf("bid %d, cap %d, working capital %d", bids[0].Amount, cap, wc)
 	}
@@ -259,18 +269,100 @@ func TestAuctionWaitsThenBidsLateWithinCap(t *testing.T) {
 	}
 }
 
+// Two stages: the first bid leaves room for one recovery bid before EndsAt - lead. A BID_TOO_LOW is answered at
+// once (no waiting for a broadcast that may never come), above the refused amount, never identically.
+func TestAuctionTwoStageRecovery(t *testing.T) {
+	s := mustNew(t, `{"priorPriceFrac": 0.1}`)
+	o := auctionWorld()
+	o.Set.PlayingTicks = 500
+	tm := s.timing(o)
+	end := o.Open[0].EndsAtMs
+	o.NowMs = end - tm.lead - tm.gap
+	acts, _ := s.Act(o)
+	b := kinds(acts, core.Bid)
+	if len(b) != 1 {
+		t.Fatalf("first stage: %v", acts)
+	}
+	// The result comes back after 60 ms: refused, someone jumped above us after the last broadcast.
+	o.Why, o.NowMs = core.WhyResults, o.NowMs+60
+	o.Results = []core.Result{{Action: b[0], OK: false, Code: "BID_TOO_LOW"}}
+	acts, wake := s.Act(o)
+	if len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("recovery inside the cooldown: %v", acts)
+	}
+	if wake != o.NowMs-60+cooldownMs(o) {
+		t.Fatalf("must wake when the cooldown ends, got %d", wake)
+	}
+	o.Results, o.Why, o.NowMs = nil, core.WhyTimer, wake
+	acts, _ = s.Act(o)
+	r := kinds(acts, core.Bid)
+	if len(r) != 1 || r[0].Amount <= b[0].Amount {
+		t.Fatalf("recovery must be above the refused bid %d: %v", b[0].Amount, acts)
+	}
+	if o.NowMs > end-tm.lead {
+		t.Fatalf("recovery at %d is after the last-bid time %d", o.NowMs, end-tm.lead)
+	}
+	if s.rttMs != 60 {
+		t.Fatalf("round trip not measured: %d", s.rttMs)
+	}
+	// Refused again: every new bid is strictly higher than every refused one, until the cap.
+	seen := map[int64]bool{b[0].Amount: true, r[0].Amount: true}
+	last := r[0]
+	for i := 0; i < 50; i++ {
+		o.Why, o.NowMs = core.WhyResults, o.NowMs+cooldownMs(o)
+		o.Open[0].EndsAtMs = o.NowMs + 5_000 // keep the round open for the test
+		o.Results = []core.Result{{Action: last, OK: false, Code: "BID_TOO_LOW"}}
+		acts, _ = s.Act(o)
+		nb := kinds(acts, core.Bid)
+		if len(nb) == 0 {
+			break // the cap is reached
+		}
+		if seen[nb[0].Amount] || nb[0].Amount <= last.Amount {
+			t.Fatalf("re-sent a refused amount or went down: %v after %v", nb[0], last)
+		}
+		seen[nb[0].Amount] = true
+		last = nb[0]
+	}
+	// A dead round stays dead.
+	o.Results = []core.Result{{Action: core.Action{Kind: core.Bid, Round: 10}, OK: false, Code: "ROUND_EXPIRED"}}
+	o.Open[0].HighBid++
+	o.NowMs += cooldownMs(o)
+	if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("bid on an expired round: %v", acts)
+	}
+	if s.extraLeadMs <= 0 || s.timing(o).lead <= tm.lead {
+		t.Fatal("an expired bid must widen the lead for the rest of the game")
+	}
+}
+
+// Short rounds: the last bid never waits for the second half of the round.
+func TestAuctionTimingScalesWithShortRounds(t *testing.T) {
+	s := mustNew(t, "")
+	o := auctionWorld()
+	o.Set.RoundSeconds = 1
+	o.Open[0].EndsAtMs = o.NowMs + 1_000
+	tm := s.timing(o)
+	if tm.lead > 500 {
+		t.Fatalf("lead %d in a 1 s round", tm.lead)
+	}
+	acts, _ := s.Act(o)
+	if len(kinds(acts, core.Bid)) != 1 {
+		t.Fatalf("a 1 s round: the first bid goes at once: %v", acts)
+	}
+}
+
 func TestAuctionCapNeverAboveCashMinusWorkingCapital(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		balance int64
 		ticks   int
-		alpha   string
 	}{
-		{"rich short game", 100_000, 50, "0.5"},
-		{"long game, value far above cash", 100_000, 1800, "1"},
-		{"poor", 3_000, 300, "1"},
+		{"rich short game", 100_000, 50},
+		{"long game, value far above cash", 100_000, 1800},
+		{"poor", 3_000, 300},
+		{"blind", 100_000, 0},
 	} {
-		s := mustNew(t, `{"alpha": `+tc.alpha+`}`)
+		s := mustNew(t, "")
 		o := auctionWorld()
 		o.Balance, o.Set.PlayingTicks = tc.balance, tc.ticks
 		o.Teams[0].Balance = tc.balance
@@ -279,9 +371,12 @@ func TestAuctionCapNeverAboveCashMinusWorkingCapital(t *testing.T) {
 		if v.desperate {
 			t.Fatalf("%s: not desperate with 5 stores to come", tc.name)
 		}
-		cap, wc := s.bidCap(o, ix, &v, &o.Open[0]), s.m.workingCapital(ix)
+		cap, wc := s.decide(o, ix, &v, &o.Open[0]).cap, s.m.workingCapital(ix)
 		if cap < 0 || (cap > 0 && cap > tc.balance-wc) {
 			t.Errorf("%s: cap %d with balance %d and working capital %d", tc.name, cap, tc.balance, wc)
+		}
+		if cap > 0 && float64(cap) > s.p.FirstStoreBudgetFrac*float64(tc.balance-2*wc)+1 {
+			t.Errorf("%s: first store cap %d above the first-store guard", tc.name, cap)
 		}
 	}
 }
@@ -289,13 +384,13 @@ func TestAuctionCapNeverAboveCashMinusWorkingCapital(t *testing.T) {
 func TestAuctionDoesNotBidWhenLeadingOrFull(t *testing.T) {
 	s := mustNew(t, "")
 	o := auctionWorld()
-	o.NowMs = o.Open[0].EndsAtMs - 100
+	o.NowMs = o.Open[0].EndsAtMs - 600
 	o.Open[0].HighBid, o.Open[0].Leader = 700, "us"
 	if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
 		t.Fatalf("bid while leading: %v", acts)
 	}
 	o = auctionWorld()
-	o.NowMs = o.Open[0].EndsAtMs - 100
+	o.NowMs = o.Open[0].EndsAtMs - 600
 	own(o, 1, 0, 200)
 	own(o, 2, 0, 200)
 	if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
@@ -307,7 +402,7 @@ func TestAuctionUsesRivalsPublicCashAndSlots(t *testing.T) {
 	// Every rival is full: the minimum valid bid wins.
 	s := mustNew(t, "")
 	o := auctionWorld()
-	o.NowMs = o.Open[0].EndsAtMs - 100
+	o.NowMs = o.Open[0].EndsAtMs - 600
 	for i := 1; i < len(o.Teams); i++ {
 		o.Teams[i].Stores = 2
 	}
@@ -318,7 +413,7 @@ func TestAuctionUsesRivalsPublicCashAndSlots(t *testing.T) {
 	// The richest rival with a free slot has 900: never bid above 901.
 	s = mustNew(t, `{"snipeShade": 1}`)
 	o = auctionWorld()
-	o.NowMs = o.Open[0].EndsAtMs - 100
+	o.NowMs = o.Open[0].EndsAtMs - 600
 	o.Teams[1].Balance, o.Teams[2].Balance, o.Teams[3].Balance = 900, 400, 50_000
 	o.Teams[3].Stores = 2
 	acts, _ = s.Act(o)
@@ -334,61 +429,40 @@ func TestAuctionNeverDNQ(t *testing.T) {
 	for i, id := range []int64{1, 2, 3} {
 		o.Stores[id-1].Owner = o.Teams[1+i].Name
 		o.Teams[1+i].Stores = 1
-		o.Closed = append(o.Closed, core.Round{ID: id, StoreID: id, Winner: o.Teams[1+i].Name})
+		o.Closed = append(o.Closed, core.Round{ID: id, StoreID: id, Winner: o.Teams[1+i].Name, PricePaid: 20_000})
 	}
 	o.Open[0].HighBid, o.Open[0].Leader = 30_000, "r1"
+	ix := newIndex(o)
+	if v := s.auctionView(o, ix); !v.desperate {
+		t.Fatal("2 chances left and no store: desperate")
+	}
 	acts, _ := s.Act(o) // long before the deadline
 	b := kinds(acts, core.Bid)
-	if len(b) != 1 || b[0].Amount <= 30_000 {
-		t.Fatalf("desperate: must bid at once above the high bid: %v", acts)
+	wc := s.m.workingCapital(ix)
+	if len(b) != 1 || b[0].Amount != o.Balance-wc {
+		t.Fatalf("desperate: must bid everything but one store's working capital (%d) at once: %v", o.Balance-wc, acts)
 	}
-	// Accepted, then outbid: everything we can afford.
-	o.Why, o.NowMs = core.WhyResults, o.NowMs+600
-	o.Results = []core.Result{{Action: b[0], OK: true}}
-	o.Open[0].HighBid, o.Open[0].Leader = b[0].Amount+5_000, "r2"
-	acts, _ = s.Act(o)
-	b2 := kinds(acts, core.Bid)
-	wc := s.m.workingCapital(newIndex(o))
-	if len(b2) != 1 || b2[0].Amount != o.Balance-wc {
-		t.Fatalf("outbid at the last chances: want all-in %d, got %v", o.Balance-wc, acts)
+	// More chances, but every one of them is wanted by a rival with no store and at least our cash.
+	s = mustNew(t, "")
+	o = auctionWorld()
+	o.Teams = append(o.Teams, core.Team{Name: "r4", Balance: 100_000}, core.Team{Name: "r5", Balance: 100_000})
+	for i := 1; i < len(o.Teams); i++ {
+		o.Teams[i].Stores = 0
 	}
-}
-
-func TestAuctionRefusedBidIsNotResentUnchanged(t *testing.T) {
-	s := mustNew(t, "")
-	o := auctionWorld()
-	o.NowMs = o.Open[0].EndsAtMs - 300
-	acts, _ := s.Act(o)
-	b := kinds(acts, core.Bid)
-	if len(b) != 1 {
-		t.Fatalf("%v", acts)
+	ix = newIndex(o)
+	if v := s.auctionView(o, ix); !v.desperate {
+		t.Fatal("5 chances, 3 safety rounds + 5 rivals with no store and as much cash: desperate")
 	}
-	o.Why, o.NowMs = core.WhyResults, o.NowMs+600
-	o.Open[0].EndsAtMs += 5_000 // keep the round open for the test
-	o.Results = []core.Result{{Action: b[0], OK: false, Code: "BID_TOO_LOW"}}
-	for i := 0; i < 5; i++ {
-		if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
-			t.Fatalf("resent a refused bid on the same information: %v", acts)
-		}
-		o.Results = nil
-		o.NowMs += 600
+	for i := 1; i < len(o.Teams); i++ {
+		o.Teams[i].Balance = 40_000
 	}
-	// A broadcast with the real high bid: bid again if the cap allows, above it.
-	o.Open[0].HighBid, o.Open[0].Leader = b[0].Amount+10, "r1"
-	acts, _ = s.Act(o)
-	if nb := kinds(acts, core.Bid); len(nb) == 1 && nb[0].Amount <= b[0].Amount+10 {
-		t.Fatalf("bid not above the new high bid: %v", acts)
-	}
-	// A dead round stays dead.
-	o.Results = []core.Result{{Action: core.Action{Kind: core.Bid, Round: 10}, OK: false, Code: "ROUND_EXPIRED"}}
-	o.Open[0].HighBid++
-	if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
-		t.Fatalf("bid on an expired round: %v", acts)
+	if v := s.auctionView(o, newIndex(o)); v.desperate {
+		t.Fatal("poorer rivals cannot take every chance from us: not desperate")
 	}
 }
 
 func TestAuctionSeveralRoundsNeverOvercommit(t *testing.T) {
-	s := mustNew(t, `{"alpha": 5, "snipeShade": 1}`)
+	s := mustNew(t, `{"snipeShade": 1}`)
 	o := auctionWorld()
 	o.Set.Parallel, o.Set.PlayingTicks = true, 1800
 	end := o.NowMs + 10_000

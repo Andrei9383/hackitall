@@ -23,26 +23,38 @@ type Params struct {
 	// Rival stores assumed in a zone whose members we do not know yet.
 	AssumedZoneRivals float64 `json:"assumedZoneRivals"`
 
-	// ---- auction ----
+	// ---- auction (card #19: auction.go, auction_value.go) ----
 
-	// Bid cap for a store = Alpha x its value V (before the cash limits).
-	Alpha float64 `json:"alpha"`
-	// A store is "wanted" when it is in the top (free slots x Greed / stores left) of what is still for sale.
-	Greed float64 `json:"greed"`
-	// Cap multiplier for stores that are not wanted: we still take them when they are cheap.
-	BargainFactor float64 `json:"bargainFactor"`
-	// Share of the bidding budget the first store may take while we still want a second one.
-	FirstStoreBudgetFrac float64 `json:"firstStoreBudgetFrac"`
-	// Cap multiplier while more stores remain than every house's free slots together (prices collapse later).
-	CollapseFactor float64 `json:"collapseFactor"`
-	// The decisive bid is sent this many ms (server clock) before the round's deadline.
-	SnipeLeadMs int64 `json:"snipeLeadMs"`
-	// Where the decisive bid sits between "high bid + 1" (0) and our cap (1).
+	// Game length used to value stores while it is unknown (blind auction). Undervaluing a long game loses
+	// the auction; overvaluing a short one only overpays: assume a long game.
+	BlindTicks int `json:"blindTicks"`
+	// Room price expected before any round closed, as a fraction of the starting balance.
+	PriorPriceFrac float64 `json:"priorPriceFrac"`
+	// Price trend per round assumed until 6 rounds closed (then learned, within [0.85, 1.03]).
+	PriceTrend float64 `json:"priceTrend"`
+	// Prior elasticity of a store's price to its value (price ~ (V / median V)^this; then learned, within [0, 1.5]).
+	PriceValueElasticity float64 `json:"priceValueElasticity"`
+	// Chance that a future attempt at the room's price wins, before scarcity and our losses scale it.
+	WinProbBase float64 `json:"winProbBase"`
+	// Each round we bid on and lost multiplies that chance by LossDecay (we are being outbid: wait less).
+	LossDecay float64 `json:"lossDecay"`
+	// Cost of ending the auction without a store (DNQ), in units of max(starting balance, mean store value).
+	DNQPenalty float64 `json:"dnqPenalty"`
+	// The first bid starts at PriceMarkup x the room's expected price (at least the minimum valid bid) ...
+	PriceMarkup float64 `json:"priceMarkup"`
+	// ... and sits this far between that and our cap (0 = the room price, 1 = the cap).
 	SnipeShade float64 `json:"snipeShade"`
-	// Early insurance bid as a fraction of the cap, placed once when a round opens; 0 = none.
-	// Off by default: the leader cannot raise, so leading with a low bid blocks our own late bid.
-	EarlyBidFrac float64 `json:"earlyBidFrac"`
-	// With no store yet and at most this many stores still to come, bid everything we can afford, at once.
+	// After a refusal or being outbid: the next bid sits this far between the high bid and our cap.
+	RecoveryShade float64 `json:"recoveryShade"`
+	// Share of the bidding budget the first store may take while we still want a second one (a guard).
+	FirstStoreBudgetFrac float64 `json:"firstStoreBudgetFrac"`
+	// The last bid goes at EndsAt - lead, lead = max(SnipeLeadMs, LeadRTTMult x round trip + LeadMarginMs);
+	// the first bid one cooldown (or round trip) + LeadMarginMs earlier, so a recovery bid still fits.
+	SnipeLeadMs  int64   `json:"snipeLeadMs"`
+	LeadRTTMult  float64 `json:"leadRttMult"`
+	LeadMarginMs int64   `json:"leadMarginMs"`
+	// With no store yet and at most this many chances left (plus one per rival with no store and at least
+	// our cash), bid everything we can afford, at once.
 	DNQSafetyRounds int `json:"dnqSafetyRounds"`
 	// Cash kept per store for its first contracts: this many ticks of expected purchases.
 	WorkingCapitalTicks int `json:"workingCapitalTicks"`
@@ -104,14 +116,20 @@ func DefaultParams() Params {
 		AvgSmooth:         0.5,
 		AssumedZoneRivals: 3,
 
-		Alpha:                0.5,
-		Greed:                3,
-		BargainFactor:        0.3,
-		FirstStoreBudgetFrac: 0.6,
-		CollapseFactor:       0.5,
-		SnipeLeadMs:          350,
-		SnipeShade:           0.5,
-		EarlyBidFrac:         0,
+		BlindTicks:           500,
+		PriorPriceFrac:       0.5,
+		PriceTrend:           0.97,
+		PriceValueElasticity: 0.6,
+		WinProbBase:          0.5,
+		LossDecay:            0.85,
+		DNQPenalty:           10,
+		PriceMarkup:          1,
+		SnipeShade:           0.3,
+		RecoveryShade:        0.5,
+		FirstStoreBudgetFrac: 0.8,
+		SnipeLeadMs:          500,
+		LeadRTTMult:          1,
+		LeadMarginMs:         100,
 		DNQSafetyRounds:      3,
 		WorkingCapitalTicks:  3,
 
@@ -157,11 +175,13 @@ func ParseParams(raw json.RawMessage) (Params, error) {
 
 func (p Params) validate() error {
 	switch {
-	case p.Alpha < 0, p.SnipeShade < 0, p.SnipeShade > 1, p.RepWeight < 0, p.MaxUndercut < 0, p.MaxUndercut >= 1,
+	case p.SnipeShade < 0, p.SnipeShade > 1, p.RepWeight < 0, p.MaxUndercut < 0, p.MaxUndercut >= 1,
 		p.AvgSmooth < 0, p.AvgSmooth > 1, p.ShieldFactor < 1, p.BufferAdjustTicks <= 0, p.MaxTranches < 1,
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
-		p.FirstStoreBudgetFrac > 1:
+		p.FirstStoreBudgetFrac > 1, p.BlindTicks < 1, p.PriorPriceFrac < 0, p.PriceTrend <= 0, p.PriceValueElasticity < 0, p.WinProbBase <= 0,
+		p.WinProbBase > 1, p.LossDecay <= 0, p.LossDecay > 1, p.DNQPenalty < 0, p.PriceMarkup < 0, p.LeadRTTMult < 0,
+		p.LeadMarginMs < 0, p.DNQSafetyRounds < 0, p.RecoveryShade <= 0, p.RecoveryShade > 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil
