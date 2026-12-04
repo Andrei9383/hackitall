@@ -1,5 +1,14 @@
-// Package vanillaopus is a Spice Rush bot written from the public docs only (manual, README, slides,
-// reference bot). See README.md for the strategy in plain words.
+// Package vanillaopusv2 is the second version of vanilla-opus, a Spice Rush bot written from the public docs
+// only (manual, README, slides, reference bot). v2 keeps v1's auction and adds:
+//   - a per-tick price search that weighs this tick's profit against the rating it earns or loses
+//     (fulfillment and the zone price signal), valued over the ticks left, with stock-limited pricing and a
+//     "closed" price while the shelf is empty;
+//   - supply as an inventory controller (flow plus a stock target) instead of "renew 2 ticks ahead";
+//   - contention handling: a contract still QUEUED after its first activation chance is cancelled (80%
+//     refund instead of 0 at expiry) and its supplier is avoided for a while;
+//   - cash-aware contract durations, so the first order cannot starve the second store.
+//
+// See README.md for the strategy in plain words and the evidence behind each change.
 package vanillaopusv2
 
 import (
@@ -22,18 +31,34 @@ func init() {
 
 // Params are the knobs of the bot. Missing fields keep their defaults; unknown fields are an error.
 type Params struct {
+	// auction
 	AuctionBudgetFrac float64 `json:"auctionBudgetFrac"` // share of starting cash we are willing to spend on stores
 	ValueFrac         float64 `json:"valueFrac"`         // bid at most this share of a store's estimated profit
 	BidStepFrac       float64 `json:"bidStepFrac"`       // raise the high bid by this fraction (at least 1)
 	SnipeMs           int64   `json:"snipeMs"`           // also wake up this long before a deadline
 	MinQualityFrac    float64 `json:"minQualityFrac"`    // skip stores worth less than this share of the best one
+
+	// demand model (defaults of settings a player cannot read)
 	ElasticityK       float64 `json:"elasticityK"`       // reservation price = k * average listed supplier price
 	DemandPerCustomer float64 `json:"demandPerCustomer"` // units per customer at price 0
-	SupplyPremium     int64   `json:"supplyPremium"`     // offer listed price + this, for queue priority
-	StockBufferFrac   float64 `json:"stockBufferFrac"`   // order this much more than expected sales
-	RenewAhead        int64   `json:"renewAhead"`        // sign the next contract when the current one ends within this many ticks
-	DefaultTicks      int     `json:"defaultTicks"`      // game length when nothing tells us
-	CashReserveFrac   float64 `json:"cashReserveFrac"`   // never commit below this share of starting cash to one contract batch
+	FulfillTarget     float64 `json:"fulfillTarget"`     // rating: fulfillment target
+	FulfillReward     float64 `json:"fulfillReward"`     // rating: reward scale above the target
+	StockoutPenalty   float64 `json:"stockoutPenalty"`   // rating: penalty scale below the target
+	RatingDeltaScale  float64 `json:"ratingDeltaScale"`  // rating: price signal scale
+	MaxRating         float64 `json:"maxRating"`         // rating ceiling
+
+	// pricing
+	RatingHorizon float64 `json:"ratingHorizon"` // a rating point is worth this share of the ticks left of today's per-point profit
+
+	// supply
+	SupplyPremium   int64   `json:"supplyPremium"`   // offer listed price + this, for queue priority
+	BufferTicks     float64 `json:"bufferTicks"`     // safety stock target, in ticks of demand
+	RebuildTicks    float64 `json:"rebuildTicks"`    // close a stock gap over this many ticks
+	MinDur          int     `json:"minDur"`          // shortest contract we sign when cash is tight
+	FirstDur        int     `json:"firstDur"`        // longest duration of a store's first contracts (0 = no limit)
+	BlockTicks      int64   `json:"blockTicks"`      // avoid a supplier this long after a contract stuck in its queue
+	DefaultTicks    int     `json:"defaultTicks"`    // game length when nothing tells us
+	CashReserveFrac float64 `json:"cashReserveFrac"` // keep this share of starting cash uncommitted
 }
 
 func DefaultParams() Params {
@@ -43,13 +68,25 @@ func DefaultParams() Params {
 		BidStepFrac:       0.05,
 		SnipeMs:           1500,
 		MinQualityFrac:    0.25,
+
 		ElasticityK:       core.DefElasticityK,
 		DemandPerCustomer: core.DefDemandPerCustomer,
-		SupplyPremium:     1,
-		StockBufferFrac:   0.15,
-		RenewAhead:        2,
-		DefaultTicks:      50,
-		CashReserveFrac:   0.05,
+		FulfillTarget:     core.DefFulfillmentTarget,
+		FulfillReward:     core.DefFulfillReward,
+		StockoutPenalty:   core.DefStockoutPenalty,
+		RatingDeltaScale:  core.DefRatingDeltaScale,
+		MaxRating:         core.DefMaxRating,
+
+		RatingHorizon: 0.5,
+
+		SupplyPremium:   2,
+		BufferTicks:     0.6,
+		RebuildTicks:    3,
+		MinDur:          3,
+		FirstDur:        6,
+		BlockTicks:      6,
+		DefaultTicks:    50,
+		CashReserveFrac: 0.03,
 	}
 }
 
@@ -65,12 +102,21 @@ type Bot struct {
 	gaveUp       map[int64]bool
 
 	pricesSet map[int64]int64 // store -> price we last asked for
-	lastStock map[int64]int
-	soldEst   map[int64]float64 // EWMA of units sold per tick, per store
-	stockouts map[int64]int
+
+	// demand calibration: what we expected to sell at the last tick, per store
+	lastTick  int64
+	expAvail  map[int64]int     // stock available for shopping at the coming tick (after deliveries)
+	expWill   map[int64]float64 // predicted willing demand at the price we set (before calibration)
+	cal       map[int64]float64 // EWMA of observed / predicted willing demand
+	signedAny map[int64]bool    // store has had a contract signed
+
+	// contention
+	blockedUntil map[int64]int64 // supplier -> first tick we use it again
+	blockCount   map[int64]int
+	cancelled    map[int64]bool
 
 	// counters for Report
-	bids, signs, prices int
+	bids, signs, prices, cancels, stuck, stockoutTicks int
 }
 
 func New(raw json.RawMessage, seed int64) (*Bot, error) {
@@ -84,18 +130,26 @@ func New(raw json.RawMessage, seed int64) (*Bot, error) {
 	}
 	return &Bot{
 		p: p, seed: seed,
-		gaveUp:    map[int64]bool{},
-		pricesSet: map[int64]int64{},
-		lastStock: map[int64]int{},
-		soldEst:   map[int64]float64{},
-		stockouts: map[int64]int{},
+		gaveUp:       map[int64]bool{},
+		pricesSet:    map[int64]int64{},
+		expAvail:     map[int64]int{},
+		expWill:      map[int64]float64{},
+		cal:          map[int64]float64{},
+		signedAny:    map[int64]bool{},
+		blockedUntil: map[int64]int64{},
+		blockCount:   map[int64]int{},
+		cancelled:    map[int64]bool{},
+		lastTick:     -1,
 	}, nil
 }
 
 func (b *Bot) Name() string { return Name }
 
 func (b *Bot) Report() map[string]float64 {
-	return map[string]float64{"bids": float64(b.bids), "signs": float64(b.signs), "prices": float64(b.prices)}
+	return map[string]float64{
+		"bids": float64(b.bids), "signs": float64(b.signs), "prices": float64(b.prices),
+		"cancels": float64(b.cancels), "stuck": float64(b.stuck), "stockoutTicks": float64(b.stockoutTicks),
+	}
 }
 
 func (b *Bot) Act(o *core.Obs) ([]core.Action, int64) {
@@ -122,16 +176,18 @@ func (b *Bot) Act(o *core.Obs) ([]core.Action, int64) {
 	switch o.Phase {
 	case core.Auction:
 		acts, wake := b.auction(o)
-		return append(acts, b.pricing(o)...), wake
+		return append(acts, b.auctionPricing(o)...), wake
 	case core.Playing:
-		if o.Why == core.WhyTick || o.Why == core.WhyStart || o.Why == core.WhyResults {
-			if o.Why == core.WhyTick {
-				b.observeSales(o)
-			}
-			acts := b.pricing(o)
-			if o.Why == core.WhyTick { // contracts are only up to date right after a tick
-				acts = append(acts, b.supply(o)...)
-			}
+		// Contracts and stock are only up to date right after a tick: act once per tick.
+		if o.Why == core.WhyTick && o.Tick != b.lastTick {
+			b.lastTick = o.Tick
+			m := b.newMarket(o)
+			b.observe(o, m)
+			var acts []core.Action
+			acts = append(acts, b.cancelStuck(o)...)
+			plan := b.supply(o, m)
+			acts = append(acts, plan...)
+			acts = append(acts, b.pricing(o, m)...)
 			return acts, 0
 		}
 	}
@@ -140,7 +196,7 @@ func (b *Bot) Act(o *core.Obs) ([]core.Action, int64) {
 
 // ---------------------------------------------------------------- economics
 
-// avgSupplierPrice and cheapest listed price.
+// supplierPrices: average and cheapest listed price.
 func supplierPrices(o *core.Obs) (avg float64, min int64) {
 	var sum int64
 	n := 0
@@ -208,45 +264,21 @@ func storeMap(o *core.Obs) map[int64]core.Store {
 	return m
 }
 
-// expectedCustomers of a store: during the auction assume every store of a zone ends up owned with equal
-// ratings; in play use the real ratings and owners.
-func expectedCustomers(o *core.Obs, st core.Store, playing bool) float64 {
+// expectedCustomers of a store during the auction: assume every store of a zone ends up owned with equal
+// ratings.
+func expectedCustomers(o *core.Obs, st core.Store) float64 {
 	zones := zoneMap(o)
-	stores := storeMap(o)
 	total := 0.0
 	for _, zid := range st.Zones {
 		z, ok := zones[zid]
 		if !ok {
 			continue
 		}
-		if !playing {
-			n := len(z.Stores)
-			if n == 0 {
-				n = 1
-			}
-			total += float64(z.Population) / float64(n)
-			continue
+		n := len(z.Stores)
+		if n == 0 {
+			n = 1
 		}
-		myR := st.Rating
-		if myR <= 0 {
-			myR = core.DefInitialRating
-		}
-		sum := 0.0
-		for _, sid := range z.Stores {
-			s2, ok := stores[sid]
-			if !ok || s2.Owner == "" {
-				continue
-			}
-			r := s2.Rating
-			if r <= 0 {
-				r = core.DefInitialRating
-			}
-			sum += r
-		}
-		if sum < myR {
-			sum = myR
-		}
-		total += float64(z.Population) * myR / sum
+		total += float64(z.Population) / float64(n)
 	}
 	return total
 }
@@ -257,7 +289,7 @@ func (b *Bot) storeValue(o *core.Obs, st core.Store) float64 {
 	cost := float64(minP) + float64(b.p.SupplyPremium)
 	p := float64(b.profitPrice(o, cost))
 	R := b.p.ElasticityK * avg
-	cust := expectedCustomers(o, st, false)
+	cust := expectedCustomers(o, st)
 	units := cust * b.p.DemandPerCustomer * math.Max(0, 1-p/R)
 	if st.Shelf > 0 && units > float64(st.Shelf) {
 		units = float64(st.Shelf)
@@ -421,219 +453,18 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 	return acts, wake
 }
 
-// ---------------------------------------------------------------- pricing
-
-func (b *Bot) observeSales(o *core.Obs) {
-	inflow := map[int64]int{}
-	for _, c := range o.Contracts {
-		if c.Status == core.Active && c.StartTick >= 0 && c.StartTick < o.Tick && o.Tick <= c.EndTick {
-			inflow[c.StoreID] += c.Qty
-		}
-	}
-	for _, s := range o.Mine {
-		prev, seen := b.lastStock[s.ID]
-		b.lastStock[s.ID] = s.Stock
-		if !seen || o.Why != core.WhyTick {
-			continue
-		}
-		in := inflow[s.ID]
-		if s.Shelf > 0 && prev+in > s.Shelf {
-			in = s.Shelf - prev
-		}
-		sold := prev + in - s.Stock
-		if sold < 0 {
-			sold = 0
-		}
-		if e, ok := b.soldEst[s.ID]; ok {
-			b.soldEst[s.ID] = 0.6*e + 0.4*float64(sold)
-		} else {
-			b.soldEst[s.ID] = float64(sold)
-		}
-		if s.Stock == 0 && o.Tick > 2 {
-			b.stockouts[s.ID]++
-		}
-	}
-}
-
-// storePrice: profit-maximizing price, nudged under the visible rivals' average to protect the rating,
-// and raised when supply is short so that we do not stock out.
-func (b *Bot) storePrice(o *core.Obs, sid int64) int64 {
-	_, minP := supplierPrices(o)
-	cost := float64(minP) + float64(b.p.SupplyPremium)
-	p := b.profitPrice(o, cost)
-
-	// Rivals' prices are public in some games: stay just below the zone average.
-	stores := storeMap(o)
-	zones := zoneMap(o)
-	if st, ok := stores[sid]; ok {
-		var sum, n float64
-		for _, zid := range st.Zones {
-			for _, other := range zones[zid].Stores {
-				if other == sid {
-					continue
-				}
-				if s2, ok := stores[other]; ok && s2.Owner != "" && s2.Owner != o.Me && s2.PublicPrice > 0 {
-					sum += float64(s2.PublicPrice)
-					n++
-				}
-			}
-		}
-		if n > 0 {
-			target := int64(sum/n) - 1
-			if target < p {
-				floor := int64(math.Ceil(cost * 1.3))
-				if target < floor {
-					target = floor
-				}
-				p = target
-			}
-		}
-	}
-	// Endgame: unsold stock is only worth the cheapest listed price, so clear it.
-	ticks := b.playingTicks(o)
-	if int(o.Tick) >= ticks-2 && o.Phase == core.Playing {
-		for _, s := range o.Mine {
-			if s.ID == sid && float64(s.Stock) > 1.5*b.soldEst[sid] && b.soldEst[sid] > 0 {
-				p = int64(math.Max(float64(minP)+1, float64(p)*0.85))
-			}
-		}
-	}
-	return p
-}
-
-func (b *Bot) pricing(o *core.Obs) []core.Action {
+// auctionPricing: a store won during the auction has no stock until PLAYING, so it gets the closed price
+// (nobody is willing to buy, which is not a stockout). The first PLAYING tick sets the real price.
+func (b *Bot) auctionPricing(o *core.Obs) []core.Action {
 	var acts []core.Action
 	for sid := range b.myStoreIDs(o) {
-		p := b.storePrice(o, sid)
-		cur := int64(-1)
-		for _, s := range o.Mine {
-			if s.ID == sid {
-				cur = s.Price
-			}
-		}
-		if last, ok := b.pricesSet[sid]; ok && last == p && (cur == p || cur == -1 && o.Phase == core.Auction) {
+		if _, ok := b.pricesSet[sid]; ok {
 			continue
 		}
-		if cur == p {
-			b.pricesSet[sid] = p
-			continue
-		}
-		acts = append(acts, core.Action{Kind: core.SetPrice, Store: sid, Price: p, Tag: "price"})
-		b.pricesSet[sid] = p
+		acts = append(acts, core.Action{Kind: core.SetPrice, Store: sid, Price: closedPrice, Tag: "price"})
+		b.pricesSet[sid] = closedPrice
 		b.prices++
 	}
 	sort.Slice(acts, func(i, j int) bool { return acts[i].Store < acts[j].Store })
-	return acts
-}
-
-// ---------------------------------------------------------------- supply
-
-func (b *Bot) supply(o *core.Obs) []core.Action {
-	if len(o.Mine) == 0 || len(o.Suppliers) == 0 {
-		return nil
-	}
-	ticks := b.playingTicks(o)
-	left := int64(ticks) - o.Tick
-	if left < 2 {
-		return nil // a new contract would not deliver before the end
-	}
-	dur := b.durCap(o)
-	if dur <= 0 {
-		dur = ticks / 10 // the documented default fraction; a refusal tells us the real cap
-		if dur < 2 {
-			dur = 2
-		}
-	}
-	if int64(dur) > left {
-		dur = int(left)
-	}
-	if dur < 2 {
-		return nil
-	}
-
-	// Free capacity per supplier, cheapest first.
-	sups := append([]core.Supplier(nil), o.Suppliers...)
-	sort.Slice(sups, func(i, j int) bool {
-		if sups[i].Price != sups[j].Price {
-			return sups[i].Price < sups[j].Price
-		}
-		return sups[i].ID < sups[j].ID
-	})
-	free := map[int64]int{}
-	for _, s := range sups {
-		free[s.ID] = s.Capacity - s.Used
-	}
-
-	cash := o.Balance - int64(float64(b.startBalance)*b.p.CashReserveFrac)
-	R := b.reservation(o)
-	stores := storeMap(o)
-	var acts []core.Action
-	mine := append([]core.MyStore(nil), o.Mine...)
-	sort.Slice(mine, func(i, j int) bool { return mine[i].ID < mine[j].ID })
-	for _, ms := range mine {
-		// What is already coming: contracts that still deliver after the next tick.
-		coming := 0
-		for _, c := range o.Contracts {
-			if c.StoreID != ms.ID {
-				continue
-			}
-			if c.Status == core.Queued || c.EndTick-o.Tick > b.p.RenewAhead {
-				coming += c.Qty
-			}
-		}
-		// Expected sales per tick at our price.
-		st := stores[ms.ID]
-		st.Rating = ms.Rating
-		cust := expectedCustomers(o, st, true)
-		price := b.storePrice(o, ms.ID)
-		want := cust * b.p.DemandPerCustomer * math.Max(0, 1-float64(price)/R)
-		if e, ok := b.soldEst[ms.ID]; ok && b.stockouts[ms.ID] == 0 && e > 0 && e < want {
-			want = (want + e) / 2 // demand looked smaller than the model: trust sales half way
-		}
-		want *= 1 + b.p.StockBufferFrac
-		shelf := ms.Shelf
-		if shelf <= 0 {
-			shelf = st.Shelf
-		}
-		need := int(math.Ceil(want)) - coming
-		if shelf > 0 && need+coming > shelf {
-			need = shelf - coming
-		}
-		// Do not drown a full shelf: if stock already covers more than two ticks, skip this round.
-		if ms.Stock > 0 && float64(ms.Stock) > 2*want {
-			continue
-		}
-		for need > 0 {
-			var pick *core.Supplier
-			for i := range sups {
-				if free[sups[i].ID] > 0 {
-					pick = &sups[i]
-					break
-				}
-			}
-			if pick == nil {
-				break
-			}
-			q := need
-			if q > free[pick.ID] {
-				q = free[pick.ID]
-			}
-			offer := pick.Price + b.p.SupplyPremium
-			costTotal := offer * int64(q) * int64(dur)
-			if costTotal > cash {
-				q = int(cash / (offer * int64(dur)))
-				if q <= 0 {
-					break
-				}
-				costTotal = offer * int64(q) * int64(dur)
-			}
-			acts = append(acts, core.Action{Kind: core.Sign, Supplier: pick.ID, Store: ms.ID, Qty: q,
-				Price: offer, Dur: dur, Tag: "supply"})
-			b.signs++
-			cash -= costTotal
-			free[pick.ID] -= q
-			need -= q
-		}
-	}
 	return acts
 }

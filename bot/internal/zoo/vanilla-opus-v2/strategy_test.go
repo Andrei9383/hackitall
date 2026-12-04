@@ -60,19 +60,21 @@ func TestSignsAndPricesInPlaying(t *testing.T) {
 	o.Stores[1].Owner = "us"
 	o.Stores[0].Owner = "them"
 	o.Why, o.Phase, o.Tick = core.WhyTick, core.Playing, 0
+	o.Set.PlayingTicks = 50
 	o.Mine = []core.MyStore{{ID: 11, Stock: 0, Shelf: 200, Rating: 3, Price: -1}}
 	acts, _ := s.Act(&o)
 	var priced, signed bool
 	for _, a := range acts {
 		switch a.Kind {
 		case core.SetPrice:
-			priced = a.Store == 11 && a.Price > 18 && a.Price < 60
+			// empty shelf and nothing delivering next tick: closed, so the empty shelf is not a stockout
+			priced = a.Store == 11 && a.Price == closedPrice
 		case core.Sign:
 			signed = a.Store == 11 && a.Supplier == 100 && a.Qty > 0 && a.Qty <= 200 && a.Price == 20 && a.Dur >= 2
 		}
 	}
 	if !priced || !signed {
-		t.Fatalf("want a price and a contract for store 11, got %+v", acts)
+		t.Fatalf("want a closed price and a contract for store 11, got %+v", acts)
 	}
 	// A refused duration teaches the cap.
 	o.Why = core.WhyResults
@@ -80,6 +82,77 @@ func TestSignsAndPricesInPlaying(t *testing.T) {
 	s.Act(&o)
 	if s.maxDur != 3 {
 		t.Fatalf("duration cap not learned: %d", s.maxDur)
+	}
+
+	// Next tick: stock on the shelf, the contract active. A real price, between cost and reservation (60).
+	o.Why, o.Tick, o.Results = core.WhyTick, 1, nil
+	o.Mine[0].Stock, o.Mine[0].Price = 150, closedPrice
+	o.Contracts = []core.Contract{{ID: 1, SupplierID: 100, StoreID: 11, Qty: 150, Price: 20, Duration: 5,
+		StartTick: 1, EndTick: 5, Status: core.Active}}
+	acts, _ = s.Act(&o)
+	priced = false
+	for _, a := range acts {
+		if a.Kind == core.SetPrice && a.Store == 11 && a.Price > 20 && a.Price < 60 {
+			priced = true
+		}
+	}
+	if !priced {
+		t.Fatalf("want a selling price for store 11, got %+v", acts)
+	}
+}
+
+func TestStockLimitedPriceIsHigher(t *testing.T) {
+	s, _ := New(nil, 1)
+	o := world()
+	o.Stores[1].Owner, o.Stores[0].Owner = "us", "them"
+	o.Phase, o.Tick, o.Set.PlayingTicks = core.Playing, 10, 50
+	o.Mine = []core.MyStore{{ID: 11, Stock: 0, Shelf: 200, Rating: 3, Price: 40}}
+	m := s.newMarket(&o)
+	sm := m.stores[11]
+	pAmple, wAmple := s.choosePrice(m, sm, 1<<30, m.cost)
+	pShort, _ := s.choosePrice(m, sm, int(wAmple/3), m.cost)
+	if pShort <= pAmple {
+		t.Fatalf("scarce stock should raise the price: ample %d, short %d", pAmple, pShort)
+	}
+}
+
+func TestRivalsLowerThePrice(t *testing.T) {
+	s, _ := New(nil, 1)
+	o := world()
+	o.Phase, o.Tick, o.Set.PlayingTicks = core.Playing, 10, 200
+	o.Mine = []core.MyStore{{ID: 10, Stock: 0, Shelf: 200, Rating: 3, Price: 40}}
+	o.Stores[0].Owner = "us"
+	m := s.newMarket(&o)
+	pAlone, _ := s.choosePrice(m, m.stores[10], 1<<30, m.cost)
+	o.Stores[1].Owner = "them" // a rival in zone A: rating now wins customers
+	m = s.newMarket(&o)
+	pRival, _ := s.choosePrice(m, m.stores[10], 1<<30, m.cost)
+	if pRival >= pAlone {
+		t.Fatalf("a rival should make us price lower for rating: alone %d, rival %d", pAlone, pRival)
+	}
+}
+
+func TestCancelsStuckContract(t *testing.T) {
+	s, _ := New(nil, 1)
+	o := world()
+	o.Stores[1].Owner = "us"
+	o.Why, o.Phase, o.Tick, o.Set.PlayingTicks = core.WhyTick, core.Playing, 6, 50
+	o.Mine = []core.MyStore{{ID: 11, Stock: 50, Shelf: 200, Rating: 3, Price: 40}}
+	// submitted at tick 4 (end 9, duration 5): it had its chance at tick 5 and is still queued
+	o.Contracts = []core.Contract{{ID: 9, SupplierID: 100, StoreID: 11, Qty: 100, Price: 20, Duration: 5,
+		StartTick: -1, EndTick: 9, Status: core.Queued}}
+	acts, _ := s.Act(&o)
+	var cancelled bool
+	for _, a := range acts {
+		if a.Kind == core.Cancel && a.Contract == 9 {
+			cancelled = true
+		}
+		if a.Kind == core.Sign && a.Supplier == 100 {
+			t.Fatalf("the blocked supplier must be avoided: %+v", a)
+		}
+	}
+	if !cancelled {
+		t.Fatalf("want the stuck contract cancelled, got %+v", acts)
 	}
 }
 
