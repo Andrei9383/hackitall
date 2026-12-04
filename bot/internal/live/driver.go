@@ -129,11 +129,11 @@ func (d *Driver) Run(ctx context.Context) error {
 			}
 			d.handleEvent(ctx, ev)
 		case r := <-d.resCh:
-			d.handleResult(r)
+			d.handleResult(ctx, r)
 			for more := true; more; {
 				select {
 				case r := <-d.resCh:
-					d.handleResult(r)
+					d.handleResult(ctx, r)
 				default:
 					more = false
 				}
@@ -147,7 +147,7 @@ func (d *Driver) Run(ctx context.Context) error {
 		d.log.Flush()
 		if d.opt.ExitOnFinish && d.sawLive && d.w.Phase == core.Finished {
 			slog.Info("game finished", "tick", d.w.Tick, "balance", d.w.Balance)
-			d.drainResults()
+			d.drainResults(ctx)
 			return nil
 		}
 	}
@@ -488,9 +488,16 @@ func (d *Driver) handleTimers(ctx context.Context) {
 
 // ---------------------------------------------------------------- strategy calls
 
-func (d *Driver) handleResult(r core.Result) {
+func (d *Driver) handleResult(ctx context.Context, r core.Result) {
 	if r.OK {
-		d.w.NoteAccepted(r.Action)
+		if id := d.w.NoteAccepted(r.Action); id > 0 {
+			r.ContractID = id
+		}
+		if r.Action.Kind == core.Cancel {
+			if me, err := d.c.Me(ctx); err == nil { // the refund is the server's to compute
+				d.w.ApplyMe(me)
+			}
+		}
 	}
 	if r.Code == "DURATION_LIMIT" && r.Limit > 0 {
 		d.w.Set.MaxContractDur = r.Limit
@@ -501,12 +508,12 @@ func (d *Driver) handleResult(r core.Result) {
 	d.results = append(d.results, r)
 }
 
-func (d *Driver) drainResults() {
+func (d *Driver) drainResults(ctx context.Context) {
 	deadline := time.After(2 * time.Second)
 	for {
 		select {
 		case r := <-d.resCh:
-			d.handleResult(r)
+			d.handleResult(ctx, r)
 		case <-deadline:
 			return
 		default:
@@ -533,9 +540,7 @@ func (d *Driver) call(ctx context.Context, why core.Why) {
 	d.log.Write("call", whyName(why), map[string]any{"tick": o.Tick, "phase": o.Phase, "now": o.NowMs,
 		"balance": o.Balance, "prices": prices, "contracts": len(o.Contracts), "maxDur": o.Set.MaxContractDur,
 		"results": len(o.Results), "actions": acts, "wake": wake})
-	if wake > 0 {
-		d.wakeAt = wake
-	}
+	d.wakeAt = wake // every call replaces the timer; 0 clears it
 	if d.w.Phase == core.Finished {
 		return
 	}

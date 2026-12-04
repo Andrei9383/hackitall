@@ -34,8 +34,11 @@ type World struct {
 	rounds map[int64]*core.Round
 	closed []int64 // round ids in closing order
 
-	// Tags of accepted Sign actions waiting for their contract to show up, by contract terms.
-	pendingTags map[string][]string
+	// An accepted Sign becomes a provisional contract (negative id) until the contracts event shows the real
+	// one; a real contract that shows up before its Sign's response waits in unclaimed. Both by contract terms.
+	provisional map[string][]int64
+	unclaimed   map[string][]int64
+	nextProv    int64
 	tags        map[int64]string
 }
 
@@ -51,7 +54,8 @@ func NewWorld() *World {
 		contracts:   map[int64]*core.Contract{},
 		ended:       map[int64]bool{},
 		rounds:      map[int64]*core.Round{},
-		pendingTags: map[string][]string{},
+		provisional: map[string][]int64{},
+		unclaimed:   map[string][]int64{},
 		tags:        map[int64]string{},
 	}
 }
@@ -306,17 +310,19 @@ func (w *World) ApplyContracts(c *client.ContractsEvent) {
 		live[cs.ContractId] = true
 		k, ok := w.contracts[cs.ContractId]
 		if !ok {
-			k = &core.Contract{ID: cs.ContractId}
+			k = &core.Contract{ID: cs.ContractId, Tag: w.tags[cs.ContractId]}
 			w.contracts[cs.ContractId] = k
-			if tag, ok := w.tags[cs.ContractId]; ok {
-				k.Tag = tag
-			} else {
+			if _, known := w.tags[cs.ContractId]; !known {
 				key := termsKey(cs.SupplierId, cs.StoreId, cs.QuantityPerTick, cs.OfferedPrice, cs.DurationTicks)
-				if q := w.pendingTags[key]; len(q) > 0 {
-					k.Tag = q[0]
-					w.pendingTags[key] = q[1:]
-					w.tags[cs.ContractId] = k.Tag
+				if q := w.provisional[key]; len(q) > 0 {
+					// The contract of an accepted Sign: replace the provisional one, keep its tag.
+					k.Tag = w.contracts[q[0]].Tag
+					delete(w.contracts, q[0])
+					w.provisional[key] = q[1:]
+				} else {
+					w.unclaimed[key] = append(w.unclaimed[key], cs.ContractId)
 				}
+				w.tags[cs.ContractId] = k.Tag
 			}
 		}
 		k.SupplierID, k.StoreID, k.Qty, k.Price, k.Duration = cs.SupplierId, cs.StoreId, cs.QuantityPerTick, cs.OfferedPrice, cs.DurationTicks
@@ -326,10 +332,16 @@ func (w *World) ApplyContracts(c *client.ContractsEvent) {
 		}
 		k.EndTick, k.Status = cs.EndTick, cs.Status
 	}
-	// The event carries the full live list: anything missing is no longer live.
-	for id := range w.contracts {
-		if !live[id] {
+	// The event carries the full live list: anything missing is no longer live (provisional ones stay).
+	for id, k := range w.contracts {
+		if id > 0 && !live[id] {
 			delete(w.contracts, id)
+		}
+		// A provisional contract the server never showed (missed event): gone after two ticks.
+		if id < 0 && k.EndTick-int64(k.Duration) < w.Tick-1 {
+			delete(w.contracts, id)
+			key := termsKey(k.SupplierID, k.StoreID, k.Qty, k.Price, k.Duration)
+			w.provisional[key] = removeID(w.provisional[key], id)
 		}
 	}
 }
@@ -359,17 +371,37 @@ func (w *World) ApplyZoneStats(z *client.ZoneStatsEvent) {
 
 // ---------------------------------------------------------------- actions
 
-// NoteAccepted records what an accepted action changes on our side.
-func (w *World) NoteAccepted(a core.Action) {
+// NoteAccepted makes the private state include an accepted action, as the simulator does: a Sign is paid
+// now and its contract is live (QUEUED) at once. It returns the contract id when the server's contracts
+// event already showed it (0 otherwise: it will replace a provisional contract when it arrives).
+func (w *World) NoteAccepted(a core.Action) (contractID int64) {
 	switch a.Kind {
 	case core.SetPrice:
 		if ms, ok := w.mine[a.Store]; ok {
 			ms.Price = a.Price
 		}
 	case core.Sign:
+		w.Balance -= a.Price * int64(a.Qty) * int64(a.Dur)
 		key := termsKey(a.Supplier, a.Store, a.Qty, a.Price, a.Dur)
-		w.pendingTags[key] = append(w.pendingTags[key], a.Tag)
+		if q := w.unclaimed[key]; len(q) > 0 {
+			id := q[0]
+			w.unclaimed[key] = q[1:]
+			w.tags[id] = a.Tag
+			if c, ok := w.contracts[id]; ok {
+				c.Tag = a.Tag
+			}
+			return id
+		}
+		w.nextProv--
+		id := w.nextProv
+		w.contracts[id] = &core.Contract{ID: id, SupplierID: a.Supplier, StoreID: a.Store, Qty: a.Qty, Price: a.Price,
+			Duration: a.Dur, StartTick: -1, EndTick: w.Tick + int64(a.Dur), Status: core.Queued, Tag: a.Tag}
+		w.provisional[key] = append(w.provisional[key], id)
+	case core.Cancel:
+		delete(w.contracts, a.Contract)
+		w.ended[a.Contract] = true
 	}
+	return 0
 }
 
 // ---------------------------------------------------------------- Obs
@@ -535,6 +567,16 @@ func stockOf(inv []client.InventoryItem) int {
 func termsKey(sup, store int64, qty int, price int64, dur int) string {
 	return strconv.FormatInt(sup, 10) + "/" + strconv.FormatInt(store, 10) + "/" + strconv.Itoa(qty) + "/" +
 		strconv.FormatInt(price, 10) + "/" + strconv.Itoa(dur)
+}
+
+func removeID(xs []int64, x int64) []int64 {
+	out := xs[:0]
+	for _, v := range xs {
+		if v != x {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func containsID(xs []int64, x int64) bool {
