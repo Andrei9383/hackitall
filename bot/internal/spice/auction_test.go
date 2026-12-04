@@ -21,7 +21,7 @@ func TestStoppingCapMonotoneInRoundsLeft(t *testing.T) {
 	prev := int64(math.MaxInt64)
 	for _, n := range []int{0, 1, 2, 5, 10, 20, 40} {
 		st := flatStopping(n, 30_000, 0.5, 40_000, 60_000, 120_000)
-		cap, _ := st.decide(80_000, 1, 90_000, 0, 2, 90_000, 0.8)
+		cap, _ := st.decide(80_000, 1, 90_000, 0, 2, 90_000)
 		if cap > prev {
 			t.Fatalf("n=%d: cap %d above the cap with fewer rounds left (%d)", n, cap, prev)
 		}
@@ -35,13 +35,13 @@ func TestStoppingCapMonotoneInRoundsLeft(t *testing.T) {
 // With fewer rounds left than slots to fill, any positive surplus is worth taking: the cap is the value.
 func TestStoppingAcceptsAnySurplusWhenRoundsRunOut(t *testing.T) {
 	st := flatStopping(0, 30_000, 0.5, 40_000, 60_000)
-	cap, theta := st.decide(50_000, 1, 90_000, 1, 1, 90_000, 0.8)
+	cap, theta := st.decide(50_000, 1, 90_000, 1, 1, 90_000)
 	if theta != 0 || cap < 49_000 || cap > 50_000 {
 		t.Fatalf("no future: cap %d theta %.0f, want about the value 50000", cap, theta)
 	}
 	// One future round but two slots to fill: still accept anything with surplus.
 	st = flatStopping(1, 30_000, 0.5, 40_000, 60_000)
-	cap, _ = st.decide(50_000, 1, 90_000, 0, 2, 90_000, 0.8)
+	cap, _ = st.decide(50_000, 1, 90_000, 0, 2, 90_000)
 	if cap < 40_000 {
 		t.Fatalf("one round left for two slots: cap %d", cap)
 	}
@@ -53,8 +53,8 @@ func TestStoppingDNQPenaltyRaisesTheCapLate(t *testing.T) {
 	early.penalty = 1_000_000
 	late := flatStopping(2, 30_000, 0.3, 40_000, 60_000)
 	late.penalty = 1_000_000
-	ce, _ := early.decide(35_000, 1, 90_000, 0, 2, 90_000, 0.8)
-	cl, _ := late.decide(35_000, 1, 90_000, 0, 2, 90_000, 0.8)
+	ce, _ := early.decide(35_000, 1, 90_000, 0, 2, 90_000)
+	cl, _ := late.decide(35_000, 1, 90_000, 0, 2, 90_000)
 	if cl <= ce || cl <= 35_000 {
 		t.Fatalf("cap early %d, late %d: the late cap must be higher and above the value", ce, cl)
 	}
@@ -64,12 +64,28 @@ func TestStoppingDNQPenaltyRaisesTheCapLate(t *testing.T) {
 // is worth up to what still leaves the second store affordable, not more.
 func TestStoppingBudgetSplit(t *testing.T) {
 	st := flatStopping(10, 40_000, 0.8, 100_000)
-	if cap, _ := st.decide(100_000, 1, 90_000, 0, 2, 90_000, 0.8); cap < 38_000 || cap > 41_000 {
+	if cap, _ := st.decide(100_000, 1, 90_000, 0, 2, 90_000); cap < 38_000 || cap > 41_000 {
 		t.Fatalf("a store like the future ones: cap %d, want about their price 40000", cap)
 	}
 	// Worth 150k: paying above 50k leaves less than the 40k the second store costs.
-	if cap, _ := st.decide(150_000, 1, 90_000, 0, 2, 90_000, 0.8); cap < 48_000 || cap > 50_001 {
+	if cap, _ := st.decide(150_000, 1, 90_000, 0, 2, 90_000); cap < 48_000 || cap > 50_001 {
 		t.Fatalf("a better store: cap %d, want about 50000 (keep 40k for the second)", cap)
+	}
+}
+
+// One top store paid nearly the whole budget against two mid stores: the table makes both plans compete on the
+// same cash. Future stores are worth 40k and cost 30k (90% chance each round): two of them are worth ~20k of
+// surplus, one ~10k, and only if 30k of budget is left. A 100k store beats both even at 80k (100−80 = 20); a
+// 60k store only while a second store stays affordable (60 − b + 10 >= 20: b <= 50k).
+func TestStoppingTopStoreVersusTwoMid(t *testing.T) {
+	st := flatStopping(10, 30_000, 0.9, 40_000)
+	top, _ := st.decide(100_000, 1, 90_000, 0, 2, 90_000)
+	if top < 77_000 || top > 80_500 {
+		t.Fatalf("top store: cap %d, want about 80000 (worth more than two mid stores even alone)", top)
+	}
+	mid, _ := st.decide(60_000, 1, 90_000, 0, 2, 90_000)
+	if mid < 47_000 || mid > 50_500 {
+		t.Fatalf("good store: cap %d, want about 50000 (keep 30k for the second store)", mid)
 	}
 }
 
@@ -195,8 +211,8 @@ func TestFuturePathFollowsLiveScarcity(t *testing.T) {
 	}
 	// 5 stores to come (6 left), 5 rivals with 2 free slots each: sigma = 10/6, rising to 5/1.
 	scarce := path(5, 0, false)
-	if scarce[len(scarce)-1] <= 2*scarce[1] {
-		t.Fatalf("scarce room: the last stores must cost much more: %v", scarce)
+	if last := scarce[len(scarce)-1]; last <= 1.3*scarce[1] || last > 1.5*50_000+1 {
+		t.Fatalf("scarce room: the last stores must cost more, up to ScarcityRiseCap x today's level: %v", scarce)
 	}
 	// 2 rivals with 2 slots for 6 stores: sigma < 1, no rise.
 	surplus := path(2, 0, false)
@@ -229,5 +245,42 @@ func TestShadeBid(t *testing.T) {
 	// Every competing bid above the cap: bid the cap (the only chance, no surplus lost).
 	if a, ok := shadeBid([]float64{50_000, 60_000, 70_000, 80_000}, 1, 0, 1, 45_000); !ok || a != 45_000 {
 		t.Fatalf("all above the cap: %d %v", a, ok)
+	}
+}
+
+// Map visible (the finals: zones[].storeIds is public): the value of waiting uses the exact V of the real unsold
+// stores. Hidden membership: an empirical sample of the stores seen so far, padded with the neutral store.
+func TestStoppingSamplesMapVisibleAndHidden(t *testing.T) {
+	s := mustNew(t, "")
+	o := auctionWorld()
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	if len(v.st.vals) != 5 {
+		t.Fatalf("visible: %d values, want the 5 stores to come", len(v.st.vals))
+	}
+	want := map[float64]bool{}
+	for _, id := range []int64{1, 2, 3, 5, 6} {
+		val, _ := s.m.valueOf(ix, ix.store[id], v.closed, v.ours)
+		want[val] = true
+	}
+	for _, x := range v.st.vals {
+		if !want[x] {
+			t.Fatalf("visible: %v is not the value of an unsold store", x)
+		}
+	}
+	h := auctionWorld()
+	for _, id := range []int64{1, 2, 3, 5, 6} {
+		h.Stores[id-1].ZonesKnown, h.Stores[id-1].Zones = false, nil
+	}
+	ixh := newIndex(h)
+	vh := s.auctionView(h, ixh)
+	if len(vh.st.vals) != 3 {
+		t.Fatalf("hidden: %d values, want store 4 plus 2 neutral pads", len(vh.st.vals))
+	}
+	// Hidden membership keeps the AssumedZoneRivals prior; visible membership counts the real stores.
+	vis := s.m.marginalCustomers(ix, ix.store[4], v.closed, v.ours)
+	hid := s.m.marginalCustomers(ixh, ixh.store[4], vh.closed, vh.ours)
+	if hid >= vis {
+		t.Fatalf("hidden membership must assume more rivals: hidden %.1f, visible %.1f", hid, vis)
 	}
 }

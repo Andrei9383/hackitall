@@ -1,24 +1,22 @@
 package spice
 
 import (
-	"fmt"
 	"math"
-	"os"
 	"sort"
 
 	"hackitall/bot/internal/core"
 )
 
-// Auction policy (card #19). Valuation and the stopping rule are in auction_value.go; this file turns the
-// cap into bids:
+// Auction policy (card #19). Valuation, the price path and the stopping rule are in auction_value.go; this
+// file turns the cap into bids:
 //   - which rounds to bid on (the best stores first, never more than the free slots, never over-committed);
-//   - the amount: the room's price (PriceMarkup × the expected price) shaded towards the cap (SnipeShade);
-//   - the timing, robust to latency: the first bid at EndsAt − lead − one bid gap, so that if it is refused
-//     or outbid a recovery bid still fits before EndsAt − lead; lead follows our measured round trip and
-//     widens for the rest of the game after a bid arrived too late;
-//   - never DNQ: holding nothing with few chances left, bid the full cap as soon as the round opens.
-
-var debugAuction = os.Getenv("SPICE_DEBUG") != ""
+//   - the amount: the bid that maximizes P(win) x (cap - bid) against the competing bids of the last rounds
+//     (fixed shading, SnipeShade / RecoveryShade, until enough rounds closed);
+//   - the timing, robust to latency and to short rounds: the first bid at EndsAt - lead - one bid gap, so that
+//     if it is refused a recovery bid still fits before EndsAt - lead; lead follows our measured round trip,
+//     is at most half the round, and widens for the rest of the game after a bid arrived too late;
+//   - never DNQ: holding nothing, the DP's DNQ penalty raises the cap as chances run out; "urgent" (chances
+//     barely cover the rivals that need a store) bids the cap; "desperate" bids everything at the opening.
 
 // bidState is what we remember about our bidding in one round.
 type bidState struct {
@@ -200,11 +198,7 @@ func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
 	v.st.bound = v.pp.bound
 	s.futurePath(o, &v, chances)
 	v.rivalBids = competingBids(o, v.pp, value)
-	meanV := 0.0
-	for _, x := range v.st.vals {
-		meanV += x / float64(len(v.st.vals))
-	}
-	v.st.penalty = s.p.DNQPenalty * math.Max(startingBalance(o), meanV)
+	v.st.penalty = s.p.DNQPenalty * startingBalance(o)
 	return v
 }
 
@@ -212,7 +206,7 @@ func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
 // index: sigma = free slots of active rivals with cash / stores left. Each future sale fills min(1, sigma) of
 // a rival slot. While sigma < 1 the room's learned trend applies (selective patience pays, a collapse is
 // credible); when sigma >= 1 stores run out before the demand does: no decay, and the price rises with
-// (sigma_j / sigma_0)^PriceScarcityElasticity towards the richest rival's cash (the DNQ war of the last rounds).
+// (sigma_j / sigma_0)^PriceScarcityElasticity, at most x ScarcityRiseCap (the DNQ war of the last rounds).
 func (s *Spice) futurePath(o *core.Obs, v *auctionView, chances int) {
 	m := max(1, maxStores(o)-v.held)
 	v.st.prices = make([]float64, chances+1)
@@ -234,7 +228,10 @@ func (s *Spice) futurePath(o *core.Obs, v *auctionView, chances int) {
 		}
 		p := minP
 		if sigma0 > 0 {
-			p = math.Max(minP, v.pp.recent*trend*math.Pow(sigma/sigma0, s.p.PriceScarcityElasticity))
+			// Rivals bid by their values, not their whole cash: the war of the last rounds lifts the price
+			// level by ScarcityRiseCap at most.
+			rise := math.Min(s.p.ScarcityRiseCap, math.Pow(sigma/sigma0, s.p.PriceScarcityElasticity))
+			p = math.Max(minP, v.pp.recent*trend*rise)
 		}
 		v.st.prices[j] = p
 		v.st.ws[j] = math.Min(1, math.Max(0.05, base*math.Min(1, left/math.Max(1, slots+float64(m)))))
@@ -295,11 +292,8 @@ func (s *Spice) decide(o *core.Obs, ix *index, v *auctionView, r *core.Round) de
 	} else {
 		hi := free - v.wc*int64(v.held+1)
 		spend := float64(free - v.wc*int64(v.held+m))
-		if v.held == 0 && m >= 2 {
-			hi = min(hi, int64(s.p.FirstStoreBudgetFrac*math.Max(0, spend)))
-		}
 		var c int64
-		c, d.theta = v.st.decide(d.val, lo, hi, v.held, m, spend, s.p.FirstStoreBudgetFrac)
+		c, d.theta = v.st.decide(d.val, lo, hi, v.held, m, spend)
 		cap = float64(c)
 	}
 	if v.ri.known {
@@ -452,6 +446,12 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			setWake(first)
 			continue
 		}
+		// We led and were outbid: an ascending fight. Only with our back to the wall unless OutbidRecovery
+		// (two houses with the same cap just raise each other to it). A refused bid (we never led) is always
+		// answered: the rival jumped after the last broadcast and the deadline is near.
+		if b.bids > 0 && b.refused < b.amount && !s.p.OutbidRecovery && !v.urgent {
+			continue
+		}
 		if sent || now < s.nextBidMs {
 			setWake(max(s.nextBidMs, now+1))
 			continue
@@ -490,10 +490,6 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		amount = min(amount, cap)
 		if amount < floor {
 			continue
-		}
-		if debugAuction {
-			fmt.Fprintf(os.Stderr, "DBG %s r%d closed=%d V=%.0f cust=%.0f cap=%d theta=%.0f amt=%d hi=%d sigma=%.2f recent=%.0f delta=%.3f n=%d nv=%d des=%v held=%d bal=%d\n",
-				o.Me, r.ID, len(o.Closed), c.d.val, c.d.cust, cap, c.d.theta, amount, r.HighBid, v.sigma, v.pp.recent, v.pp.delta, len(v.st.prices)-1, len(v.st.vals), v.desperate, v.held, o.Balance)
 		}
 		acts = append(acts, core.Action{Kind: core.Bid, Round: r.ID, Amount: amount, Tag: "bid"})
 		b.amount, b.pending, b.ok, b.sentAt = amount, true, false, now
@@ -538,9 +534,6 @@ func (s *Spice) countClosed(o *core.Obs) {
 			continue
 		}
 		s.losses++
-		if debugAuction {
-			fmt.Fprintf(os.Stderr, "LOSS %s r%d to %s at %d/%d; our last %d cap %d cust %.0f bids %d refused %d\n", o.Me, r.ID, r.Winner, r.PricePaid, r.HighBid, b.amount, b.cap, b.cus, b.bids, b.refused)
-		}
 	}
 }
 

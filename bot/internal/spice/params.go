@@ -36,6 +36,8 @@ type Params struct {
 	PriceValueElasticity float64 `json:"priceValueElasticity"`
 	// Future prices rise with live scarcity: x (sigma_j / sigma_now)^this, sigma = active rival slots / stores left.
 	PriceScarcityElasticity float64 `json:"priceScarcityElasticity"`
+	// ... but at most to this multiple of today's price level.
+	ScarcityRiseCap float64 `json:"scarcityRiseCap"`
 	// A rival that neither led nor won a round once this share of the stores was auctioned is not counted as
 	// demand (absent teams keep their cash forever). Patient snipers lead late: keep it well above 0.25.
 	InactiveAfterFrac float64 `json:"inactiveAfterFrac"`
@@ -43,16 +45,16 @@ type Params struct {
 	WinProbBase float64 `json:"winProbBase"`
 	// Each round we bid on and lost multiplies that chance by LossDecay (we are being outbid: wait less).
 	LossDecay float64 `json:"lossDecay"`
-	// Cost of ending the auction without a store (DNQ), in units of max(starting balance, mean store value).
+	// Cost of ending the auction without a store (DNQ), in units of the starting balance.
 	DNQPenalty float64 `json:"dnqPenalty"`
 	// The first bid starts at PriceMarkup x the room's expected price (at least the minimum valid bid) ...
 	PriceMarkup float64 `json:"priceMarkup"`
 	// ... and sits this far between that and our cap (0 = the room price, 1 = the cap).
 	SnipeShade float64 `json:"snipeShade"`
+	// After we led and were outbid, bid again (an ascending fight up to our cap); false = only when urgent.
+	OutbidRecovery bool `json:"outbidRecovery"`
 	// After a refusal or being outbid: the next bid sits this far between the high bid and our cap.
 	RecoveryShade float64 `json:"recoveryShade"`
-	// Share of the bidding budget the first store may take while we still want a second one (a guard).
-	FirstStoreBudgetFrac float64 `json:"firstStoreBudgetFrac"`
 	// The last bid goes at EndsAt - lead, lead = max(SnipeLeadMs, LeadRTTMult x round trip + LeadMarginMs);
 	// the first bid one cooldown (or round trip) + LeadMarginMs earlier, so a recovery bid still fits.
 	SnipeLeadMs  int64   `json:"snipeLeadMs"`
@@ -126,14 +128,15 @@ func DefaultParams() Params {
 		PriceTrend:              0.97,
 		PriceValueElasticity:    0.6,
 		PriceScarcityElasticity: 1,
+		ScarcityRiseCap:         1.5,
 		InactiveAfterFrac:       0.5,
 		WinProbBase:             0.5,
-		LossDecay:               0.85,
-		DNQPenalty:              10,
+		LossDecay:               0.95,
+		DNQPenalty:              3,
 		PriceMarkup:             1,
 		SnipeShade:              0.3,
+		OutbidRecovery:          false,
 		RecoveryShade:           0.5,
-		FirstStoreBudgetFrac:    0.8,
 		SnipeLeadMs:             500,
 		LeadRTTMult:             1,
 		LeadMarginMs:            100,
@@ -185,8 +188,8 @@ func (p Params) validate() error {
 	case p.SnipeShade < 0, p.SnipeShade > 1, p.RepWeight < 0, p.MaxUndercut < 0, p.MaxUndercut >= 1,
 		p.AvgSmooth < 0, p.AvgSmooth > 1, p.ShieldFactor < 1, p.BufferAdjustTicks <= 0, p.MaxTranches < 1,
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
-		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
-		p.FirstStoreBudgetFrac > 1, p.BlindTicks < 1, p.PriorPriceFrac < 0, p.PriceTrend <= 0, p.PriceValueElasticity < 0, p.PriceScarcityElasticity < 0, p.InactiveAfterFrac < 0, p.InactiveAfterFrac > 1, p.WinProbBase <= 0,
+		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0,
+		p.BlindTicks < 1, p.PriorPriceFrac < 0, p.PriceTrend <= 0, p.PriceValueElasticity < 0, p.PriceScarcityElasticity < 0, p.ScarcityRiseCap < 1, p.InactiveAfterFrac < 0, p.InactiveAfterFrac > 1, p.WinProbBase <= 0,
 		p.WinProbBase > 1, p.LossDecay <= 0, p.LossDecay > 1, p.DNQPenalty < 0, p.PriceMarkup < 0, p.LeadRTTMult < 0,
 		p.LeadMarginMs < 0, p.DNQSafetyRounds < 0, p.RecoveryShade <= 0, p.RecoveryShade > 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)

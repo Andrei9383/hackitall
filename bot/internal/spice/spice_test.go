@@ -375,9 +375,6 @@ func TestAuctionCapNeverAboveCashMinusWorkingCapital(t *testing.T) {
 		if cap < 0 || (cap > 0 && cap > tc.balance-wc) {
 			t.Errorf("%s: cap %d with balance %d and working capital %d", tc.name, cap, tc.balance, wc)
 		}
-		if cap > 0 && float64(cap) > s.p.FirstStoreBudgetFrac*float64(tc.balance-2*wc)+1 {
-			t.Errorf("%s: first store cap %d above the first-store guard", tc.name, cap)
-		}
 	}
 }
 
@@ -466,7 +463,7 @@ func TestAuctionNeverDNQ(t *testing.T) {
 }
 
 func TestAuctionSeveralRoundsNeverOvercommit(t *testing.T) {
-	s := mustNew(t, `{"snipeShade": 1}`)
+	s := mustNew(t, "")
 	o := auctionWorld()
 	o.Set.Parallel, o.Set.PlayingTicks = true, 1800
 	end := o.NowMs + 10_000

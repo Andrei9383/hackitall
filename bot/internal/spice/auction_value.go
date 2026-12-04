@@ -257,57 +257,93 @@ type stopping struct {
 	penalty float64   // cost of ending without any store (only when we hold none)
 }
 
-// wait is W(n, m): the value of the n future rounds with m slots to fill and `slot` credits per slot
-// (`first` for the first store while we hold none). x_k = V_k − p_jk for a sampled store k at stage j when
-// affordable; W(n,m) = W(n−1,m) + w · mean_k max(0, x_k + W(n−1,m−1) − W(n−1,m)).
-func (st *stopping) wait(m int, slot, first float64, holdNone bool) float64 {
-	if m <= 0 || len(st.vals) == 0 {
-		if holdNone && m > 0 {
-			return -st.penalty
+// Budget grid of the stopping table: W is tabulated at budgetSteps+1 levels between 0 and the cash we may
+// spend, and interpolated linearly in between.
+const budgetSteps = 16
+
+// table is W(n, mm, B) for mm = 0..m slots to fill and a budget B on the grid 0..spend: the value of the n
+// future rounds. A store bought at price p costs p of the budget, so the plans compete on the same cash: one
+// top store paid nearly the whole budget leaves only the stores the rest can still buy, two mid stores split
+// it. At stage j a sampled store k (value V_k, price p_jk) is affordable if p_jk <= B, and
+// W_j(mm, B) = W_{j+1}(mm, B) + w_j · mean_k max(0, V_k − p_jk + W_{j+1}(mm−1, B − p_jk) − W_{j+1}(mm, B)).
+// holdNone: ending with all m slots empty (no store at all) costs the DNQ penalty.
+func (st *stopping) table(m int, spend float64, holdNone bool) [][]float64 {
+	if m < 0 {
+		m = 0
+	}
+	next := make([][]float64, m+1)
+	cur := make([][]float64, m+1)
+	for mm := range next {
+		next[mm] = make([]float64, budgetSteps+1)
+		cur[mm] = make([]float64, budgetSteps+1)
+	}
+	if holdNone && m > 0 {
+		for g := range next[m] {
+			next[m][g] = -st.penalty
 		}
-		return 0
 	}
-	var next, cur [8]float64
-	if m > len(next)-1 {
-		m = len(next) - 1
+	if m == 0 || len(st.vals) == 0 || spend <= 0 {
+		return next
 	}
-	if holdNone {
-		next[m] = -st.penalty
-	}
+	step := spend / budgetSteps
 	inv := 1 / float64(len(st.vals))
+	ps := make([]float64, len(st.vals))
 	for j := len(st.prices) - 1; j >= 1; j-- {
 		pj, w := st.prices[j], 1.0
 		if j < len(st.ws) {
 			w = st.ws[j]
 		}
-		cur[0] = 0
-		for mm := 1; mm <= m; mm++ {
-			budget := slot
-			if holdNone && mm == m {
-				budget = first
+		for k := range st.vals {
+			p := pj
+			if k < len(st.qual) {
+				p *= st.qual[k]
 			}
-			cont, buy := next[mm], next[mm-1]
-			sum := 0.0
-			for k, v := range st.vals {
-				p := pj
-				if k < len(st.qual) {
-					p *= st.qual[k]
-				}
-				if st.bound > 0 && p > st.bound {
-					p = st.bound
-				}
-				if p > budget {
-					continue
-				}
-				if g := v - p + buy - cont; g > 0 {
-					sum += g
-				}
+			if st.bound > 0 && p > st.bound {
+				p = st.bound
 			}
-			cur[mm] = cont + w*sum*inv
+			ps[k] = p
 		}
-		next = cur
+		for mm := 1; mm <= m; mm++ {
+			for g := 0; g <= budgetSteps; g++ {
+				budget, cont := step*float64(g), next[mm][g]
+				sum := 0.0
+				for k, v := range st.vals {
+					p := ps[k]
+					if p > budget {
+						continue
+					}
+					if x := v - p + interp(next[mm-1], (budget-p)/step) - cont; x > 0 {
+						sum += x
+					}
+				}
+				cur[mm][g] = cont + w*sum*inv
+			}
+		}
+		next, cur = cur, next
 	}
-	return next[m]
+	return next
+}
+
+// interp reads a tabulated row at a fractional grid position (clamped to the grid).
+func interp(row []float64, x float64) float64 {
+	if x <= 0 {
+		return row[0]
+	}
+	last := len(row) - 1
+	if x >= float64(last) {
+		return row[last]
+	}
+	i := int(x)
+	f := x - float64(i)
+	return row[i]*(1-f) + row[i+1]*f
+}
+
+// wait is W(n, m) with the whole budget `spend` still to use.
+func (st *stopping) wait(m int, spend float64, holdNone bool) float64 {
+	if m <= 0 {
+		return 0
+	}
+	return st.table(m, spend, holdNone)[m][budgetSteps]
 }
 
 // decision is the outcome of valuing one round.
@@ -319,23 +355,22 @@ type decision struct {
 }
 
 // decide computes the bid cap for a store worth val, by the stopping rule, on a grid of bids between lo and hi
-// refined by bisection. held = stores we hold (owned + leading), m = slots still to fill, spend = cash we may
-// still put into the auction for all m slots (working capital of every store we would end with excluded).
-func (st *stopping) decide(val float64, lo, hi int64, held, m int, spend, firstFrac float64) (int64, float64) {
+// refined by bisection: the largest b with V − b + W(m−1, spend − b) >= W(m, spend). held = stores we hold
+// (owned + leading), m = slots still to fill, spend = cash we may still put into the auction for all m slots
+// (working capital of every store we would end with excluded).
+func (st *stopping) decide(val float64, lo, hi int64, held, m int, spend float64) (int64, float64) {
 	if hi < lo || m <= 0 {
 		return 0, 0
 	}
-	holdNone := held == 0
-	first := spend
-	if m >= 2 {
-		first = firstFrac * spend
+	if spend < 0 {
+		spend = 0
 	}
-	skip := st.wait(m, spend/float64(m), first, holdNone)
+	t := st.table(m, spend, held == 0)
+	skip := t[m][budgetSteps]
 	gain := func(b int64) (bool, float64) {
-		rest := spend - float64(b)
 		buy := 0.0
-		if m > 1 {
-			buy = st.wait(m-1, rest/float64(m-1), rest/float64(m-1), false)
+		if m > 1 && spend > 0 {
+			buy = interp(t[m-1], (spend-float64(b))/spend*budgetSteps)
 		}
 		return val-float64(b)+buy >= skip, skip - buy
 	}
