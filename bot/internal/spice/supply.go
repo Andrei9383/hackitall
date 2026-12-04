@@ -664,9 +664,9 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 		if buf < s.p.MinTranche {
 			buf = 0
 		}
-		// Never overflow: the shelf after tick+2 must hold what arrives.
+		// Never overflow: at tick+2 the deliveries land on the shelf before anyone buys (engine order).
 		if pl.shelf > 0 {
-			room := pl.shelf - int(stockAfter) - flow2 + pl.sales
+			room := pl.shelf - int(stockAfter) - flow2 // deliveries land before the shopping
 			if need > room {
 				need = room
 			}
