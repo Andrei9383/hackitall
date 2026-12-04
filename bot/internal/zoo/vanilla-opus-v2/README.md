@@ -14,13 +14,13 @@ listed price plus the queue premium.
 share without it. Ratings are assumed equal. The count of stores in the zone includes the stores owned by
 anyone plus the expected owners of the unsold ones. A second store in a zone we already serve alone adds
 nothing. Store-to-zone links are only learned round by round, so the unseen members of a zone are estimated
-from the average number of zones per store seen so far. Rivals still buying are houses seen leading a round
-with no win since then. A house that has not won yet counts for one store. If more stores are left than we and
-they still want, stores worth less than an average store are skipped, and that "average" uses the expected
-number of owned stores. Budget, caps and the quality filter are v1's: 40% of starting cash, cap = min(35% of
-value, slot budget × (0.5 + value/best)). The value is multiplied by the game length (hint, else
-10 × duration cap). Bids go to the high bid + 5%. Only in the last 40% of a round (at most 1.5 s, at least one
-cooldown + 100 ms) does the bot jump straight to its cap.
+from the average number of zones per store seen so far. The share of unsold stores expected to find an owner
+comes from the visible demand: houses seen leading a round with no win since, plus our own slots. It feeds the
+values only; v2 never skips a store because of it. The quality filter compares against the best value among
+the unsold stores, where an unseen store is valued as a phantom from per-zone marginal gains. Budget is 45%
+of starting cash, and per-store cap = min(35% of value, slot budget × (0.5 + value/best)). Bids go to the
+high bid + 5%. Only in the last 40% of a round (at most 1.5 s, at least one cooldown + 100 ms) does the bot
+jump straight to its cap.
 
 **Pricing.** Once per tick, for each store, the bot searches the integer price that maximizes:
 
@@ -59,8 +59,23 @@ supplier is then avoided for 6, 12 or 18 ticks, depending on how often it has ha
 
 ## Changes from v1
 
-Results are from arena runs on the real engine (`arena.py`, 200 ticks unless noted). Each line gives net worth.
-The full table is in the commit message and the card report.
+Results are from arena runs on the real engine (`arena.py`, 200 ticks unless noted). Auction order is random
+in every run (it is not fixed by the seed), so a single run per setting mostly measures which stores each
+bot drew.
+
+| setting | v1 net worth (rank) | v2 net worth (rank) | field best, v1 run / v2 run |
+|---|---|---|---|
+| ref bots, seed 1 | 1,400,203 (1) | 1,864,628 (1) | 512,781 / 411,495 |
+| ref bots, seed 2 | 1,137,689 (1) | 1,053,768 (1) | 304,415 / 436,393 |
+| ref bots, seed 3 | 1,169,831 (1) | 1,113,473 (1) | 320,831 / 305,769 |
+| ref bots, seed 1, 50 ticks | 196,865 (1) | 207,939 (1) | 107,998 / 200,805 |
+| scenario 4, seed 4 | 909,268 (1) | 1,347,267 (1) | 388,173 / 379,733 |
+| 10 houses, seed 3: 5 v2 + 5 v1 (v1 run: 10 × v1) | mean 437,542 | v2 mean 587,859, v1 mean 447,679 | 867,319 / 802,062 (v1) |
+| 10 houses, seed 5: 5 v2 + 5 v1 (v1 run: 10 × v1) | mean 404,345 | v2 mean 772,483, v1 mean 229,921 | 1,136,426 / 917,467 (v2) |
+
+On ref seeds 2 and 3, v2 bought in rounds 2 and 3, when only a few store-zone links were known. v1 drew larger
+stores later (Badlands + Mesquite, Ginger + Sandgrouse Caravan). v2's stores still ended at higher ratings
+(4.2–4.3 against v1's 3.7–3.9).
 
 1. **Stuck queued contracts are cancelled and their supplier avoided.** In v1 self-play (seed 3, 10 houses)
    every copy signs at the cheapest supplier at listed + 1. Queued contracts counted as "coming", so v1 never
@@ -78,13 +93,20 @@ The full table is in the commit message and the card report.
    back to 42–43 by the end. Their ratings rise to 3.7–4.0, while v1 neighbours sink to 0.5–2.2.
 5. **Inventory controller** (replaces "renew 2 ticks ahead, +15% buffer"). Stock stays at about 0.5–1 tick of
    demand instead of v1's 150+ units, and unsold stock at the end is under 2,700 in value.
-6. **Auction: marginal store value, estimated unseen zone members, pickiness when stores are plentiful, and a
-   snipe window scaled to the round length.** Auction order is random in each run. The first v2 build
-   (pricing and supply only) took two stores in the same zone on ref seeds 2 and 3 (Hoopoe twice, Sandgrouse
-   twice), finishing on 579k and 643k. It also paid its 30k cap in rounds whose only rival bid was a few units,
-   because a 1.5 s snipe in 2 s rounds means "at once". v1 valued every unseen store at 0, so the current store
-   always looked best. With these fixes, ref seeds 1–3 finished on 1.43M, 2.00M and 1.61M, against v1's 1.40M,
-   1.14M and 1.17M.
+6. **Auction: marginal store value, estimated unseen zone members, a snipe window scaled to the round length,
+   and a 45% budget (v1: 40%).**
+   - Auction order is random in each run. The first v2 build kept v1's auction and took two stores in the same
+     zone on ref seeds 2 and 3 (Hoopoe twice, Sandgrouse twice), finishing on 579k and 643k.
+   - v1 values every store whose round has not opened at 0, so the current store always looks best and the
+     quality filter never bites.
+   - A 1.5 s snipe in 2 s rounds means "jump at once". v1 paid its 30k cap in rounds whose only rival bid was
+     1–4. v2 now wins such rounds for a few units: 4, 4 and 3 on ref seeds 1–3.
+   - With incremental bidding, a 40% budget lost every tie to v1's immediate 30k cap bids. At 45% the cap for a
+     top store is 33.75k.
+   - Tried and dropped: skipping below-average stores when stores looked plentiful. It helped against ref bots
+     (1.43M / 2.00M / 1.61M on seeds 1–3), but in the v2-vs-v1 mixes every v2 copy waited, the copies fought
+     over the last rounds, and 3–4 of the 5 finished with a single store (mix seed 3 v2 mean fell from 733k
+     to 704k).
 
 ## Parameters
 
