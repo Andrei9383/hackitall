@@ -70,8 +70,8 @@ bot drew.
 | ref bots, seed 3 | 1,169,831 (1) | 1,113,473 (1) | 320,831 / 305,769 |
 | ref bots, seed 1, 50 ticks | 196,865 (1) | 207,939 (1) | 107,998 / 200,805 |
 | scenario 4, seed 4 | 909,268 (1) | 1,347,267 (1) | 388,173 / 379,733 |
-| 10 houses, seed 3: 5 v2 + 5 v1 (v1 run: 10 × v1) | mean 437,542 | v2 mean 587,859, v1 mean 447,679 | 867,319 / 802,062 (v1) |
-| 10 houses, seed 5: 5 v2 + 5 v1 (v1 run: 10 × v1) | mean 404,345 | v2 mean 772,483, v1 mean 229,921 | 1,136,426 / 917,467 (v2) |
+| 10 houses, seed 3: 5 v2 + 5 v1 (v1 run: 10 × v1) | mean 437,542 | v2 mean 587,861, v1 mean 447,583 | 867,319 / 802,062 (v1) |
+| 10 houses, seed 5: 5 v2 + 5 v1 (v1 run: 10 × v1) | mean 394,649 | v2 mean 772,484, v1 mean 229,921 | 1,136,426 / 917,467 (v2) |
 
 On ref seeds 2 and 3, v2 bought in rounds 2 and 3, when only a few store-zone links were known. v1 drew larger
 stores later (Badlands + Mesquite, Ginger + Sandgrouse Caravan). v2's stores still ended at higher ratings

@@ -1,5 +1,8 @@
 // Package vanillaopusv2 is the second version of vanilla-opus, a Spice Rush bot written from the public docs
-// only (manual, README, slides, reference bot). v2 keeps v1's auction and adds:
+// only (manual, README, slides, reference bot). Changes from v1:
+//   - auction: a store is valued by the customers it adds to the stores we hold (no second store in a zone
+//     we already serve), unseen zone members are estimated, and the jump to the cap waits for the last 40%
+//     of a round;
 //   - a per-tick price search that weighs this tick's profit against the rating it earns or loses
 //     (fulfillment and the zone price signal), valued over the ticks left, with stock-limited pricing and a
 //     "closed" price while the shelf is empty;
