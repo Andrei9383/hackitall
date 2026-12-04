@@ -16,7 +16,8 @@ The lab serves it as the main app (`lab.toml`: `main = ["preview"]`), rebuilt af
 ## How data gets in
 
 - The server polls the lab API (cards, runs, run logs) every ~20 s and pushes changes to open pages (server-sent
-  events). Credentials: `LAB_SERVER` + `LAB_TOKEN`, else the lab CLI's `~/.config/lab/config.json`.
+  events). Credentials: `VIZ_LAB_SERVER` + `VIZ_LAB_TOKEN` (on the lab: `lab admin secret`), else the lab CLI's
+  `~/.config/lab/config.json` (your own login when you run it locally).
 - **Runs of the lab's `league` type show up on the wall / ghosts / replay by themselves**: `lab.toml` runs it with
   `--game-lines 300` (the first 300 games print a `LAB_GAME` line, ~3 KB each). A script that calls league itself
   (a bench) needs `--game-lines N` on its own command line.
