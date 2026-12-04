@@ -67,6 +67,9 @@ func main() {
 	ticks := flag.Int("ticks", 0, "playingTicks (0 = the scenario's or 50)")
 	latency := flag.String("latency", "20-120", "one-way latency per house, ms: min-max (--preset arena: 1-5, the arena's localhost)")
 	jitter := flag.Int64("jitter", 10, "every message takes 0..this many ms more than the house's latency (random, in order)")
+	trace := flag.Bool("trace", false, "--out lines carry every tick's balances, scores, ratings and stock (use with --only: it is big)")
+	gameLines := flag.Bool("game-lines", false, "print one LAB_GAME {json} line per game (houses, auction, score curves): what viz/ draws")
+	curvePoints := flag.Int("curve-points", 24, "with --game-lines: points of each house's score curve")
 	skew := flag.Int64("clock-skew", 10, "each house's estimate of the server clock is off by up to this many ms (uniform ±)")
 	mapVisible := flag.Bool("map-visible", false, "every store's zones are known before the auction")
 	hideTicks := flag.Bool("hide-ticks", false, "strategies are not told the game length")
@@ -135,8 +138,10 @@ func main() {
 		Map    string          `json:"map"`
 		Replay string          `json:"replay"`
 		Config core.GameConfig `json:"config"`
+		MapDef *core.MapDef    `json:"mapDef,omitempty"` // with --trace: stores, zones and suppliers, to draw the game
 		*sim.Result
 		labels []string
+		line   []byte
 	}
 	replayBase := replayArgs()
 	todo := make([]int, 0, *games)
@@ -200,7 +205,8 @@ func main() {
 					houses[i], houses[j] = houses[j], houses[i]
 					labels[i], labels[j] = labels[j], labels[i]
 				})
-				r, e := sim.Run(m, cfg, houses, sim.Options{Seed: gseed, MapVisible: *mapVisible, HideTicks: *hideTicks, JitterMs: *jitter})
+				r, e := sim.Run(m, cfg, houses, sim.Options{Seed: gseed, MapVisible: *mapVisible, HideTicks: *hideTicks, JitterMs: *jitter,
+					Trace: *trace || (*gameLines && *curvePoints > 0)})
 				if e != nil {
 					mu.Lock()
 					firstErr = e
@@ -214,8 +220,17 @@ func main() {
 				if len(suite) > 0 {
 					mapName = suite[gi%len(suite)].Name
 				}
-				results[gi] = &gameOut{Game: gi, Seed: gseed, Map: mapName, Config: cfg, Result: r, labels: labels,
+				g := &gameOut{Game: gi, Seed: gseed, Map: mapName, Config: cfg, Result: r, labels: labels,
 					Replay: fmt.Sprintf("%s --seed %d --only %d", replayBase, *seed, gi)}
+				if *gameLines {
+					g.line = gameLine(g.Game, g.Seed, g.Map, g.Replay, r, *curvePoints)
+				}
+				if *trace {
+					g.MapDef = &m
+				} else {
+					r.Trace = nil
+				}
+				results[gi] = g
 			}
 		}()
 	}
@@ -314,6 +329,12 @@ func main() {
 	us := stats[order[0]]
 	m, ci := meanCI(us.perGame)
 	fmt.Println()
+	if *gameLines {
+		for _, r := range results {
+			fmt.Printf("LAB_GAME %s\n", r.line)
+		}
+		fmt.Println()
+	}
 	fmt.Printf("LAB_METRIC net_worth=%.0f\n", m)
 	fmt.Printf("LAB_METRIC net_worth_ci=%.0f\n", ci)
 	fmt.Printf("LAB_METRIC rank=%.3f\n", mean(us.rank))
@@ -563,7 +584,8 @@ func fatal(err error) {
 
 // replayArgs is this command line without the flags that pick which games are played or where they go.
 func replayArgs() string {
-	skip := map[string]bool{"seed": true, "games": true, "only": true, "out": true, "workers": true}
+	skip := map[string]bool{"seed": true, "games": true, "only": true, "out": true, "workers": true,
+		"trace": true, "game-lines": true, "curve-points": true}
 	parts := []string{"league"}
 	flag.Visit(func(f *flag.Flag) {
 		if skip[f.Name] {
@@ -581,4 +603,64 @@ func replayArgs() string {
 		}
 	})
 	return strings.Join(parts, " ")
+}
+
+// gameLine is one game in a few kilobytes, for viz/: who played (strategy, score, rank, DNQ, stores, auction spend,
+// revenue, final rating), who won each auction round at what price, and each house's score curve sampled at
+// `points` ticks (needs the trace). Keys are short on purpose: a lab log carries one line per game.
+func gameLine(game int, seed int64, mapName, replay string, r *sim.Result, points int) []byte {
+	type house struct {
+		S  string  `json:"s"`
+		Sc int64   `json:"sc"`
+		R  int     `json:"r"`
+		D  bool    `json:"d,omitempty"`
+		St int     `json:"st"`
+		A  int64   `json:"a"`
+		Rv int64   `json:"rv"`
+		Rt float64 `json:"rt"`
+		C  []int64 `json:"c,omitempty"`
+	}
+	type line struct {
+		G  int        `json:"g"`
+		Sd int64      `json:"seed"`
+		M  string     `json:"map"`
+		T  int64      `json:"t"`
+		Rp string     `json:"replay"`
+		H  []house    `json:"h"`
+		Au [][3]int64 `json:"au"` // [zones, winner house index or -1, price] per auction round, in order
+		Ct []int64    `json:"ct,omitempty"`
+	}
+	idx := map[string]int{}
+	out := line{G: game, Sd: seed, M: mapName, T: r.Ticks, Rp: replay}
+	for i, h := range r.Houses {
+		idx[h.Name] = i
+		out.H = append(out.H, house{S: h.Strategy, Sc: h.Score, R: h.Rank, D: h.Class != "", St: h.Stores,
+			A: h.Tel.AuctionSpend, Rv: h.Revenue, Rt: math.Round(h.Tel.FinalRating*100) / 100})
+	}
+	for _, rd := range r.Rounds {
+		w := int64(-1)
+		if i, ok := idx[rd.Winner]; ok && rd.Winner != "" {
+			w = int64(i)
+		}
+		out.Au = append(out.Au, [3]int64{int64(rd.Zones), w, rd.Price})
+	}
+	if n := len(r.Trace); n > 0 && points > 0 {
+		if points > n {
+			points = n
+		}
+		for k := 0; k < points; k++ {
+			t := r.Trace[n-1]
+			if points > 1 {
+				t = r.Trace[(n-1)*k/(points-1)]
+			}
+			out.Ct = append(out.Ct, t.Tick)
+			for i := range out.H {
+				if i < len(t.Score) {
+					out.H[i].C = append(out.H[i].C, t.Score[i])
+				}
+			}
+		}
+	}
+	b, _ := json.Marshal(out)
+	return b
 }
