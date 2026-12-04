@@ -1,0 +1,37 @@
+{
+  "lab": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "lab hook session-start --agent agy",
+        "timeout": 20
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "lab hook prompt --agent agy",
+        "timeout": 30
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "lab hook post-tool --agent agy",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "lab hook stop --agent agy",
+        "timeout": 5
+      }
+    ]
+  }
+}
