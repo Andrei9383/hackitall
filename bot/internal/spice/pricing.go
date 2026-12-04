@@ -98,6 +98,7 @@ type search struct {
 	dpc      float64
 	rating   float64
 	h        float64 // ticks a rating change lasts; 0 = rating does not matter
+	toCap    bool    // a gain lasts only until the rating would have reached its cap (RepTimeToCap)
 	vPerM    float64 // customers gained per rating point x RepWeight
 	vRate    float64 // value of one rating point for one tick = vPerM x margin per customer at the reference price
 	rivalAvg float64
@@ -115,7 +116,8 @@ func (s *Spice) newSearch(o *core.Obs, ix *index, id int64, pl *plan) *search {
 	t := s.m.track(id)
 	r, c := s.m.reservation(ix), s.m.unitCost(ix)
 	left := s.m.ticksLeft(o)
-	sr := &search{r: r, carry: c, cost: c, dpc: s.m.dpc, rating: pl.rating, avail: -1, shelf: pl.shelf}
+	sr := &search{r: r, carry: c, cost: c, dpc: s.m.dpc, rating: pl.rating, avail: -1, shelf: pl.shelf,
+		toCap: s.p.RepTimeToCap}
 	last := left <= 1
 	if last && ix.minPrice > 0 {
 		sr.carry = float64(ix.minPrice) // what a unit left on the shelf adds to the score at the end
@@ -234,7 +236,7 @@ func (sr *search) eval(p int64, shield bool) (score float64, willing, sold int) 
 		}
 	}
 	gain := math.Min(core.DefMaxRating, math.Max(core.DefMinRating, sr.rating+d)) - sr.rating
-	if gain > 0 {
+	if gain > 0 && sr.toCap {
 		// A gain lasts the horizon, or until the rating would have reached its cap anyway.
 		score += sr.vRate * math.Min(gain*sr.h, core.DefMaxRating-sr.rating)
 	} else {

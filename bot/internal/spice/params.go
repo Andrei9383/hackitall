@@ -53,12 +53,18 @@ type Params struct {
 
 	// Weight of the reputation discount (0 = monopoly price, 1 = the formula of strategy.md 4.3).
 	RepWeight float64 `json:"repWeight"`
-	// Ticks of future profit a rating point is credited with, at most (ratings saturate; keeps the discount sane).
-	RepHorizonCap int `json:"repHorizonCap"`
-	// ... and at most this fraction of the game's length (0 = no such limit): a rating lead fades as rivals
-	// climb too, faster in short games (league, card #20: 0.3 beats a fixed 100 at 50 and 200 ticks on finals40;
-	// above 100 ticks of horizon finals40 loses at 500 ticks, the Default map gains: the cap stays 100).
+	// Ticks of future profit a rating point is credited with (at most the ticks left): at most RepHorizonCap,
+	// and at most RepHorizonGame x the game's length (0 = no such limit). A rating lead fades as rivals climb
+	// too, faster in short games. League, card #20 with the #21 supply (finals40 and the Default mixed room,
+	// 50-1000 ticks): 200 and 0.5 are the best tried at every length; a fixed 100 loses to main from 500 ticks
+	// on, 250-300 ticks of horizon gain less at 500 and 1000 ticks.
+	RepHorizonCap  int     `json:"repHorizonCap"`
 	RepHorizonGame float64 `json:"repHorizonGame"`
+	// true: a rating gain is credited only until the rating would have reached its cap at that pace
+	// (value = min(gain x horizon, cap - rating)), which plans every climb to take exactly the horizon and
+	// stalls it when the rating change is overestimated. false (default since #21): gain x horizon, the cap
+	// clamping this tick's rating only (league: +60-90k at 500-1000 ticks on finals40, equal below 300).
+	RepTimeToCap bool `json:"repTimeToCap"`
 	// Never price more than this fraction below the zone average.
 	MaxUndercut float64 `json:"maxUndercut"`
 	// Never price below unit cost x (1 + MinMargin).
@@ -158,8 +164,9 @@ func DefaultParams() Params {
 		WorkingCapitalTicks:  3,
 
 		RepWeight:       1,
-		RepHorizonCap:   100,
-		RepHorizonGame:  0.3,
+		RepHorizonCap:   200,
+		RepHorizonGame:  0.5,
+		RepTimeToCap:    false,
 		MaxUndercut:     0.15,
 		MinMargin:       0.05,
 		ShieldFactor:    2,

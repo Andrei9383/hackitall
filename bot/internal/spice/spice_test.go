@@ -2,6 +2,7 @@ package spice
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"reflect"
@@ -813,8 +814,8 @@ func TestPriceSearch(t *testing.T) {
 // raise the zone average, so that is above rivals' average x 1.08 (here about 33.7 for 30). Just below the
 // cap the price must not collapse (the old formula fell off a cliff at 4.98).
 func TestPriceAtTheRatingCap(t *testing.T) {
-	at := func(rating float64) int64 {
-		s := mustNew(t, `{"probeTicks": 0, "repWeight": 5}`)
+	at := func(rating float64, toCap bool) int64 {
+		s := mustNew(t, fmt.Sprintf(`{"probeTicks": 0, "repWeight": 5, "repTimeToCap": %v}`, toCap))
 		o := world()
 		o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 10, 30, 300
 		own(o, 1, 500, 1, 2, 3, 4)
@@ -823,12 +824,20 @@ func TestPriceAtTheRatingCap(t *testing.T) {
 		s.m.track(1).rivalAvg = 30
 		return priceOf(t, s, o, 1)
 	}
-	p5 := at(5)
-	if p5 < 33 || p5 > 34 {
-		t.Fatalf("at the rating cap with rivals at 30: price %d, want 33-34", p5)
+	// At the cap a gain is worth nothing: the highest price that keeps the rating (fulfillment +0.02 pays for
+	// a price ~10% above the rivals here), whatever the rule for gains.
+	p5 := at(5, false)
+	if p5 < 33 || p5 > 34 || at(5, true) != p5 {
+		t.Fatalf("at the rating cap with rivals at 30: price %d (time-to-cap rule %d), want 33-34", p5, at(5, true))
 	}
-	if p := at(4.98); p < p5-2 || p > p5 {
-		t.Fatalf("rating 4.98: price %d, at the cap %d", p, p5)
+	// Just below it, the time-to-cap rule barely moves; a gain credited for the whole horizon closes the gap
+	// now (a deeper cut than the one that reaches 5 buys nothing), and the further from the cap the lower.
+	if p := at(4.98, true); p < p5-2 || p > p5 {
+		t.Fatalf("time-to-cap rule, rating 4.98: price %d, at the cap %d", p, p5)
+	}
+	p98, p90 := at(4.98, false), at(4.9, false)
+	if p98 > p5 || p90 > p98 {
+		t.Fatalf("linear rule: price %d at 4.9, %d at 4.98, %d at the cap: want non-decreasing", p90, p98, p5)
 	}
 }
 
