@@ -48,6 +48,17 @@ type Params struct {
 	DNQSafetyRounds int `json:"dnqSafetyRounds"`
 	// Cash kept per store for its first contracts: this many ticks of expected purchases.
 	WorkingCapitalTicks int `json:"workingCapitalTicks"`
+	// Cap the game length used for auction bid caps at this many ticks (T-invariant once T >= AuctionRefTicks;
+	// preserves short-T protection while preventing --ticks 500 from flattening caps to the budget ceiling). 0 = off.
+	AuctionRefTicks int `json:"auctionRefTicks"`
+	// Discount applied to marginal customers when overlapping a contested zone we already serve (rating concavity).
+	OverlapDiscount float64 `json:"overlapDiscount"`
+	// Bonus applied to marginal customers when buying a store completes a 100% zone monopoly.
+	MonopolyBonus float64 `json:"monopolyBonus"`
+	// Multiplier on measured bid RTT (ms above 100 ms baseline) added to SnipeLeadMs.
+	SnipeRTTMult float64 `json:"snipeRTTMult"`
+	// Consecutive late snipe misses (ROUND_EXPIRED / unrecoverable BID_TOO_LOW) before widening lead; 0 = off.
+	SnipeFailsafeN int `json:"snipeFailsafeN"`
 
 	// ---- pricing ----
 
@@ -149,6 +160,11 @@ func DefaultParams() Params {
 		EarlyBidFrac:         0,
 		DNQSafetyRounds:      3,
 		WorkingCapitalTicks:  3,
+		AuctionRefTicks:      50,
+		OverlapDiscount:      1.0,
+		MonopolyBonus:        0.0,
+		SnipeRTTMult:         1.5,
+		SnipeFailsafeN:       2,
 
 		RepWeight:       1,
 		RepHorizonCap:   100,
@@ -213,7 +229,9 @@ func (p Params) validate() error {
 		p.FirstStoreBudgetFrac > 1, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
 		p.UncontestedPremium < 0, p.MaxPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
-		p.FreeCancelPct < 0, p.FreeCancelPct > 100:
+		p.FreeCancelPct < 0, p.FreeCancelPct > 100,
+		p.AuctionRefTicks < 0, p.OverlapDiscount < 0, p.OverlapDiscount > 1.5,
+		p.MonopolyBonus < 0, p.MonopolyBonus > 1, p.SnipeRTTMult < 0, p.SnipeFailsafeN < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil
