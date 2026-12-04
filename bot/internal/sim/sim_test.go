@@ -383,3 +383,39 @@ func BenchmarkGame300(b *testing.B) {
 		}
 	}
 }
+
+// Per-store accounting (StoreResult) adds up to each house's score: the leak report relies on it.
+func TestStoreResultsAddUpToScore(t *testing.T) {
+	m := maps.Default()
+	cfg := core.DefaultGameConfig()
+	cfg.PlayingTicks = 120
+	r, err := Run(m, cfg, baselines(t, 20), Options{Seed: 11})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned := 0
+	for _, h := range r.Houses {
+		if len(h.StoreList) != h.Stores {
+			t.Fatalf("%s: %d store results for %d stores", h.Name, len(h.StoreList), h.Stores)
+		}
+		var profit, revenue, paid int64
+		for _, s := range h.StoreList {
+			profit += s.Profit
+			revenue += s.Revenue
+			paid += s.Paid
+			if s.Sold > s.Willing || s.Willing > s.Pool {
+				t.Fatalf("%s/%s: sold %d, willing %d, pool %d", h.Name, s.Name, s.Sold, s.Willing, s.Pool)
+			}
+		}
+		if got, want := profit, h.Score-cfg.StartingBalance; got != want {
+			t.Fatalf("%s: store profits %d, score - start %d", h.Name, got, want)
+		}
+		if revenue != h.Revenue || paid != h.Tel.AuctionSpend {
+			t.Fatalf("%s: revenue %d/%d, paid %d/%d", h.Name, revenue, h.Revenue, paid, h.Tel.AuctionSpend)
+		}
+		owned += h.Stores
+	}
+	if owned == 0 || r.Reservation <= 0 || r.MinPrice <= 0 {
+		t.Fatalf("owned %d, reservation %v, min price %d", owned, r.Reservation, r.MinPrice)
+	}
+}
