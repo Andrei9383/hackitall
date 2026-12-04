@@ -163,6 +163,7 @@ func (au *auction) close(g *game, r *round) {
 		h.tel.AuctionSpend += b.amount
 		h.owned = append(h.owned, r.store)
 		g.stores[r.store].owner = h.idx
+		g.stores[r.store].acc.paid = b.amount
 		r.winner, r.paid = h.idx, b.amount
 		r.outcome = "HIGH_BIDDER"
 		if skipped {

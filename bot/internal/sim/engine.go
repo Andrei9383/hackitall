@@ -26,6 +26,20 @@ type store struct {
 	pool, willing, take []int
 	sold, demanded      int
 	priceDelta          float64
+
+	acc storeAcc // whole-game totals, export only (never read by the rules)
+}
+
+// storeAcc is one store's whole-game accounting, for the leak report (StoreResult).
+type storeAcc struct {
+	paid                     int64 // auction price
+	supply                   int64 // contracts signed for it, net of refunds
+	revenue                  int64
+	sold, willing, pool      int64 // units: sold, wanted at its price, wanted at price 0
+	delivered, overflow      int64
+	deliveryValue            int64 // contract price of its deliveries (overflow included)
+	stockoutTicks, zeroTicks int64
+	soldTicks                int64 // ticks with at least one unit sold
 }
 
 type zone struct {
@@ -74,6 +88,7 @@ type Telemetry struct {
 	ZeroDemandTicks int64   `json:"zeroDemandTicks"` // store-ticks with no willing demand (shield or overpriced)
 	FreeUnits       int64   `json:"freeUnits"`       // units sold at price 0
 	QueuedTicks     int64   `json:"queuedTicks"`     // contract-ticks spent waiting in a drill queue
+	DeliveryValue   int64   `json:"deliveryValue"`   // contract price of every delivery made (overflow included)
 	Rejected        int64   `json:"rejected"`        // refused actions
 	Panics          int64   `json:"panics"`
 	FinalRating     float64 `json:"finalRating"` // mean rating of owned stores at the end
@@ -181,6 +196,10 @@ func (g *game) step() {
 		s.stock += n
 		tel.Delivered += int64(n)
 		tel.Overflow += int64(c.qty - n)
+		s.acc.delivered += int64(n)
+		s.acc.overflow += int64(c.qty - n)
+		s.acc.deliveryValue += c.price * int64(c.qty)
+		tel.DeliveryValue += c.price * int64(c.qty)
 	}
 
 	// 2. Queue: expire overdue requests, then activate per supplier, highest offer first, whole quantity or nothing.
@@ -293,6 +312,7 @@ func (g *game) shop() {
 		allocate(s.stock, s.willing, s.take)
 		for k := range s.zones {
 			s.sold += s.take[k]
+			s.acc.pool += int64(s.pool[k])
 		}
 		s.stock -= s.sold
 		rev := price * int64(s.sold)
@@ -300,13 +320,21 @@ func (g *game) shop() {
 		h.revenue += rev
 		h.tel.Sold += int64(s.sold)
 		h.tel.Willing += int64(s.demanded)
+		s.acc.revenue += rev
+		s.acc.sold += int64(s.sold)
+		s.acc.willing += int64(s.demanded)
+		if s.sold > 0 {
+			s.acc.soldTicks++
+		}
 		if price == 0 {
 			h.tel.FreeUnits += int64(s.sold)
 		}
 		if s.demanded == 0 {
 			h.tel.ZeroDemandTicks++
+			s.acc.zeroTicks++
 		} else if float64(s.sold) < cfg.FulfillmentTarget*float64(s.demanded) {
 			h.tel.StockoutTicks++
+			s.acc.stockoutTicks++
 		}
 	}
 
@@ -524,6 +552,7 @@ func (g *game) apply(h *house, a core.Action, now int64, au *auction) core.Resul
 		h.balance -= cost
 		h.total++
 		h.tel.ContractSpend += cost
+		g.stores[si].acc.supply += cost
 		c := &contract{id: g.nextID, house: h.idx, sup: pi, store: si, qty: a.Qty, price: a.Price, dur: a.Dur,
 			submit: g.tick, start: -1, end: g.tick + int64(a.Dur), status: cQueued, tag: a.Tag}
 		g.nextID++
@@ -558,6 +587,7 @@ func (g *game) apply(h *house, a core.Action, now int64, au *auction) core.Resul
 			c.status = cDone
 			h.balance += refund
 			h.tel.Refunds += refund
+			g.stores[c.store].acc.supply -= refund
 			if c.start >= 0 || g.tick < c.end {
 				h.tel.CancelPenalty += remaining - refund
 			}
