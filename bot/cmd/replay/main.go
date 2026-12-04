@@ -88,12 +88,18 @@ func main() {
 
 	var logs []houseLog
 	for _, h := range res.Houses {
+		// The driver may start a second file (a game name seen late, a restart): merge them in time order.
 		files, _ := filepath.Glob(filepath.Join(*match, "bots", h.Name, "*.jsonl"))
-		if len(files) != 1 {
-			fatal(fmt.Errorf("house %s: want one log file, found %d (only houses running our binary are logged)", h.Name, len(files)))
+		if len(files) == 0 {
+			fatal(fmt.Errorf("house %s: no log (only houses running our binary are logged)", h.Name))
 		}
-		recs, err := readLog(files[0])
-		must(err)
+		var recs []record
+		for _, f := range files {
+			r, err := readLog(f)
+			must(err)
+			recs = append(recs, r...)
+		}
+		sort.SliceStable(recs, func(i, j int) bool { return recs[i].T < recs[j].T })
 		logs = append(logs, houseLog{name: h.Name, recs: recs})
 	}
 
