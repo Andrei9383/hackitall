@@ -406,6 +406,7 @@ func (d *Driver) onTick(ctx context.Context, t *client.TickEvent) {
 	d.tickDeadline = now.Add(wait)
 	if ss, err := d.c.Suppliers(ctx); err == nil {
 		d.w.ApplySuppliers(ss)
+		d.log.Write("rest", "suppliers", ss) // drill load per tick, for arena/roundlog.py
 	}
 }
 

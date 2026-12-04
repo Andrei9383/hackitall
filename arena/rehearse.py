@@ -1,28 +1,33 @@
-"""Sunday rehearsal: our bot on the unmodified server speed, with the faults a real round can throw at it.
+"""Sunday rehearsal: our bot at the real server speed, with the faults a real round can throw at it.
 
-    python3 arena/rehearse.py --seed 1                  ~7 min: two matches at once, same seed
-    lab submit <card> --run sim --cmd "python3 arena/rehearse.py --seed {seed}" --grid seed=1..3 --cpus 4 --mem 4G --time 40m
+    python3 arena/rehearse.py --seed 1                  ~10 min: two matches at once, same seed
+    lab submit <card> --run sim --cmd "python3 arena/rehearse.py --seed {seed}" --grid seed=1..3 --cpus 4 --mem 4G --time 30m
 
-Two matches run side by side on two servers with the same seed, map and field (20 houses: ours + 19 of our
-binary running zoo strategies): "faults" and "calm". In both, our bot talks to the server through a proxy that
-adds 25-75 ms each way (50-150 ms round trip, jittered). In "faults" the rehearsal also
-  1. kills our bot (SIGKILL) during the auction and restarts it 2 s later,
-  2. kills it again during PLAYING,
-  3. force-closes its SSE stream (the proxy cuts the socket),
-  4. opens a second stream with our key (the server replaces our stream with it, then ours replaces it back),
-  5. answers 30 % of its REST requests with HTTP 429 (Retry-After: 1) for 8 s.
-Real speed: 2,000 ms ticks and 10 s auction rounds (the server's defaults; the arena's toolchain patch only lowers
-the minimum tick, it does not change the rules).
+Two matches run side by side on two servers with the same seed, map and field: "faults" and "calm". 20 houses:
+ours (spice) + 19 of our binary running zoo strategies (--opponents), on a 40-store map (--map, like the finals),
+2,000 ms ticks, 10 s auction rounds, SEQUENTIAL, 40 PLAYING ticks (--ticks; our bot is not told the length).
+In both matches our bot talks to the server through a proxy that adds 25-75 ms each way (50-150 ms round trip,
+jittered). In "faults" the rehearsal also
+  1. kills our bot (SIGKILL) during the auction (15-50 % into it, by seed) and restarts it 2 s later,
+  2. kills it again during PLAYING (tick 15 %),
+  3. force-closes its SSE stream (the proxy cuts the socket; tick 30 %),
+  4. opens a second stream with our key (the server replaces our stream with it; tick 45 %),
+  5. answers 30 % of its REST requests with HTTP 429 (Retry-After: 1) for 8 s (tick 60 %).
+The engine is the vendored one; the arena build only lowers its minimum tick (unused here).
 
 Checks (the faults match; the calm match is the reference):
-  owns_stores        we own at least one store at the end
-  priced_stock       never a poll where one of our stores has stock and no price (price 0 gives units away)
-  no_blind_queue     no contract of ours still QUEUED two ticks after we first saw it queued
-  clean_exit         our bot exits with status 0 within 30 s of FINISHED
-  recovered          after every fault the bot acts again (seconds to its next strategy call are printed)
-  score_gap          |faults - calm| / calm <= --gap-tol (default 3 %)
+  owns_stores     we own at least one store at the end
+  priced_stock    never a REST poll where one of our stores has stock and no price
+  priced_first    every store we supply is priced (> 0) before its first delivery, never set to 0 (from the log:
+                  the engine delivers and sells in the same tick, so a poll alone cannot see a free tick)
+  no_blind_queue  no contract still QUEUED after the bot had a tick to cancel it (dead ticks do not count)
+  clean_exit      our bot exits with status 0 within 30 s of FINISHED
+  recovered       after every fault the bot acts again (seconds to its next strategy call are printed)
+  score_gap       |faults - calm| / calm <= --gap-tol (default 3 %)
+  room_for_tune   arena/roundlog.py turns the faults log into room.json and a tiny `tune --room` run accepts it
 Metrics: rehearsal_pass (1 = every check passed), score_gap, net_worth (faults), net_worth_calm, rank, rank_calm,
-recover_* (seconds), and the same lines arena.py prints. Files: $LAB_OUTPUT_DIR/{faults,calm}/...
+recover_* (seconds), roundlog_s / tune_*_s (between-rounds timings). Files: $LAB_OUTPUT_DIR/{faults,calm}/...
+--dump-log prints our faults-match log and results.json into the run's log (gzip+base64, LOGB64/RESB64 lines).
 """
 from __future__ import annotations
 
@@ -626,6 +631,32 @@ def recovery(recs: list[dict], events: list[dict]) -> list[tuple[str, str, float
     return rows
 
 
+def room_check(m: "Match", bin_dir: Path, timings: dict) -> tuple[bool, str]:
+    """The between-rounds pipeline on this match's log: roundlog.py -> room.json -> a tiny `tune --room` run
+    (it must accept the room and play it). Prints the summary; records how long each step took."""
+    out = m.out / "room"
+    t0 = time.time()
+    r = subprocess.run([sys.executable, str(REPO / "arena" / "roundlog.py"), str(m.out / "bots" / m.us),
+                        "--standings", str(m.out / "results.json"), "--out", str(out)], capture_output=True, text=True)
+    timings["roundlog_s"] = round(time.time() - t0, 1)
+    print("\n" + r.stdout + r.stderr[-3000:])
+    if r.returncode != 0:
+        return False, f"roundlog.py exit {r.returncode}"
+    print("ROOM_JSON " + json.dumps(json.loads((out / "room.json").read_text())))
+    t0 = time.time()
+    tune = toolchain.build_go(REPO / "bot", "./cmd/tune", bin_dir / "tune")
+    timings["tune_build_s"] = round(time.time() - t0, 1)
+    t0 = time.time()
+    cmd = [str(tune), "--room", str(out / "room.json"), "--generations", "1", "--pop", "4", "--episodes", "8",
+           "--heldout", "8", "--out", str(out / "tuned.json"), "--workers", os.environ.get("LAB_CPUS", "4")]
+    r = subprocess.run(cmd, cwd=REPO / "bot", capture_output=True, text=True)
+    timings["tune_tiny_s"] = round(time.time() - t0, 1)
+    print("$ tune " + " ".join(cmd[1:]) + "\n" + (r.stdout + r.stderr)[-2500:])
+    if r.returncode != 0:
+        return False, f"tune --room exit {r.returncode}"
+    return True, f"roundlog {timings['roundlog_s']}s, tune build {timings['tune_build_s']}s, tiny tune {timings['tune_tiny_s']}s"
+
+
 def dump(tag: str, raw: bytes) -> None:
     """Print a file into the run's log (the lab keeps logs, not files): gzip, base64, 4,000 chars per line.
     Rebuild: grep '^TAG ' log | cut -d' ' -f2 | tr -d '\\n' | base64 -d | gunzip."""
@@ -651,6 +682,7 @@ def main() -> int:
     ap.add_argument("--queue-ticks", type=int, default=1, help="a contract may stay QUEUED this many ticks")
     ap.add_argument("--map", default=env("map", DEFAULT_MAP), help="map ZIP (server upload format; '' = the server's Default)")
     ap.add_argument("--no-calm", action="store_true", help="skip the undisturbed reference match")
+    ap.add_argument("--no-room", action="store_true", help="skip roundlog.py + the tiny tune run on the faults log")
     ap.add_argument("--dump-log", action="store_true", help="print our faults-match log and results gzip+base64 (LOGB64 lines)")
     ap.add_argument("--bot-flag", action="append", default=[], metavar="NAME=VALUE", help="extra flag for our bot")
     ap.add_argument("--out", default=os.environ.get("LAB_OUTPUT_DIR") or str(REPO / "arena-out" / ("rehearse-" + time.strftime("%Y%m%d-%H%M%S"))))
@@ -730,6 +762,10 @@ def main() -> int:
         cq = queue_violations(load_log(calm.out / "bots" / calm.us), a.queue_ticks)
         if cq or calm.violations:
             print(f"note: the calm match too has {len(cq)} queue and {len(calm.violations)} price violations (strategy, not faults)")
+    timings: dict[str, float] = {}
+    if not a.no_room:
+        ok, detail = room_check(fm, bin_dir, timings)
+        checks.append(("room_for_tune", ok, detail))
 
     print(f"\n{'fault':<14} {'at':<10} {'acts again':>10}  note")
     for name, at, secs, note in rows:
@@ -753,6 +789,7 @@ def main() -> int:
                "stores": me.get("ownedStores", 0), "auction_s": round(next((e["auction_s"] for e in fm.events if e["name"] == "playing"), 0), 1)}
     if calm:
         metrics.update({"score_gap": round(gap, 4), "net_worth_calm": calm.standing()["finalScore"], "rank_calm": calm.standing()["rank"]})
+    metrics.update(timings)
     for name, _, secs, _ in rows:
         if secs is not None:
             metrics[f"recover_{name.replace('-', '_')}"] = round(secs, 2)

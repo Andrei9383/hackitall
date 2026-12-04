@@ -17,6 +17,7 @@ Maps and settings (also as --grid names):
     --scenario 7          a generated map + game settings (bot/cmd/mapgen; the house count too, unless --teams is given)
     --map path.zip        any map in the server's upload format
     --demand-per-customer 1.2 --auction-max-stores-per-team 3 …   every other game setting (GAME_SETTINGS below)
+    --hint-ticks          tell our binary's bots the game length (--ticks); off by default, as in the finals
 Opponents:
     --opponents ref                  reference bots with randomized settings (default)
     --opponents zoo:whale,filler     our bot binary running those strategies (--strategy), dealt in turn
@@ -65,7 +66,7 @@ GAME_SETTINGS = {
     "expose_queued_demand": "exposeQueuedDemand",
 }
 MATCH_PARAMS = {"seed", "teams", "us", "ticks", "tick_ms", "round_s", "balance", "auction", "opponents",
-                "scenario", "map"} | set(GAME_SETTINGS)
+                "scenario", "map", "hint_ticks"} | set(GAME_SETTINGS)
 PROCS: list[subprocess.Popen] = []
 
 
@@ -222,6 +223,9 @@ def main() -> int:
     ap.add_argument("--map", default=env("map", ""), help="map ZIP in the server's upload format")
     for name in GAME_SETTINGS:
         ap.add_argument("--" + name.replace("_", "-"), default=env(name, None), help=argparse.SUPPRESS)
+    ap.add_argument("--hint-ticks", action="store_true", default=env("hint_ticks", "") in ("1", "true", "yes"),
+                    help="tell every bot of our binary the game length (--ticks playingTicks); default off: the finals "
+                         "may not announce it, and the bot then learns it from the contract duration cap")
     ap.add_argument("--bot-flag", action="append", default=[], metavar="NAME=VALUE", help="extra flag for our bot")
     ap.add_argument("--out", default=os.environ.get("LAB_OUTPUT_DIR") or str(REPO / "arena-out" / time.strftime("%Y%m%d-%H%M%S")))
     a = ap.parse_args()
@@ -288,6 +292,8 @@ def main() -> int:
         cmd = [str(exe), "--server", srv.base, "--api-key", creds[name]["apiKey"], *flags]
         if exe == our_bot:  # the live driver's JSONL event log, kept with the match
             cmd += ["--log-dir", str(out / "bots" / name)]
+            if a.hint_ticks:
+                cmd += ["--ticks", str(a.ticks)]
         (out / "bots" / f"{name}.cmd").write_text(" ".join(c if c != creds[name]["apiKey"] else "<key>" for c in cmd) + "\n")
         PROCS.append(subprocess.Popen(cmd, stdout=open(out / "bots" / f"{name}.log", "w"), stderr=subprocess.STDOUT))
 
