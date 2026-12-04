@@ -1,0 +1,360 @@
+{
+ "name": "real-14",
+ "stores": [
+  {
+   "name": "Amber Depot",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Saffron Exchange",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Gazelle Salt Shop",
+   "shelfCapacity": 490
+  },
+  {
+   "name": "Kestrel Bazaar",
+   "shelfCapacity": 350
+  },
+  {
+   "name": "Basalt Bazaar",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Thorn Exchange",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Umber Market",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Salt Outfitter",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Sunwake Market",
+   "shelfCapacity": 480
+  },
+  {
+   "name": "Sunwake Waystation",
+   "shelfCapacity": 470
+  },
+  {
+   "name": "Mirage Exchange",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Cinder Exchange",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Wadi Market",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Salt Waystation",
+   "shelfCapacity": 480
+  },
+  {
+   "name": "Ember Bazaar",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Dune Depot",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Ember Salt Shop",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Dune Market",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Umber Salt Shop",
+   "shelfCapacity": 500
+  },
+  {
+   "name": "Lantern Depot",
+   "shelfCapacity": 490
+  },
+  {
+   "name": "Salt Bazaar",
+   "shelfCapacity": 470
+  },
+  {
+   "name": "Gazelle Outfitter",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Thorn Market",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Saffron Salt Shop",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Salt Market",
+   "shelfCapacity": 410
+  },
+  {
+   "name": "Kestrel Depot",
+   "shelfCapacity": 420
+  },
+  {
+   "name": "Gazelle Bazaar",
+   "shelfCapacity": 380
+  },
+  {
+   "name": "Lantern Trading Post",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Kestrel Exchange",
+   "shelfCapacity": 470
+  },
+  {
+   "name": "Viper Waystation",
+   "shelfCapacity": 330
+  },
+  {
+   "name": "Umber Trading Post",
+   "shelfCapacity": 500
+  },
+  {
+   "name": "Mirage Depot",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Mirage Market",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Sunwake Depot",
+   "shelfCapacity": 530
+  },
+  {
+   "name": "Saffron Trading Post",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Basalt Depot",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Mirage Bazaar",
+   "shelfCapacity": 490
+  },
+  {
+   "name": "Ember Exchange",
+   "shelfCapacity": 460
+  },
+  {
+   "name": "Flint Outfitter",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Wadi Exchange",
+   "shelfCapacity": 410
+  },
+  {
+   "name": "Wadi Salt Shop",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Thorn Bazaar",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Ember Market",
+   "shelfCapacity": 380
+  }
+ ],
+ "zones": [
+  {
+   "name": "Thorn Reach",
+   "population": 450,
+   "stores": [
+    "Sunwake Market",
+    "Mirage Depot",
+    "Cinder Exchange",
+    "Flint Outfitter",
+    "Ember Exchange"
+   ]
+  },
+  {
+   "name": "Saffron Basin",
+   "population": 500,
+   "stores": [
+    "Mirage Bazaar",
+    "Lantern Depot",
+    "Kestrel Exchange",
+    "Salt Outfitter"
+   ]
+  },
+  {
+   "name": "Mirage Hollow",
+   "population": 360,
+   "stores": [
+    "Ember Salt Shop",
+    "Wadi Salt Shop",
+    "Kestrel Bazaar",
+    "Flint Outfitter",
+    "Kestrel Depot"
+   ]
+  },
+  {
+   "name": "Gazelle Refuge",
+   "population": 390,
+   "stores": [
+    "Gazelle Bazaar",
+    "Wadi Salt Shop",
+    "Amber Depot",
+    "Ember Market"
+   ]
+  },
+  {
+   "name": "Amber Pass",
+   "population": 420,
+   "stores": [
+    "Wadi Exchange",
+    "Basalt Depot",
+    "Saffron Trading Post",
+    "Thorn Market",
+    "Salt Market"
+   ]
+  },
+  {
+   "name": "Juniper Reach",
+   "population": 420,
+   "stores": [
+    "Lantern Trading Post",
+    "Basalt Bazaar",
+    "Dune Market",
+    "Gazelle Salt Shop",
+    "Dune Depot"
+   ]
+  },
+  {
+   "name": "Dune Plateau",
+   "population": 420,
+   "stores": [
+    "Thorn Bazaar",
+    "Mirage Depot",
+    "Sunwake Depot",
+    "Salt Outfitter",
+    "Mirage Exchange"
+   ]
+  },
+  {
+   "name": "Gazelle Cistern",
+   "population": 450,
+   "stores": [
+    "Wadi Market",
+    "Umber Trading Post",
+    "Cinder Exchange",
+    "Gazelle Salt Shop",
+    "Salt Bazaar"
+   ]
+  },
+  {
+   "name": "Gazelle Ridge",
+   "population": 350,
+   "stores": [
+    "Gazelle Outfitter",
+    "Lantern Depot",
+    "Viper Waystation",
+    "Ember Bazaar"
+   ]
+  },
+  {
+   "name": "Umber Basin",
+   "population": 505,
+   "stores": [
+    "Sunwake Waystation",
+    "Umber Trading Post",
+    "Sunwake Depot",
+    "Salt Waystation",
+    "Umber Salt Shop"
+   ]
+  },
+  {
+   "name": "Thorn Ridge",
+   "population": 400,
+   "stores": [
+    "Sunwake Market",
+    "Saffron Salt Shop",
+    "Thorn Exchange",
+    "Umber Market",
+    "Umber Salt Shop"
+   ]
+  },
+  {
+   "name": "Mirage Plateau",
+   "population": 420,
+   "stores": [
+    "Gazelle Outfitter",
+    "Saffron Exchange",
+    "Mirage Market",
+    "Salt Bazaar",
+    "Kestrel Depot"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Lantern Caravan",
+   "pricePerUnit": 27,
+   "capacityPerTick": 1011
+  },
+  {
+   "name": "Flint Spice Company",
+   "pricePerUnit": 20,
+   "capacityPerTick": 749
+  },
+  {
+   "name": "Ember Trade Combine",
+   "pricePerUnit": 23,
+   "capacityPerTick": 861
+  },
+  {
+   "name": "Thorn Caravan",
+   "pricePerUnit": 29,
+   "capacityPerTick": 1086
+  },
+  {
+   "name": "Cinder Caravan",
+   "pricePerUnit": 23,
+   "capacityPerTick": 861
+  },
+  {
+   "name": "Ochre Spice Company",
+   "pricePerUnit": 31,
+   "capacityPerTick": 1161
+  },
+  {
+   "name": "Wadi Spice Company",
+   "pricePerUnit": 33,
+   "capacityPerTick": 1236
+  },
+  {
+   "name": "Saffron Spice Company",
+   "pricePerUnit": 26,
+   "capacityPerTick": 974
+  },
+  {
+   "name": "Ember Spice Company",
+   "pricePerUnit": 31,
+   "capacityPerTick": 1161
+  },
+  {
+   "name": "Juniper Supply Cooperative",
+   "pricePerUnit": 22,
+   "capacityPerTick": 824
+  }
+ ]
+}
