@@ -1,0 +1,586 @@
+package sim
+
+import (
+	"fmt"
+	"math/rand"
+	"sort"
+
+	"hackitall/bot/internal/core"
+)
+
+// House is one participant of a simulated game.
+type House struct {
+	Name      string
+	Strategy  core.Strategy
+	LatencyMs int64 // one way: what it observes is this old, its actions arrive this much later (min 1)
+}
+
+// Award presets an auction result (skips the auction): used to replay a recorded game.
+type Award struct {
+	Store string
+	House string
+	Price int64
+}
+
+// Options of a run.
+type Options struct {
+	Seed       int64
+	MapVisible bool    // true: every store's zones are known from the start (the server has map data)
+	HideTicks  bool    // true: strategies are not told the game length (Settings.PlayingTicks stays 0)
+	Trace      bool    // record every tick's balances, scores, ratings and stock
+	Awards     []Award // if set, no auction: these houses own these stores at these prices
+}
+
+// HouseResult is the outcome for one house.
+type HouseResult struct {
+	Name        string             `json:"name"`
+	Strategy    string             `json:"strategy"`
+	Score       int64              `json:"score"`
+	Rank        int                `json:"rank"` // houses without a store (DNQ) rank below every house with one
+	Class       string             `json:"class,omitempty"`
+	Balance     int64              `json:"balance"`
+	Revenue     int64              `json:"revenue"`
+	StockValue  int64              `json:"stockValue"`
+	RefundValue int64              `json:"refundValue"`
+	Stores      int                `json:"stores"`
+	Customers   int                `json:"customers"` // population of its zones / stores of the zone, at the start
+	Tel         Telemetry          `json:"telemetry"`
+	Report      map[string]float64 `json:"report,omitempty"`
+}
+
+// RoundResult is one auction round.
+type RoundResult struct {
+	Store  string `json:"store"`
+	Zones  int    `json:"zones"`
+	Winner string `json:"winner,omitempty"`
+	Price  int64  `json:"price"`
+	Bids   int    `json:"bids"`
+}
+
+// TickTrace is the state after one tick (houses and stores in input / map order).
+type TickTrace struct {
+	Tick    int64     `json:"tick"`
+	Balance []int64   `json:"balance"`
+	Score   []int64   `json:"score"`
+	Rating  []float64 `json:"rating"`
+	Stock   []int     `json:"stock"`
+}
+
+// Result of a game.
+type Result struct {
+	Houses []HouseResult `json:"houses"`
+	Rounds []RoundResult `json:"rounds,omitempty"`
+	Ticks  int64         `json:"ticks"`
+	Trace  []TickTrace   `json:"trace,omitempty"`
+}
+
+// pub is what every house may see, as of one broadcast (an auction poll or a tick).
+type pub struct {
+	phase  core.Phase
+	tick   int64
+	stores []core.Store
+	zones  []core.Zone
+	sups   []core.Supplier
+	teams  []core.Team
+	open   []core.Round
+	closed []core.Round
+}
+
+const (
+	evPoll = iota
+	evTick
+	evObserve
+	evTimer
+	evArrive
+	evResult
+)
+
+type event struct {
+	at, seq int64
+	kind    int
+	h       int
+	why     core.Why
+	pub     *pub
+	gen     int
+	acts    []core.Action
+	ress    []core.Result
+}
+
+type runner struct {
+	g    *game
+	au   *auction
+	opt  Options
+	now  int64
+	seq  int64
+	heap []event
+
+	revealed   []bool    // store's zones are public
+	storeZones [][]int64 // per store: its zone ids
+	zoneFull   []core.Zone
+	sawPar     bool
+	trace      []TickTrace
+}
+
+const (
+	maxCallsPerWindow = 64 // Act calls a house gets between two server broadcasts
+	detectDelayMs     = 50 // noticing PLAYING at tick 0 takes a state poll
+)
+
+// Run plays one game and returns the result. The same inputs give the same result.
+func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Result, error) {
+	if len(houses) == 0 || len(m.Stores) == 0 || len(m.Zones) == 0 || len(m.Suppliers) == 0 {
+		return nil, fmt.Errorf("sim: need houses, stores, zones and suppliers")
+	}
+	if cfg.PlayingTicks <= 0 || cfg.TickIntervalMs <= 0 || cfg.AuctionPollIntervalMs <= 0 {
+		return nil, fmt.Errorf("sim: playingTicks, tickIntervalMs and auctionPollIntervalMs must be positive")
+	}
+	hs := make([]*house, len(houses))
+	for i, h := range houses {
+		lat := h.LatencyMs
+		if lat < 1 {
+			lat = 1
+		}
+		hs[i] = &house{idx: i, name: h.Name, strat: h.Strategy, lat: lat}
+	}
+	g := newGame(m, cfg, hs)
+	rn := &runner{g: g, opt: opt}
+	rn.prepare()
+	rng := rand.New(rand.NewSource(opt.Seed))
+
+	// LOBBY: every strategy sees the world once.
+	lobby := rn.snapshot()
+	for _, h := range hs {
+		h.view = lobby
+		rn.callAct(h, core.WhyStart, true)
+	}
+
+	rn.now = 1000
+	if len(opt.Awards) > 0 {
+		if err := rn.award(opt.Awards); err != nil {
+			return nil, err
+		}
+		rn.startPlaying()
+	} else {
+		g.phase = core.Auction
+		rn.au = newAuction(g, rng)
+		rn.au.poll(g, rn.now) // opens the first round or batch
+		rn.broadcast(core.WhyAuction, 0)
+		rn.push(event{at: rn.now + cfg.AuctionPollIntervalMs, kind: evPoll})
+	}
+
+	for len(rn.heap) > 0 && g.phase != core.Finished {
+		e := rn.pop()
+		rn.now = e.at
+		switch e.kind {
+		case evPoll:
+			if rn.au.poll(g, rn.now) {
+				rn.startPlaying()
+				continue
+			}
+			if rn.au.dirty {
+				rn.broadcast(core.WhyAuction, 0)
+			}
+			rn.push(event{at: rn.now + cfg.AuctionPollIntervalMs, kind: evPoll})
+		case evTick:
+			g.step()
+			if opt.Trace {
+				rn.record()
+			}
+			if g.tick >= int64(cfg.PlayingTicks) {
+				g.phase = core.Finished
+				break
+			}
+			rn.broadcast(core.WhyTick, 0)
+			rn.push(event{at: rn.now + cfg.TickIntervalMs, kind: evTick})
+		case evObserve:
+			h := hs[e.h]
+			h.view = e.pub
+			h.calls = 0
+			rn.callAct(h, e.why, false)
+		case evTimer:
+			if h := hs[e.h]; e.gen == h.timerGen {
+				rn.callAct(h, core.WhyTimer, false)
+			}
+		case evArrive:
+			h := hs[e.h]
+			ress := make([]core.Result, len(e.acts))
+			for i, a := range e.acts {
+				ress[i] = g.apply(h, a, rn.now, rn.au)
+			}
+			rn.push(event{at: rn.now + h.lat, kind: evResult, h: e.h, ress: ress})
+		case evResult:
+			h := hs[e.h]
+			h.results = append(h.results, e.ress...)
+			rn.callAct(h, core.WhyResults, false)
+		}
+	}
+
+	// FINISHED: one last look for every strategy (its actions are ignored), then the standings.
+	final := rn.snapshot()
+	for _, h := range hs {
+		h.view = final
+		rn.callAct(h, core.WhyTick, true)
+	}
+	return rn.result(m), nil
+}
+
+func (rn *runner) prepare() {
+	g := rn.g
+	rn.revealed = make([]bool, len(g.stores))
+	rn.storeZones = make([][]int64, len(g.stores))
+	for si := range g.stores {
+		for _, zi := range g.stores[si].zones {
+			rn.storeZones[si] = append(rn.storeZones[si], g.zones[zi].id)
+		}
+		rn.revealed[si] = rn.opt.MapVisible
+	}
+	for zi := range g.zones {
+		z := &g.zones[zi]
+		ids := make([]int64, len(z.stores))
+		for i, si := range z.stores {
+			ids[i] = g.stores[si].id
+		}
+		rn.zoneFull = append(rn.zoneFull, core.Zone{ID: z.id, Name: z.name, Population: z.pop, Stores: ids})
+	}
+}
+
+func (rn *runner) award(aw []Award) error {
+	g := rn.g
+	for _, a := range aw {
+		si, hi := -1, -1
+		for i := range g.stores {
+			if g.stores[i].name == a.Store {
+				si = i
+			}
+		}
+		for i, h := range g.houses {
+			if h.name == a.House {
+				hi = i
+			}
+		}
+		if si < 0 || hi < 0 {
+			return fmt.Errorf("sim: award %q to %q: unknown store or house", a.Store, a.House)
+		}
+		h := g.houses[hi]
+		g.stores[si].owner = hi
+		h.owned = append(h.owned, si)
+		h.balance -= a.Price
+		h.tel.AuctionSpend += a.Price
+	}
+	return nil
+}
+
+func (rn *runner) startPlaying() {
+	g := rn.g
+	g.phase = core.Playing
+	g.tick = 0
+	for i := range rn.revealed {
+		rn.revealed[i] = true
+	}
+	rn.broadcast(core.WhyTick, detectDelayMs)
+	rn.push(event{at: rn.now + g.cfg.TickIntervalMs, kind: evTick})
+}
+
+func (rn *runner) broadcast(why core.Why, extraDelay int64) {
+	snap := rn.snapshot()
+	for _, h := range rn.g.houses {
+		rn.push(event{at: rn.now + h.lat + extraDelay, kind: evObserve, h: h.idx, why: why, pub: snap})
+	}
+	if rn.au != nil {
+		rn.au.dirty = false
+	}
+}
+
+func (rn *runner) snapshot() *pub {
+	g := rn.g
+	p := &pub{phase: g.phase, tick: g.tick}
+	allKnown := true
+	if rn.au != nil && g.phase == core.Auction {
+		for _, r := range rn.au.rounds {
+			if r.status != rPending {
+				rn.revealed[r.store] = true
+			}
+		}
+	}
+	p.stores = make([]core.Store, len(g.stores))
+	for i := range g.stores {
+		s := &g.stores[i]
+		cs := core.Store{ID: s.id, Name: s.name, Shelf: s.shelf, Rating: s.rating, PublicPrice: -1}
+		if s.owner >= 0 {
+			cs.Owner = g.houses[s.owner].name
+		}
+		if rn.revealed[i] {
+			cs.Zones, cs.ZonesKnown = rn.storeZones[i], true
+		} else {
+			allKnown = false
+		}
+		if g.cfg.PublicStoreVisibility && s.price >= 0 {
+			cs.PublicPrice = s.price
+		}
+		p.stores[i] = cs
+	}
+	if allKnown {
+		p.zones = rn.zoneFull
+	} else {
+		p.zones = make([]core.Zone, len(g.zones))
+		for zi := range g.zones {
+			z := rn.zoneFull[zi]
+			var ids []int64
+			for _, si := range g.zones[zi].stores {
+				if rn.revealed[si] {
+					ids = append(ids, g.stores[si].id)
+				}
+			}
+			z.Stores = ids
+			p.zones[zi] = z
+		}
+	}
+	p.sups = make([]core.Supplier, len(g.sups))
+	for i := range g.sups {
+		sp := &g.sups[i]
+		p.sups[i] = core.Supplier{ID: sp.id, Name: sp.name, Price: sp.price, Capacity: sp.cap, Used: sp.used, Queued: -1}
+	}
+	if g.cfg.ExposeQueuedDemand {
+		for i := range p.sups {
+			p.sups[i].Queued = 0
+		}
+		for _, c := range g.contracts {
+			if c.status == cQueued {
+				p.sups[c.sup].Queued += c.qty
+			}
+		}
+	}
+	p.teams = make([]core.Team, len(g.houses))
+	for i, h := range g.houses {
+		t := core.Team{Name: h.name, Balance: h.balance, Revenue: h.revenue, Stores: len(h.owned), Score: h.balance}
+		if g.phase == core.Playing || g.phase == core.Finished {
+			t.Score = g.score(h).score
+			if len(h.owned) == 0 {
+				t.Class = "DNQ"
+			}
+		}
+		p.teams[i] = t
+	}
+	if rn.au != nil {
+		for _, r := range rn.au.rounds {
+			if r.status == rOpen {
+				p.open = append(p.open, rn.au.public(g, r))
+			}
+		}
+		if len(p.open) > 1 {
+			rn.sawPar = true
+		}
+		p.closed = rn.au.closed[:len(rn.au.closed):len(rn.au.closed)]
+	}
+	return p
+}
+
+// callAct builds the house's observation and lets its strategy act. observeOnly: actions and timers are ignored.
+func (rn *runner) callAct(h *house, why core.Why, observeOnly bool) {
+	g := rn.g
+	if !observeOnly {
+		if g.phase == core.Finished {
+			return
+		}
+		if h.calls++; h.calls > maxCallsPerWindow {
+			return
+		}
+	}
+	v := h.view
+	o := &h.obs
+	o.Why, o.Phase, o.Tick, o.NowMs = why, v.phase, v.tick, rn.now
+	o.Me, o.Balance = h.name, h.balance
+	cfg := &g.cfg
+	o.Set = core.Settings{StartingBalance: cfg.StartingBalance, RoundSeconds: cfg.AuctionRoundDurationSeconds,
+		BidCooldownMs: cfg.AuctionBidCooldownMs, MaxStores: cfg.AuctionMaxStoresPerTeam,
+		MinBid: cfg.AuctionMinBid, MaxBid: cfg.AuctionMaxBid, Parallel: rn.sawPar}
+	if !rn.opt.HideTicks {
+		o.Set.PlayingTicks = cfg.PlayingTicks
+	}
+	if h.durKnown {
+		o.Set.MaxContractDur = cfg.MaxContractDuration()
+		if o.Set.PlayingTicks == 0 {
+			o.Set.PlayingTicks = int(float64(o.Set.MaxContractDur) / core.DefMaxDurFraction)
+		}
+	}
+	if v.phase == core.Playing || v.phase == core.Finished {
+		o.Set.TickMs = cfg.TickIntervalMs
+	}
+	// Public data: copied so a strategy that sorts or edits its Obs cannot disturb the others.
+	o.Zones = append(o.Zones[:0], v.zones...)
+	o.Stores = append(o.Stores[:0], v.stores...)
+	o.Suppliers = append(o.Suppliers[:0], v.sups...)
+	o.Teams = append(o.Teams[:0], v.teams...)
+	o.Open = append(o.Open[:0], v.open...)
+	o.Closed = v.closed
+	// Private data: current.
+	o.Mine = o.Mine[:0]
+	for _, si := range h.owned {
+		s := &g.stores[si]
+		o.Mine = append(o.Mine, core.MyStore{ID: s.id, Stock: s.stock, Shelf: s.shelf, Rating: s.rating, Price: s.price})
+	}
+	o.Contracts = o.Contracts[:0]
+	for _, c := range g.contracts {
+		if c.house != h.idx || c.status == cDone {
+			continue
+		}
+		st := core.Queued
+		if c.status == cActive {
+			st = core.Active
+		}
+		o.Contracts = append(o.Contracts, core.Contract{ID: c.id, SupplierID: g.sups[c.sup].id, StoreID: g.stores[c.store].id,
+			Qty: c.qty, Price: c.price, Duration: c.dur, StartTick: c.start, EndTick: c.end, Status: st, Tag: c.tag})
+	}
+	o.Results = h.results
+	h.results = nil
+
+	acts, wake := safeAct(h, o)
+	if observeOnly {
+		return
+	}
+	h.timerGen++
+	if wake > 0 {
+		if wake <= rn.now {
+			wake = rn.now + 1
+		}
+		rn.push(event{at: wake, kind: evTimer, h: h.idx, gen: h.timerGen})
+	}
+	if len(acts) > 0 {
+		rn.push(event{at: rn.now + h.lat, kind: evArrive, h: h.idx, acts: append([]core.Action(nil), acts...)})
+	}
+}
+
+// safeAct: a strategy that panics loses its move, not the game.
+func safeAct(h *house, o *core.Obs) (acts []core.Action, wake int64) {
+	defer func() {
+		if r := recover(); r != nil {
+			h.tel.Panics++
+			acts, wake = nil, 0
+		}
+	}()
+	return h.strat.Act(o)
+}
+
+func (rn *runner) record() {
+	g := rn.g
+	t := TickTrace{Tick: g.tick}
+	for _, h := range g.houses {
+		t.Balance = append(t.Balance, h.balance)
+		t.Score = append(t.Score, g.score(h).score)
+	}
+	for i := range g.stores {
+		t.Rating = append(t.Rating, g.stores[i].rating)
+		t.Stock = append(t.Stock, g.stores[i].stock)
+	}
+	rn.trace = append(rn.trace, t)
+}
+
+func (rn *runner) result(m core.MapDef) *Result {
+	g := rn.g
+	res := &Result{Ticks: g.tick, Trace: rn.trace}
+	for _, h := range g.houses {
+		p := g.score(h)
+		hr := HouseResult{Name: h.name, Strategy: h.strat.Name(), Score: p.score, Balance: h.balance, Revenue: h.revenue,
+			StockValue: p.stock, RefundValue: p.refunds, Stores: len(h.owned), Tel: h.tel}
+		if len(h.owned) == 0 {
+			hr.Class = "DNQ"
+		}
+		var rating float64
+		for _, si := range h.owned {
+			s := &g.stores[si]
+			rating += s.rating
+			for _, zi := range s.zones {
+				hr.Customers += g.zones[zi].pop / len(g.zones[zi].stores)
+			}
+		}
+		if len(h.owned) > 0 {
+			hr.Tel.FinalRating = rating / float64(len(h.owned))
+		}
+		if rep, ok := h.strat.(core.Reporter); ok {
+			hr.Report = safeReport(rep)
+		}
+		res.Houses = append(res.Houses, hr)
+	}
+	order := make([]int, len(res.Houses))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		x, y := res.Houses[order[a]], res.Houses[order[b]]
+		if (x.Class == "") != (y.Class == "") {
+			return x.Class == ""
+		}
+		return x.Score > y.Score
+	})
+	for rank, i := range order {
+		res.Houses[i].Rank = rank + 1
+	}
+	if rn.au != nil {
+		for _, r := range rn.au.rounds {
+			rr := RoundResult{Store: g.stores[r.store].name, Zones: len(g.stores[r.store].zones), Price: r.paid, Bids: len(r.bids)}
+			if r.winner >= 0 {
+				rr.Winner = g.houses[r.winner].name
+			}
+			res.Rounds = append(res.Rounds, rr)
+		}
+	}
+	return res
+}
+
+func safeReport(r core.Reporter) (out map[string]float64) {
+	defer func() {
+		if recover() != nil {
+			out = nil
+		}
+	}()
+	return r.Report()
+}
+
+// A small binary heap of events ordered by (time, insertion).
+func (rn *runner) push(e event) {
+	rn.seq++
+	e.seq = rn.seq
+	h := append(rn.heap, e)
+	i := len(h) - 1
+	for i > 0 {
+		p := (i - 1) / 2
+		if !less(&h[i], &h[p]) {
+			break
+		}
+		h[i], h[p] = h[p], h[i]
+		i = p
+	}
+	rn.heap = h
+}
+
+func (rn *runner) pop() event {
+	h := rn.heap
+	top := h[0]
+	n := len(h) - 1
+	h[0] = h[n]
+	h[n] = event{}
+	h = h[:n]
+	for i := 0; ; {
+		l, r, m := 2*i+1, 2*i+2, i
+		if l < n && less(&h[l], &h[m]) {
+			m = l
+		}
+		if r < n && less(&h[r], &h[m]) {
+			m = r
+		}
+		if m == i {
+			break
+		}
+		h[i], h[m] = h[m], h[i]
+		i = m
+	}
+	rn.heap = h
+	return top
+}
+
+func less(a, b *event) bool {
+	if a.at != b.at {
+		return a.at < b.at
+	}
+	return a.seq < b.seq
+}
