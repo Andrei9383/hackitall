@@ -138,6 +138,31 @@ func TestMapMembership(t *testing.T) {
 	w.ApplyMap(must[client.GameMap](t, `{"mapId":1,"data":null}`)) // no data: nothing changes
 }
 
+// zones[].storeIds in /game/state (organizer API change #88) gives every store's zones before the auction;
+// without the field nothing is known yet.
+func TestStateStoreIds(t *testing.T) {
+	w := NewWorld()
+	w.ApplyGameState(must[client.GameState](t, `{"phase":"AUCTION","stores":[{"id":1,"name":"A"},{"id":2,"name":"B"},{"id":3,"name":"C"}],"zones":[{"id":10,"name":"Z1","population":5}]}`))
+	if o := w.Obs(core.WhyStart, 0, nil); o.Stores[0].ZonesKnown || len(o.Zones[0].Stores) != 0 {
+		t.Fatalf("old server: %+v %+v", o.Stores, o.Zones)
+	}
+	w.ApplyGameState(must[client.GameState](t, `{"phase":"AUCTION","stores":[{"id":1,"name":"A"},{"id":2,"name":"B"},{"id":3,"name":"C"}],
+		"zones":[{"id":11,"name":"Z2","population":7,"storeIds":[2,1]},{"id":10,"name":"Z1","population":5,"storeIds":[1]}]}`))
+	o := w.Obs(core.WhyStart, 0, nil)
+	if s := o.Stores[0]; !s.ZonesKnown || len(s.Zones) != 2 || s.Zones[0] != 10 || s.Zones[1] != 11 {
+		t.Fatalf("store 1: %+v", s)
+	}
+	if s := o.Stores[1]; !s.ZonesKnown || len(s.Zones) != 1 || s.Zones[0] != 11 {
+		t.Fatalf("store 2: %+v", s)
+	}
+	if s := o.Stores[2]; !s.ZonesKnown || len(s.Zones) != 0 {
+		t.Fatalf("store 3 is in no zone: %+v", s)
+	}
+	if z := o.Zones[1]; z.ID != 11 || len(z.Stores) != 2 || z.Stores[0] != 1 {
+		t.Fatalf("zone 11: %+v", z)
+	}
+}
+
 // Private fields are current right after accepted actions, whichever of the response and the contracts
 // event comes first.
 func TestAcceptedActions(t *testing.T) {
