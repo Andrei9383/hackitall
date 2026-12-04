@@ -33,9 +33,10 @@ import (
 	_ "hackitall/bot/internal/all"
 )
 
-// finalsDefaults: the budget of a --rooms finals run when the flags are not given: about 3 h of the lab's
-// 16-core tune machine (measured on card #37; --time-limit stops early on a slower machine).
-var finalsDefaults = map[string]string{"generations": "16", "pop": "12", "episodes": "120", "heldout": "360"}
+// finalsDefaults: the budget of a --rooms finals run when the flags are not given. Measured on card #37:
+// 10-11 finals-room games/s on the lab's 16-core tune machines (1.5 core-s per game), so
+// 240 × (1 + 16 × 24) + 3 × 480 ≈ 94k games ≈ 2.5 h (3.3 h at 8 games/s; --time-limit stops early if slower).
+var finalsDefaults = map[string]string{"generations": "24", "pop": "16", "episodes": "240", "heldout": "480"}
 
 func main() {
 	roomFile := flag.String("room", "", "rooms JSON (a Room or a list); overrides --rooms")
