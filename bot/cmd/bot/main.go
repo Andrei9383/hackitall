@@ -1,180 +1,162 @@
-// Command bot is the playbot entry point.
-// Run with --help to see all available flags.
+// Command bot plays one house on a live server with any registered strategy.
+//
+//	bot --server http://host:8080 --api-key KEY --strategy ref --params p.json --set priceMargin=1.5 --ticks 200
+//
+// Any other --name value is a parameter override too: --price-margin 1.5 is --set priceMargin=1.5. That keeps
+// the reference bot's flags working and lets `lab --grid` pass strategy parameters through arena.py.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
-	"sync"
+	"strings"
 	"syscall"
-	"time"
 
-	"hackitall/bot/internal/client"
-	"hackitall/bot/internal/game"
-	"hackitall/bot/internal/strategy"
+	"hackitall/bot/internal/core"
+	"hackitall/bot/internal/live"
 )
 
+type setFlags []string
+
+func (s *setFlags) String() string     { return strings.Join(*s, ",") }
+func (s *setFlags) Set(v string) error { *s = append(*s, v); return nil }
+
 func main() {
-	// --- Parse CLI flags ---
-	// flag.String/Float64/Int register a flag and return a pointer to its value.
-	// The value is filled in after flag.Parse() is called below.
-	serverURL    := flag.String("server",         "http://localhost:8080", "Game server base URL")
-	apiKey       := flag.String("api-key",        "",                      "Team API key (required)")
-	bidMult      := flag.Float64("bid-multiplier", 0.3,                    "Fraction of balance to bid (0.0–1.0)")
-	priceMargin  := flag.Float64("price-margin",   1.2,                    "Price markup over supplier cost (e.g. 1.2 = +20%)")
-	contractQty  := flag.Int("contract-qty",        10,                    "Units per tick per supplier contract")
-	contractDur  := flag.Int("contract-dur",         20,                   "Duration in ticks per supplier contract")
-	maxContracts := flag.Int("max-contracts",         3,                   "Max simultaneous active contracts")
-	logLevel     := flag.String("log-level",        "info",                "Log level: debug, info, or error")
+	fs := flag.NewFlagSet("bot", flag.ExitOnError)
+	server := fs.String("server", "http://localhost:8080", "game server base URL")
+	apiKey := fs.String("api-key", "", "team API key (required)")
+	strategy := fs.String("strategy", defaultStrategy(), "strategy name: "+strings.Join(core.Names(), ", "))
+	paramsFile := fs.String("params", "", "JSON parameter file for the strategy")
+	var sets setFlags
+	fs.Var(&sets, "set", "override one parameter: key=value (repeatable)")
+	ticks := fs.Int("ticks", 0, "game length hint in ticks (0 = unknown)")
+	logDir := fs.String("log-dir", "logs", "directory for the JSONL event log (\"\" = none)")
+	seed := fs.Int64("seed", 1, "seed for the strategy's random choices")
+	logLevel := fs.String("log-level", "info", "debug, info, warn or error")
+	exitOnFinish := fs.Bool("exit-on-finish", true, "exit when the game this process saw running finishes")
 
-	flag.Parse()
+	args, extra := splitArgs(fs, os.Args[1:])
+	fs.Parse(args)
+	sets = append(extra, sets...)
 
-	if *apiKey == "" {
-		slog.Error("--api-key is required")
-		os.Exit(1)
-	}
-
-	// Configure structured logging (slog is Go's built-in structured logger).
 	level := slog.LevelInfo
-	switch *logLevel {
-	case "debug":
-		level = slog.LevelDebug
-	case "error":
-		level = slog.LevelError
-	}
+	_ = level.UnmarshalText([]byte(*logLevel))
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 
-	slog.Info("starting playbot", "server", *serverURL)
+	if *apiKey == "" {
+		fmt.Fprintln(os.Stderr, "--api-key is required")
+		os.Exit(2)
+	}
+	params, err := buildParams(*paramsFile, sets)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	strat, err := core.New(*strategy, params, *seed)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	slog.Info("starting", "server", *server, "strategy", *strategy, "params", string(params), "ticks", *ticks)
 
-	// --- Bootstrap ---
-	// context.Background() is the root context. We'll cancel it on shutdown.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-
-	c := client.New(*serverURL, *apiKey)
-
-	// Fetch the supplier list once at startup. It never changes.
-	suppliers, err := c.GetSuppliers(ctx)
-	if err != nil {
-		slog.Error("failed to fetch suppliers", "err", err)
+	d := live.New(live.Options{Server: *server, APIKey: *apiKey, Strategy: strat, TicksHint: *ticks,
+		LogDir: *logDir, ExitOnFinish: *exitOnFinish})
+	if err := d.Run(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("driver stopped", "err", err)
 		os.Exit(1)
 	}
-	slog.Info("loaded suppliers", "count", len(suppliers))
+	slog.Info("bye")
+}
 
-	// Resolve the real team name — the leaderboard uses the team name, not the API key.
-	me, err := c.GetMe(ctx)
-	if err != nil {
-		slog.Error("failed to fetch team info", "err", err)
-		os.Exit(1)
-	}
-	slog.Info("team identified", "name", me.TeamName, "balance", me.Balance)
-
-	// Check the current phase before committing to the game loop.
-	// If the game is already over there's nothing to do; if it's past LOBBY
-	// the bot has joined late and will miss the auction (and thus any store).
-	if state, err := c.GetGameState(ctx); err != nil {
-		slog.Warn("could not fetch game state at startup", "err", err)
-	} else {
-		switch state.Phase {
-		case "FINISHED":
-			slog.Info("game already finished — nothing to do, exiting", "phase", state.Phase)
-			os.Exit(0)
-		case "AUCTION":
-			slog.Warn("joined after the auction started — may miss rounds and win fewer/no stores", "phase", state.Phase)
-		case "PLAYING":
-			slog.Warn("joined during PLAYING — too late for the auction, so no store; bot will spectate and no-op", "phase", state.Phase)
+func defaultStrategy() string {
+	for _, n := range core.Names() {
+		if n == "spice" {
+			return n
 		}
 	}
+	return "ref"
+}
 
-	gameState := game.New(me.TeamName, me.Balance, suppliers)
-
-	cfg := strategy.Config{
-		BidMultiplier: *bidMult,
-		PriceMargin:   *priceMargin,
-		ContractQty:   *contractQty,
-		ContractDur:   *contractDur,
-		MaxContracts:  *maxContracts,
-	}
-	strat := strategy.New(cfg, c, gameState)
-
-	// --- Start SSE goroutine ---
-	events := c.StreamEvents(ctx)
-
-	// tickCh signals the strategy goroutine that a new tick has arrived.
-	// Buffered size 1: if the strategy is still busy, we skip the current tick
-	// rather than queuing up a backlog.
-	tickCh := make(chan struct{}, 1)
-
-	// finished is closed once we observe the game entering the FINISHED phase,
-	// so the bot can shut itself down instead of waiting for a signal.
-	// It may be closed from either the SSE dispatch goroutine or the phase
-	// watchdog below, so guard the close with sync.Once.
-	finished := make(chan struct{})
-	var finishOnce sync.Once
-	markFinished := func() { finishOnce.Do(func() { close(finished) }) }
-
-	// SSE dispatch goroutine: apply every event to game state,
-	// and signal tickCh on TickEvents.
-	go func() {
-		for ev := range events {
-			gameState.Apply(ev)
-			if ev.Tick != nil || ev.Auction != nil {
-				// Non-blocking send: drop the signal if channel is full.
-				select {
-				case tickCh <- struct{}{}:
-				default:
-				}
+// splitArgs keeps the flags fs knows and turns every other --name value (or --name=value) into "name=value"
+// overrides, with name converted from kebab-case to camelCase.
+func splitArgs(fs *flag.FlagSet, in []string) (known, sets []string) {
+	for i := 0; i < len(in); i++ {
+		a := in[i]
+		if !strings.HasPrefix(a, "-") || a == "-" || a == "--" {
+			known = append(known, a)
+			continue
+		}
+		name := strings.TrimLeft(a, "-")
+		val, hasVal := "", false
+		if j := strings.IndexByte(name, '='); j >= 0 {
+			name, val, hasVal = name[:j], name[j+1:], true
+		}
+		if fs.Lookup(name) != nil || name == "h" || name == "help" {
+			known = append(known, a)
+			if !hasVal && fs.Lookup(name) != nil && !isBool(fs.Lookup(name)) && i+1 < len(in) {
+				i++
+				known = append(known, in[i])
 			}
-			// Once the game is over there's nothing left to do — tell main to exit.
-			if ev.Tick != nil && ev.Tick.Phase == "FINISHED" {
-				markFinished()
-			}
+			continue
 		}
-	}()
-
-	// Phase watchdog: independently poll /game/state so the bot still shuts down
-	// cleanly if it misses the one-shot FINISHED event (e.g. a network blip right
-	// as the game ends). Belt-and-suspenders on top of the SSE FINISHED detection.
-	go func() {
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-finished:
-				return
-			case <-ticker.C:
-				if st, err := c.GetGameState(ctx); err == nil && st.Phase == "FINISHED" {
-					slog.Info("phase watchdog detected FINISHED")
-					markFinished()
-					return
-				}
-			}
+		if !hasVal && i+1 < len(in) {
+			i++
+			val = in[i]
 		}
-	}()
-
-	// --- Start strategy goroutine ---
-	go func() {
-		// 'range tickCh' receives from the channel until it is closed.
-		for range tickCh {
-			strat.OnTick(ctx)
-		}
-	}()
-
-	// --- Wait for shutdown ---
-	// Exit when the game finishes, or when the user presses Ctrl+C (SIGINT) /
-	// the process receives SIGTERM (e.g. from 'kill' or Docker stop).
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	select {
-	case <-finished:
-		slog.Info("game finished — disconnecting")
-	case <-sigCh:
-		slog.Info("shutting down")
+		sets = append(sets, camel(name)+"="+val)
 	}
-	cancel() // cancels ctx, which stops the SSE reader and strategy goroutine
+	return known, sets
+}
+
+func isBool(f *flag.Flag) bool {
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && b.IsBoolFlag()
+}
+
+func camel(s string) string {
+	parts := strings.FieldsFunc(s, func(r rune) bool { return r == '-' || r == '_' })
+	for i := 1; i < len(parts); i++ {
+		if parts[i] != "" {
+			parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
+		}
+	}
+	return strings.Join(parts, "")
+}
+
+// buildParams merges the parameter file with the overrides into one JSON object.
+func buildParams(file string, sets []string) (json.RawMessage, error) {
+	obj := map[string]json.RawMessage{}
+	if file != "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(b, &obj); err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+	}
+	for _, kv := range sets {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || k == "" {
+			return nil, fmt.Errorf("--set %q: want key=value", kv)
+		}
+		if json.Valid([]byte(v)) {
+			obj[k] = json.RawMessage(v)
+		} else {
+			b, _ := json.Marshal(v)
+			obj[k] = b
+		}
+	}
+	if len(obj) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(obj) // keys sorted: same overrides, same JSON
+
 }

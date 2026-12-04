@@ -1,44 +1,44 @@
-// Package client contains all types that mirror the game server's JSON API.
-// The `json:"fieldName"` tags tell Go's JSON library what field names to use
-// when encoding/decoding — they must match the server's Java record fields exactly.
+// Package client mirrors the game server's JSON API (REST + SSE). It knows nothing about strategies.
+// Field names follow the server's Java records (spicerush/game-server/.../dto, api/GameController.java).
 package client
 
-// --- SSE event types (received from GET /stream) ---
+import "encoding/json"
 
-// TickEvent is broadcast every game tick. It carries the current phase,
-// tick number, and the public leaderboard.
+// --- SSE events (GET /stream) ---
+
 type TickEvent struct {
 	Tick        int64              `json:"tick"`
 	Phase       string             `json:"phase"`
 	Leaderboard []LeaderboardEntry `json:"leaderboard"`
 }
 
-// LeaderboardEntry is one team's public standing.
+// LeaderboardEntry is one house's public standing (tick event and GET /leaderboard).
 type LeaderboardEntry struct {
-	TeamName     string `json:"teamName"`
-	Score        int64  `json:"score"`
-	Balance      int64  `json:"balance"`
-	TotalRevenue int64  `json:"totalRevenue"`
+	TeamName             string `json:"teamName"`
+	Score                int64  `json:"score"`
+	Balance              int64  `json:"balance"`
+	TotalRevenue         int64  `json:"totalRevenue"`
+	ClassificationStatus string `json:"classificationStatus"`
+	DsqReason            string `json:"dsqReason"`
 }
 
-// AuctionEvent is broadcast when an auction round is open or closes.
 type AuctionEvent struct {
-	RoundId        int64  `json:"roundId"`
-	StoreName      string `json:"storeName"`
-	ShelfCapacity  int    `json:"shelfCapacity"`
-	CurrentHighBid int64  `json:"currentHighBid"`
-	CurrentLeader  string `json:"currentLeader"`
-	EndsAtEpochMs  int64  `json:"endsAtEpochMs"`
-	Restricted     bool   `json:"restricted"`
-	Status         string `json:"status"` // "OPEN" or "CLOSED"
+	RoundId        int64    `json:"roundId"`
+	StoreName      string   `json:"storeName"`
+	ShelfCapacity  int      `json:"shelfCapacity"`
+	CurrentHighBid int64    `json:"currentHighBid"`
+	CurrentLeader  string   `json:"currentLeader"`
+	EndsAtEpochMs  int64    `json:"endsAtEpochMs"`
+	Restricted     bool     `json:"restricted"`
+	Status         string   `json:"status"` // OPEN or CLOSED
+	ZoneNames      []string `json:"zoneNames"`
+	WinOutcome     string   `json:"winOutcome"` // CLOSED only: HIGH_BIDDER, FALLBACK, NO_BIDS, NO_WINNER
 }
 
-// MarketEvent carries inventory/rating info for the calling team's stores.
 type MarketEvent struct {
 	Stores []StoreState `json:"stores"`
 }
 
-// StoreState is the state of one store in a MarketEvent.
 type StoreState struct {
 	StoreId        int64           `json:"storeId"`
 	StoreName      string          `json:"storeName"`
@@ -48,19 +48,18 @@ type StoreState struct {
 	Inventory      []InventoryItem `json:"inventory"`
 }
 
-// InventoryItem is one product/quality slot in a store's inventory.
 type InventoryItem struct {
 	ProductCategory string `json:"productCategory"`
 	QualityTier     string `json:"qualityTier"`
 	Quantity        int    `json:"quantity"`
 }
 
-// ContractsEvent carries the calling team's active and queued contracts.
 type ContractsEvent struct {
 	Contracts []ContractState `json:"contracts"`
+	Expired   []int64         `json:"expired"`
+	Cancelled []int64         `json:"cancelled"`
 }
 
-// ContractState is one supplier contract's current state.
 type ContractState struct {
 	ContractId      int64  `json:"contractId"`
 	SupplierId      int64  `json:"supplierId"`
@@ -69,17 +68,15 @@ type ContractState struct {
 	QuantityPerTick int    `json:"quantityPerTick"`
 	OfferedPrice    int64  `json:"offeredPrice"`
 	DurationTicks   int    `json:"durationTicks"`
-	StartTick       *int64 `json:"startTick"` // pointer because it can be null (QUEUED contracts)
+	StartTick       *int64 `json:"startTick"` // null while QUEUED
 	EndTick         int64  `json:"endTick"`
-	Status          string `json:"status"` // "QUEUED", "ACTIVE", "CANCELLED", "EXPIRED"
+	Status          string `json:"status"`
 }
 
-// ZoneStatsEvent carries public zone and store data every tick.
 type ZoneStatsEvent struct {
 	Zones []ZoneStat `json:"zones"`
 }
 
-// ZoneStat is one zone's demographics and its stores.
 type ZoneStat struct {
 	ZoneId     int64       `json:"zoneId"`
 	ZoneName   string      `json:"zoneName"`
@@ -87,17 +84,73 @@ type ZoneStat struct {
 	Stores     []StoreStat `json:"stores"`
 }
 
-// StoreStat is one store's public info within a zone.
 type StoreStat struct {
 	StoreId   int64   `json:"storeId"`
 	StoreName string  `json:"storeName"`
 	Rating    float64 `json:"rating"`
-	OwnerTeam string  `json:"ownerTeam"` // empty string if unowned
+	OwnerTeam string  `json:"ownerTeam"`
 }
 
-// --- REST request/response types ---
+// --- REST reads ---
 
-// Supplier is returned by GET /suppliers.
+type TeamInfo struct {
+	TeamName    string `json:"teamName"`
+	DisplayName string `json:"displayName"`
+	Balance     int64  `json:"balance"`
+}
+
+type AuctionSettings struct {
+	StartingBalance      int64 `json:"startingBalance"`
+	RoundDurationSeconds int   `json:"roundDurationSeconds"`
+	PollIntervalMs       int64 `json:"pollIntervalMs"`
+	BidCooldownMs        int64 `json:"bidCooldownMs"`
+	MaxStoresPerTeam     int   `json:"maxStoresPerTeam"`
+	MinBid               int64 `json:"minBid"`
+	MaxBid               int64 `json:"maxBid"`
+}
+
+type PriceEntry struct {
+	ProductCategory string `json:"productCategory"`
+	QualityTier     string `json:"qualityTier"`
+	Price           int64  `json:"price"`
+}
+
+// GameState is GET /game/state.
+type GameState struct {
+	Phase           string           `json:"phase"`
+	GameName        string           `json:"gameName"`
+	MapId           *int64           `json:"mapId"`
+	Tick            int64            `json:"tick"`
+	AuctionSettings *AuctionSettings `json:"auctionSettings"`
+	Stores          []StateStore     `json:"stores"`
+	Zones           []StateZone      `json:"zones"`
+}
+
+type StateStore struct {
+	Id      int64         `json:"id"`
+	Name    string        `json:"name"`
+	Rating  float64       `json:"rating"`
+	Owner   string        `json:"owner"`
+	Pricing *[]PriceEntry `json:"pricing"` // null = not visible to us
+}
+
+type StateZone struct {
+	Id         int64  `json:"id"`
+	Name       string `json:"name"`
+	Population int    `json:"population"`
+}
+
+// StoreDetail is GET /stores/{id}.
+type StoreDetail struct {
+	Id            int64            `json:"id"`
+	Name          string           `json:"name"`
+	Rating        float64          `json:"rating"`
+	ShelfCapacity int              `json:"shelfCapacity"`
+	Owner         string           `json:"owner"`
+	Inventory     *[]InventoryItem `json:"inventory"`
+	Pricing       *[]PriceEntry    `json:"pricing"`
+}
+
 type Supplier struct {
 	Id              int64  `json:"id"`
 	Name            string `json:"name"`
@@ -106,27 +159,33 @@ type Supplier struct {
 	PricePerUnit    int64  `json:"pricePerUnit"`
 	CapacityPerTick int    `json:"capacityPerTick"`
 	UsedCapacity    int    `json:"usedCapacity"`
+	QueuedQuantity  *int64 `json:"queuedQuantity"` // only when the game exposes queued demand
 }
 
-// TeamInfo is returned by GET /teams/me.
-type TeamInfo struct {
-	TeamName string `json:"teamName"`
-	Balance  int64  `json:"balance"`
+// GameMap is GET /game/map. Data is the renderer geometry, or null.
+type GameMap struct {
+	MapId *int64   `json:"mapId"`
+	Data  *MapData `json:"data"`
 }
 
-// GameStateInfo is the subset of GET /game/state the bot cares about.
-type GameStateInfo struct {
-	Phase string `json:"phase"`
-	Tick  int64  `json:"tick"`
+type MapData struct {
+	Stores []MapStore       `json:"stores"`
+	Zones  []map[string]any `json:"zones"`
 }
 
-// BidRequest is the body for POST /auction/bid.
+type MapStore struct {
+	Name          string   `json:"name"`
+	ShelfCapacity int      `json:"shelfCapacity"`
+	Zones         []string `json:"zones"`
+}
+
+// --- REST writes ---
+
 type BidRequest struct {
 	RoundId int64 `json:"roundId"`
 	Amount  int64 `json:"amount"`
 }
 
-// ContractRequest is the body for POST /contracts.
 type ContractRequest struct {
 	SupplierId      int64 `json:"supplierId"`
 	StoreId         int64 `json:"storeId"`
@@ -135,9 +194,23 @@ type ContractRequest struct {
 	DurationTicks   int   `json:"durationTicks"`
 }
 
-// PricingRequest is the body for PUT /stores/{id}/pricing.
 type PricingRequest struct {
 	ProductCategory string `json:"productCategory"`
 	QualityTier     string `json:"qualityTier"`
 	Price           int64  `json:"price"`
+}
+
+// ErrorBody is what the server returns on a refusal: {code, error}, {error}, or {errors: {field: msg}}.
+type ErrorBody struct {
+	Code         string            `json:"code"`
+	Error        string            `json:"error"`
+	Errors       map[string]string `json:"errors"`
+	RetryAfterMs int64             `json:"retryAfterMs"`
+}
+
+// RawEvent is one SSE event as received. Name "" with Data "connected" marks a (re)connect.
+type RawEvent struct {
+	Name    string
+	Data    json.RawMessage
+	LocalMs int64
 }
