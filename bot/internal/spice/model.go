@@ -427,9 +427,15 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 		}
 		x := (rating - t.prevRating - ful) / core.DefRatingDeltaScale
 		switch {
+		case math.Abs(x) < 1e-6 && t.avg > 0 && math.Abs(float64(price)-t.avg) <= math.Max(1, 0.02*t.avg) && t.rivalsNext > 0:
+			// No price effect, but our price is (about) the zone average we expected: a rival selling at
+			// our price looks exactly like having no rival. Ambiguous: keep what we believed (concluding
+			// "monopoly" made spice jump to p*, take a rating hit and oscillate).
 		case math.Abs(x) < 1e-6:
 			t.noComp = t.rivalsNext == 0 || !limited
-		case x < 0.9 && x > -5 && !limited:
+		case x < 0.9 && x > -1000 && !limited:
+			// The engine does not bound the price term: a rival dumping at 1 makes x very negative, and it
+			// is real information (the zone average fell), not noise.
 			t.noComp = false
 			est := float64(price) / (1 - x)
 			if t.avg <= 0 {
