@@ -55,7 +55,7 @@ cmd     = "python3 arena/gorun.py league --game-lines 300"   # --grid names beco
                                     # --game-lines: the first 300 games also go to viz/ (wall of games, ghosts, replays), ~3 KB each
 needs   = "cpu"
 cpus    = 8
-mem     = "4G"
+mem     = "2G"                      # measured: tens of MB heap even at GOGC=800 (#53)
 timeout = "30m"
 #   lab submit <card> --run league --grid lineup=spice:1+vanilla-opus:19 --grid games=2000 --grid scenarios=true
 
@@ -64,7 +64,7 @@ setup   = "python3 arena/toolchain.py >/dev/null"
 cmd     = "python3 arena/gorun.py tune --out $LAB_OUTPUT_DIR/tuned.json --time-limit 3h40m"   # stops searching in time for the held-out judgement
 needs   = "cpu"
 cpus    = 16
-mem     = "8G"
+mem     = "2G"                      # measured: 34 MB RSS at 16 workers (#53)
 timeout = "4h"
 #   lab submit <card> --run tune --grid generations=12 --grid episodes=64 --grid seed=1,2   (~1 h on 16 cores at max-ticks 600)
 #   Finals (card #37):  lab submit <card> --run tune --grid rooms=finals --grid seed=1,2      (defaults sized for ~3 h)
