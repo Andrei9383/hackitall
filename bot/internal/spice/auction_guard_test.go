@@ -114,9 +114,16 @@ func TestGuardSlotAwarePanicRecordedA(t *testing.T) {
 	if v := main.auctionView(o, ix); !v.desperate {
 		t.Fatal("main: desperate expected with 3 chances left")
 	}
-	acts, _ := main.Act(o)
+	// Main (#47): no bid until the retry-safe desperate window, then its whole survival cap.
+	acts, wake := main.Act(o)
+	desp := o.Open[0].EndsAtMs - maxInt64(main.p.SnipeLeadMs, cooldownMs(o)+600)
+	if len(kinds(acts, core.Bid)) != 0 || wake != desp {
+		t.Fatalf("main: wait for the desperate window: %v wake %d", acts, wake)
+	}
+	o.NowMs = wake
+	acts, _ = main.Act(o)
 	if b := kinds(acts, core.Bid); len(b) != 1 || b[0].Amount < 30_000 {
-		t.Fatalf("main panics at once with a large bid: %v", acts)
+		t.Fatalf("main panics with a large bid: %v", acts)
 	}
 
 	g := mustNew(t, rule1)
@@ -137,7 +144,7 @@ func TestGuardSlotAwarePanicRecordedA(t *testing.T) {
 	g = mustNew(t, rule1)
 	o = recordedA()
 	lead(o, "r3", 500)
-	acts, wake := g.Act(o)
+	acts, wake = g.Act(o)
 	if len(kinds(acts, core.Bid)) != 0 || wake != o.Open[0].EndsAtMs-g.p.SnipeLeadMs {
 		t.Fatalf("guard with a rival bid: no bid until the snipe: %v wake %d", acts, wake)
 	}
@@ -195,7 +202,8 @@ func TestGuardFailsafeOnlyInTheLastRoundsWithoutStore(t *testing.T) {
 	o.Results = []core.Result{{Action: b[0], OK: true}}
 	lead(o, "r3", 2)
 	acts, wake := g.Act(o)
-	if len(kinds(acts, core.Bid)) != 0 || wake != o.Open[0].EndsAtMs-g.p.SnipeLeadMs {
+	// The snipe lead adapts to the measured round trip (#47): here the result came 600 ms after the bid.
+	if len(kinds(acts, core.Bid)) != 0 || wake != o.Open[0].EndsAtMs-g.effectiveSnipeLead(o, cooldownMs(o)) {
 		t.Fatalf("outbid: wait for the snipe: %v wake %d", acts, wake)
 	}
 	o.NowMs, o.Results = wake, nil

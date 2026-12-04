@@ -12,14 +12,17 @@ import (
 
 // bidState is what we remember about our bidding in one round.
 type bidState struct {
-	amount  int64 // our last bid
-	highAt  int64 // the high bid we saw when we sent it
-	pending bool  // sent, result not seen yet
-	ok      bool  // the server accepted it
-	dead    bool  // the server told us this round is over for us
-	early   bool  // the insurance bid was used
-	fresh   bool  // refused: wait for a broadcast with a different high bid before bidding again
-	retries int   // network / rate-limit retries in a row
+	amount   int64 // our last bid
+	highAt   int64 // the high bid we saw when we sent it
+	floor    int64 // highest bid proven too low by BID_TOO_LOW
+	sentAtMs int64 // o.NowMs when the in-flight bid was sent (RTT measurement)
+	endsAtMs int64 // deadline of the round when we sent the bid
+	lowHits  int   // consecutive BID_TOO_LOW refusals on this round
+	pending  bool  // sent, result not seen yet
+	ok       bool  // the server accepted it
+	dead     bool  // the server told us this round is over for us
+	early    bool  // the insurance bid was used
+	retries  int   // network / rate-limit retries in a row
 }
 
 func (s *Spice) bid(id int64) *bidState {
@@ -75,21 +78,126 @@ func rivals(o *core.Obs) rivalInfo {
 
 // auctionView is the state of the sale shared by every round's decision in one call.
 type auctionView struct {
-	closed    map[int64]bool // stores whose round is over
-	toCome    int            // stores not on sale yet
-	need      int            // slots we still want to fill (not counting rounds we lead)
-	holding   int            // stores owned + rounds we lead
-	committed int64          // cash our leading bids would take
-	desperate bool
-	wc        int64
-	ri        rivalInfo
-	values    []float64 // V of everything still for sale, descending
+	closed       map[int64]bool // stores whose round is over
+	ourStores    map[int64]bool // stores owned by us or in rounds we currently lead
+	ownedInZone  map[int64]int  // zone -> count of ourStores serving it
+	unknownZones bool           // some store on the map still lacks ZonesKnown
+	toCome       int            // stores not on sale yet
+	need         int            // slots we still want to fill (not counting rounds we lead)
+	holding      int            // stores owned + rounds we lead
+	committed    int64          // cash our leading bids would take
+	desperate    bool
+	wc           int64
+	neutralCust  float64 // map-wide average expected customers per owned store
+	ri           rivalInfo
+	values       []float64 // marginal V of everything still for sale, descending
+}
+
+// marginalCustomers is the expected customers added to OUR team by buying st, accounting for stores we already
+// own or lead in st's zones (cancels overlapping already-owned shares, discounts contested overlap for concave
+// rating share, and rewards completing a 100% zone monopoly). When we own/lead 0 stores in st's zones, this is
+// identical to model.expectedCustomers.
+func (s *Spice) marginalCustomers(ix *index, v *auctionView, st *core.Store) float64 {
+	if !st.ZonesKnown || len(st.Zones) == 0 {
+		return v.neutralCust
+	}
+	prob := s.m.ownProb(ix.o)
+	total := 0.0
+	for _, zid := range st.Zones {
+		z := ix.zone[zid]
+		if z == nil {
+			continue
+		}
+		ours := v.ownedInZone[zid]
+		if v.ourStores[st.ID] && ours > 0 {
+			ours-- // do not double-count st itself if evaluating a store already in ourStores
+		}
+		rivals := 0.0
+		for _, sid := range z.Stores {
+			if sid == st.ID || v.ourStores[sid] {
+				continue
+			}
+			r := ix.store[sid]
+			switch {
+			case r == nil:
+			case r.Owner != "":
+				rivals++
+			case v.closed[sid]: // sold to nobody: no customers
+			default:
+				rivals += prob
+			}
+		}
+		if v.unknownZones {
+			rivals = math.Max(rivals, s.p.AssumedZoneRivals*prob)
+		}
+		if ours == 0 {
+			total += float64(z.Population) / (1 + rivals)
+			continue
+		}
+		// If we skip st, a rival may buy it with probability prob; if we buy st, rivals stay at rivals.
+		rivalsWithout := rivals + prob
+		withoutShare := float64(ours) / (float64(ours) + rivalsWithout)
+		withShare := float64(ours+1) / (float64(ours+1) + rivals)
+		gain := withShare - withoutShare
+		if gain <= 0 {
+			continue
+		}
+		if rivals == 0 && !v.unknownZones {
+			gain *= 1 + s.p.MonopolyBonus
+		} else if rivals > 0 {
+			gain *= s.p.OverlapDiscount
+		}
+		total += float64(z.Population) * gain
+	}
+	return total
+}
+
+func (s *Spice) auctionStoreValueFromCust(ix *index, cust float64) float64 {
+	t, _ := s.m.totalTicks(ix.o)
+	if s.p.AuctionRefTicks > 0 && t > s.p.AuctionRefTicks {
+		t = s.p.AuctionRefTicks
+	}
+	sell := t - 2 // nothing can be on the shelf before tick 2
+	if sell < 1 {
+		sell = 1
+	}
+	val := float64(sell) * cust * s.m.profitPerCustomer(ix, s.m.monopolyPrice(ix)) * s.p.ValueRealization
+	if s.p.AuctionRefTicks > 0 && ix.o.Set.StartingBalance > 0 && ix.o.Set.StartingBalance != 100_000 {
+		// Scale the reference-tick cap proportionally if starting cash differs from 100k.
+		val *= float64(ix.o.Set.StartingBalance) / 100_000.0
+	}
+	return val
+}
+
+func (s *Spice) auctionStoreValue(ix *index, v *auctionView, st *core.Store) float64 {
+	return s.auctionStoreValueFromCust(ix, s.marginalCustomers(ix, v, st))
 }
 
 func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
-	v := auctionView{closed: map[int64]bool{}, ri: rivals(o), wc: s.m.workingCapital(ix)}
+	v := auctionView{
+		closed:      map[int64]bool{},
+		ourStores:   map[int64]bool{},
+		ownedInZone: map[int64]int{},
+		ri:          rivals(o),
+		wc:          s.m.workingCapital(ix),
+		neutralCust: s.m.neutralCustomers(ix),
+	}
 	for _, r := range o.Closed {
 		v.closed[r.StoreID] = true
+	}
+	addOurStore := func(sid int64) {
+		if v.ourStores[sid] {
+			return
+		}
+		v.ourStores[sid] = true
+		if st := ix.store[sid]; st != nil && st.ZonesKnown {
+			for _, zid := range st.Zones {
+				v.ownedInZone[zid]++
+			}
+		}
+	}
+	for _, sid := range ix.owned {
+		addOurStore(sid)
 	}
 	open := map[int64]bool{}
 	leading := 0
@@ -103,6 +211,13 @@ func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
 				amt = b.amount
 			}
 			v.committed += amt
+			addOurStore(r.StoreID)
+		}
+	}
+	for i := range o.Stores {
+		if !o.Stores[i].ZonesKnown {
+			v.unknownZones = true
+			break
 		}
 	}
 	for i := range o.Stores {
@@ -113,7 +228,7 @@ func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
 		if !open[st.ID] {
 			v.toCome++
 		}
-		v.values = append(v.values, s.m.storeValue(ix, st, v.closed))
+		v.values = append(v.values, s.auctionStoreValue(ix, &v, st))
 	}
 	sort.Sort(sort.Reverse(sort.Float64Slice(v.values)))
 	v.holding = len(ix.owned) + leading
@@ -136,7 +251,10 @@ func (s *Spice) bidCap(o *core.Obs, ix *index, v *auctionView, r *core.Round) in
 		// Survival: everything except the first contracts (and at least half the cash if that leaves nothing).
 		cap = math.Max(float64(free-v.wc), float64(free)/2)
 	} else {
-		val := s.m.storeValue(ix, st, v.closed)
+		mc := s.marginalCustomers(ix, v, st)
+		val := s.auctionStoreValueFromCust(ix, mc)
+		// T-invariant cap (uses min(T, AuctionRefTicks)): binds on V(T) in short games and preserves
+		// store-quality discrimination when T is large (e.g. --ticks 500).
 		cap = s.p.Alpha * val
 		// Wanted = among the best of what is still for sale, more easily as chances run out.
 		if n := len(v.values); n > 0 {
@@ -194,6 +312,48 @@ func cooldownMs(o *core.Obs) int64 {
 	return 500
 }
 
+// effectiveSnipeLead returns how many ms before deadline to fire the decisive bid, adapting to measured
+// one-way RTT only when network latency threatens the deadline, and widening after N consecutive
+// ROUND_EXPIRED misses (never widening on BID_TOO_LOW, which arrived on time).
+func (s *Spice) effectiveSnipeLead(o *core.Obs, cool int64) int64 {
+	lead := s.p.SnipeLeadMs
+	if s.rttMs > 0 && s.p.SnipeRTTMult > 0 {
+		// One-way latency is ~0.5 * RTT; only widen past SnipeLeadMs when one-way latency + safety
+		// margin exceeds our base lead (avoids exposing normal-RTT snipes to the 250ms poll).
+		rttLead := int64(math.Round(0.5*s.rttMs*s.p.SnipeRTTMult)) + 150
+		if rttLead > lead {
+			lead = rttLead
+		}
+	}
+	if s.p.SnipeFailsafeN > 0 && s.snipeMisses >= s.p.SnipeFailsafeN {
+		steps := int64(s.snipeMisses - s.p.SnipeFailsafeN + 1)
+		lead += steps * 150
+	}
+	maxLead := int64(2500)
+	if o.Set.RoundSeconds > 0 {
+		if half := int64(o.Set.RoundSeconds) * 500; half < maxLead {
+			maxLead = half
+		}
+	}
+	if lead > maxLead {
+		lead = maxLead
+	}
+	if lead < s.p.SnipeLeadMs && s.p.SnipeLeadMs <= maxLead {
+		lead = s.p.SnipeLeadMs
+	}
+	return lead
+}
+
+// effectiveBase is the smallest bid that can still beat both the broadcast high bid and any
+// BID_TOO_LOW floor we already observed on this round.
+func effectiveBase(o *core.Obs, r *core.Round, b *bidState) int64 {
+	base := minValidBid(o, r)
+	if b != nil && b.floor+1 > base {
+		base = b.floor + 1
+	}
+	return base
+}
+
 // auction returns the bids to send now and when to be called again. The wake-up time is returned on every
 // call: the driver keeps only the latest one.
 func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64) {
@@ -206,6 +366,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		return nil, 0
 	}
 	now, cool := o.NowMs, cooldownMs(o)
+	lead := s.effectiveSnipeLead(o, cool)
 
 	// Candidate rounds, best store first. Obs slices are read-only: sort a copy.
 	type cand struct {
@@ -224,7 +385,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		}
 		val := 0.0
 		if st := ix.store[r.StoreID]; st != nil {
-			val = s.m.storeValue(ix, st, v.closed)
+			val = s.auctionStoreValue(ix, &v, st)
 		}
 		open = append(open, cand{r: r, val: val})
 	}
@@ -244,7 +405,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			break
 		}
 		c.cap = s.bidCap(o, ix, &plan, &c.r)
-		if c.cap < minValidBid(o, &c.r) || s.guardVeto(o, &plan, &c.r, c.val) { // card #49 rule 2
+		if c.cap < effectiveBase(o, &c.r, s.bids[c.r.ID]) || s.guardVeto(o, &plan, &c.r, c.val) { // card #49 rule 2
 			continue
 		}
 		cands = append(cands, c)
@@ -258,47 +419,64 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			wake = t
 		}
 	}
+	lastStore := v.toCome+len(o.Open)-1 <= 0
 	sent := false
 	for i, c := range cands {
 		r, b := c.r, s.bid(c.r.ID)
 		if b.pending {
 			continue // wait for the result: never stack bids on one round
 		}
+		base := effectiveBase(o, &r, b)
+		if base > c.cap {
+			continue
+		}
 		// One bid per cooldown for the whole team: with several rounds open, the best store bids last
 		// (closest to the deadline), the others one cooldown earlier each.
-		fire := r.EndsAtMs - s.p.SnipeLeadMs - int64(i)*(cool+50)
-		late := v.desperate || r.EndsAtMs == 0 || now >= fire
+		fire := r.EndsAtMs - lead - int64(i)*(cool+50)
+		var late bool
+		if v.desperate {
+			// Survival: never lead early at half-cap (sniper trap). On the final store or once any rival
+			// has bid, claim immediately at full cap; otherwise wait for a retry-safe desperate window.
+			if lastStore || r.HighBid > 0 || b.lowHits > 0 || r.EndsAtMs == 0 {
+				late = true
+			} else {
+				fireDesp := r.EndsAtMs - maxInt64(lead, cool+600) - int64(i)*(cool+50)
+				if now >= fireDesp {
+					late = true
+				} else {
+					setWake(fireDesp)
+					continue
+				}
+			}
+		} else {
+			late = r.EndsAtMs == 0 || now >= fire || b.lowHits > 0
+		}
 		early := !late && s.p.EarlyBidFrac > 0 && !b.early
 		safe := !late && !early && s.guardFailsafe(o, &v, &r) // card #49 rule 1 failsafe
 		if !late && !early && !safe {
 			setWake(fire)
 			continue
 		}
-		// After a refusal or after being outbid, bid again only on fresh information.
-		if b.fresh {
-			if r.HighBid == b.highAt {
-				if !late {
-					setWake(fire)
-				}
-				continue
-			}
-			b.fresh = false
-		}
 		if sent || now < s.nextBidMs {
 			setWake(maxInt64(s.nextBidMs, now+1))
 			continue
 		}
-		base := minValidBid(o, &r)
-		amount := base + int64(math.Round(s.p.SnipeShade*float64(c.cap-base)))
+		shade := s.p.SnipeShade
+		if b.lowHits == 1 && shade < 0.8 {
+			shade = 0.8 // aggressive recovery after BID_TOO_LOW without waiting for a broadcast
+		}
+		amount := base + int64(math.Round(shade*float64(c.cap-base)))
 		switch {
-		case safe:
-			amount = base
-		case early:
-			amount = maxInt64(base, int64(s.p.EarlyBidFrac*float64(c.cap)))
-		case v.desperate && b.amount > 0:
-			amount = c.cap // outbid with our back to the wall: everything
 		case v.ri.known && v.ri.slots == 0:
 			amount = base // nobody else can buy
+		case safe:
+			amount = base // card #49 rule 1 failsafe: the minimum, at once
+		case early:
+			amount = maxInt64(base, int64(s.p.EarlyBidFrac*float64(c.cap)))
+		case v.desperate:
+			amount = c.cap // never leave room between our desperate bid and our cap for a late sniper
+		case b.lowHits >= 2:
+			amount = c.cap // final recovery shot after repeated BID_TOO_LOW
 		default:
 			amount = s.guardAmount(o, ix, &v, &r, c.cap, amount) // card #49 rule 3
 		}
@@ -309,13 +487,17 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			continue
 		}
 		acts = append(acts, core.Action{Kind: core.Bid, Round: r.ID, Amount: amount, Tag: "bid"})
-		b.amount, b.highAt, b.pending, b.ok = amount, r.HighBid, true, false
+		b.amount, b.highAt, b.sentAtMs, b.endsAtMs = amount, r.HighBid, now, r.EndsAtMs
+		b.pending, b.ok = true, false
 		if early {
 			b.early = true
 			setWake(fire)
 		}
 		if safe {
 			setWake(fire) // outbid later: the normal snipe still comes
+		}
+		if s.p.SnipeFailsafeN > 0 && s.snipeMisses >= s.p.SnipeFailsafeN {
+			s.rep["snipe_failsafe"]++
 		}
 		s.nextBidMs = now + cool
 		s.rep["bids"]++
@@ -333,15 +515,35 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 	b := s.bid(r.Action.Round)
 	b.pending = false
+	if b.sentAtMs > 0 && o.NowMs >= b.sentAtMs {
+		rtt := float64(o.NowMs - b.sentAtMs)
+		if rtt <= 2000 {
+			if s.rttMs == 0 {
+				s.rttMs = rtt
+			} else {
+				s.rttMs = 0.7*s.rttMs + 0.3*rtt
+			}
+			s.rep["bid_rtt_ms"] = s.rttMs
+		}
+	}
 	if r.OK {
-		b.ok, b.retries = true, 0
+		b.ok, b.retries, b.lowHits = true, 0, 0
+		s.snipeMisses = 0
 		return
 	}
 	b.ok = false
 	s.rep["bids_refused"]++
 	switch r.Code {
 	case "BID_TOO_LOW":
-		b.fresh = true // someone is above us: wait for a broadcast with the new high bid
+		// Do not freeze waiting for a broadcast: we already know the true high bid is >= b.amount.
+		// Note: BID_TOO_LOW arrived before deadline, so it does NOT increment snipeMisses.
+		if b.amount > b.floor {
+			b.floor = b.amount
+		}
+		b.lowHits++
+		if b.lowHits >= 3 {
+			b.dead = true
+		}
 	case "RATE_LIMITED", "BID_RATE_LIMITED":
 		wait := r.RetryMs
 		if wait <= 0 {
@@ -359,7 +561,12 @@ func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 		}
 	case "ALREADY_LEADING":
 		b.ok = true
-	default: // ROUND_EXPIRED, NO_OPEN_ROUND, STORE_LIMIT_REACHED, INSUFFICIENT_FUNDS, WRONG_PHASE, ...
+		s.snipeMisses = 0
+	case "ROUND_EXPIRED", "NO_OPEN_ROUND", "ROUND_CLOSED":
+		b.dead = true
+		s.snipeMisses++
+		s.rep["snipe_expired"]++
+	default: // STORE_LIMIT_REACHED, INSUFFICIENT_FUNDS, WRONG_PHASE, ...
 		b.dead = true
 	}
 }

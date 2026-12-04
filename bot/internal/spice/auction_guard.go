@@ -195,7 +195,7 @@ func (s *Spice) guardReach(o *core.Obs, ix *index, v *auctionView) []float64 {
 		if st.Owner != "" || v.closed[st.ID] {
 			continue
 		}
-		cs = append(cs, cand{s.m.storeValue(ix, st, v.closed), s.m.expectedCustomers(ix, st, v.closed), open[st.ID]})
+		cs = append(cs, cand{s.auctionStoreValue(ix, v, st), s.m.expectedCustomers(ix, st, v.closed), open[st.ID]})
 	}
 	sort.SliceStable(cs, func(a, b int) bool { return cs[a].val > cs[b].val })
 	type riv struct {
@@ -391,7 +391,7 @@ func (s *Spice) guardCap(o *core.Obs, ix *index, v *auctionView, r *core.Round, 
 	if !s.p.GuardRoomPrice || v.desperate {
 		return cap
 	}
-	val := s.m.storeValue(ix, st, v.closed)
+	val := s.auctionStoreValue(ix, v, st)
 	if !s.guardWanted(o, v, val) {
 		return cap
 	}
@@ -414,7 +414,7 @@ func (s *Spice) guardAmount(o *core.Obs, ix *index, v *auctionView, r *core.Roun
 		return amount
 	}
 	st := ix.store[r.StoreID]
-	if st == nil || !s.guardWanted(o, v, s.m.storeValue(ix, st, v.closed)) {
+	if st == nil || !s.guardWanted(o, v, s.auctionStoreValue(ix, v, st)) {
 		return amount
 	}
 	want := int64(math.Ceil((1 + s.p.GuardMu) * s.guardPredict(o, ix, v, r, st)))
