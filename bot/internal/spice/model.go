@@ -410,12 +410,18 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 		sold = 0 // a delivery we did not expect (e.g. a contract activated late)
 	}
 	price := t.priceNext
-	if price < 0 || price >= shieldFrom {
-		return sold, destroyed, false
-	}
 	custTotal := 0
 	for _, c := range t.custNext {
 		custTotal += c.cust
+	}
+	if price >= shieldFrom && sold == 0 && avail > 0 && stock == avail && custTotal > 0 &&
+		avail >= m.defaultWilling(ix, t.custNext) {
+		// Held at the shield with a full tick of demand on the shelf by the default demand line: as below,
+		// the model is likely wrong (engine #20: 400 units held at 500 for 340 ticks).
+		m.noSaleTick(t)
+	}
+	if price < 0 || price >= shieldFrom {
+		return sold, destroyed, false
 	}
 	limited := stock == 0 // the shelf ran dry: demand was at least what we sold
 	stockedOut = limited && m.willing(ix, t.custNext, price) > sold
@@ -425,11 +431,7 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 	// selling price look worse than not selling, and without sales it is never measured again). After
 	// NoSaleRescue such ticks both are relearned from the defaults (finalPrice also caps the price).
 	if !limited && sold == 0 && stock == avail && custTotal > 0 {
-		t.noSale++
-		if n := m.p.NoSaleRescue; n > 0 && t.noSale%n == 0 {
-			m.resv, m.samples = 0, nil
-			t.rivalAvg, t.avg = 0, 0
-		}
+		m.noSaleTick(t)
 	} else if sold > 0 {
 		t.noSale = 0
 	}
@@ -481,6 +483,31 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 		}
 	}
 	return sold, destroyed, stockedOut
+}
+
+// noSaleTick counts a tick of stock and no sale; every NoSaleRescue of them the demand line and the
+// rivals' average restart from the defaults.
+func (m *model) noSaleTick(t *track) {
+	t.noSale++
+	if n := m.p.NoSaleRescue; n > 0 && t.noSale%n == 0 {
+		m.resv, m.samples = 0, nil
+		t.rivalAvg, t.avg = 0, 0
+	}
+}
+
+// defaultWilling is the willing demand at the monopoly price of the default demand line (k default x the
+// average listed price), whatever the calibration says.
+func (m *model) defaultWilling(ix *index, per []zc) int {
+	r := core.DefElasticityK * ix.avgPrice
+	if r <= 0 {
+		return 0
+	}
+	p := int64(math.Round((r + m.unitCost(ix)) / 2))
+	n := 0
+	for _, c := range per {
+		n += core.WillingDemand(c.cust, core.DefDemandPerCustomer, p, r)
+	}
+	return n
 }
 
 // addSample keeps one (price, units per customer) point and refits the demand line

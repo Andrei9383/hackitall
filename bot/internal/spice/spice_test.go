@@ -896,6 +896,23 @@ func TestNoSaleRescue(t *testing.T) {
 	if tr.noSale != 0 {
 		t.Fatalf("a sale left noSale at %d", tr.noSale)
 	}
+	// Engine #20, seed 16, 500 ticks: 400 units held at the shield (500) for 340 ticks. Stock held at the
+	// shield counts too when the default line would sell less than it in a tick; a few scarce units do not.
+	for _, c := range []struct {
+		stock int
+		reset bool
+	}{{250, true}, {3, false}} {
+		s.m.resv = 249.5
+		tr.noSale = 0
+		for i := 0; i < 3; i++ {
+			tr.havePrev, tr.prevStock, tr.dueNext, tr.priceNext = true, c.stock, 0, s.shieldPrice(ix)
+			tr.custNext = append(tr.custNext[:0], per...)
+			s.m.observe(ix, 1, c.stock, 300, 3, s.shieldFrom(ix))
+		}
+		if reset := s.m.resv == 0; reset != c.reset {
+			t.Fatalf("%d units held at the shield for 3 ticks: demand line reset %v, want %v", c.stock, reset, c.reset)
+		}
+	}
 }
 
 func TestClearingPriceWhenStockIsShort(t *testing.T) {
