@@ -86,6 +86,15 @@ type Params struct {
 	// Rules 2 and 3: "the best still for sale" leaves out the stores to come that a rival with a free slot has
 	// shown (on comparable stores, within its cash) it would outbid us on.
 	GuardReach bool `json:"guardReach"`
+	// Rule 2, round 3 of card #49 (each 0/false = as before):
+	// GuardHeldStrict: with a store held, veto only on the strict guarantee (stores no rival can take even if
+	// this one goes unsold >= our free slots; no slack, no cash argument): the second slot is never put at risk.
+	GuardHeldStrict bool `json:"guardHeldStrict"`
+	// GuardEndReserve: with no store, no veto in the last max(DNQSafetyRounds, GuardFailsafeRounds) +
+	// GuardEndReserve rounds, so that many rounds are bid at the normal cap before #47's desperate window.
+	GuardEndReserve int `json:"guardEndReserve"`
+	// GuardLossLimit: no veto at all once this many wanted rounds that we bid on went to a rival.
+	GuardLossLimit int `json:"guardLossLimit"`
 
 	// ---- pricing ----
 
@@ -220,6 +229,9 @@ func DefaultParams() Params {
 		GuardAlphaMax:        0.8,
 		GuardCompTol:         0.25,
 		GuardReach:           false,
+		GuardHeldStrict:      false,
+		GuardEndReserve:      0,
+		GuardLossLimit:       0,
 
 		RepWeight:       1,
 		RepHorizonCap:   200,
@@ -292,7 +304,8 @@ func (p Params) validate() error {
 		p.AuctionRefTicks < 0, p.OverlapDiscount < 0, p.OverlapDiscount > 1.5,
 		p.MonopolyBonus < 0, p.MonopolyBonus > 1, p.SnipeRTTMult < 0, p.SnipeFailsafeN < 0,
 		p.GuardSlotMargin < 1, p.GuardFailsafeRounds < 0, p.GuardWantTol < 0, p.GuardWantTol >= 1,
-		p.GuardDisciplineSlack < 0, p.GuardMu < 0, p.GuardAlphaMax < 0, p.GuardCompTol < 0:
+		p.GuardDisciplineSlack < 0, p.GuardMu < 0, p.GuardAlphaMax < 0, p.GuardCompTol < 0,
+		p.GuardEndReserve < 0, p.GuardLossLimit < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

@@ -91,6 +91,20 @@ func TestGuardOffByDefault(t *testing.T) {
 	if reflect.DeepEqual(g, p) {
 		t.Fatal("bot/params/guard.json turns nothing on")
 	}
+	if p.GuardHeldStrict || p.GuardEndReserve != 0 || p.GuardLossLimit != 0 {
+		t.Fatalf("a round-3 rule 2 condition is on by default: %+v", p)
+	}
+	raw, err = os.ReadFile("../../params/guard2.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g2, err := ParseParams(raw)
+	if err != nil {
+		t.Fatalf("bot/params/guard2.json: %v", err)
+	}
+	if !g2.GuardDiscipline || g2.GuardEndReserve < 1 {
+		t.Fatalf("bot/params/guard2.json: rule 2 with the end reserve expected: %+v", g2)
+	}
 }
 
 // (a) filler/creeper game 17: four stores left (one on sale, three to come), no store yet, and the rivals
@@ -477,5 +491,114 @@ func TestGuardReachLeavesOutStoresRivalsWillOutbid(t *testing.T) {
 	gd.show(o, "r3", 2, 88_000)
 	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 0 {
 		t.Fatalf("one 88k rival takes one two-zone store, the other is in reach: veto: %v %v", acts, gd.reach)
+	}
+}
+
+// Seed 2, finals40-13 game 28 (control, driver, whale, jammer at T=50): one cheap store held, rule 2 with slack 1
+// kept vetoing (later >= 0) and the second slot was never filled. GuardHeldStrict: with a store held, veto only
+// when the leftovers alone fill the free slot.
+func TestGuardHeldStrictRecordedSeed2(t *testing.T) {
+	const slack = `{"guardDiscipline": true, "guardDisciplineSlack": 1`
+	held := func(rivalsFull bool) *core.Obs {
+		o := recordedB(rivalsFull)
+		sold(o, 4, "us", 3_000)
+		return o
+	}
+	// stores left 5 (3 open, 1, 2, 5, 6), rivals' free slots 4: later = 0, one slot to fill.
+	g := mustNew(t, slack+`}`)
+	if acts, _ := g.Act(held(false)); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("slack 1 with a store held: the second slot is put at risk (veto): %v", acts)
+	}
+	g = mustNew(t, slack+`, "guardHeldStrict": true}`)
+	if acts, _ := g.Act(held(false)); len(kinds(acts, core.Bid)) != 1 || g.rep["aguard_veto"] != 0 {
+		t.Fatalf("strict: nothing guaranteed after a skip, bid as main: %v %v", acts, g.rep)
+	}
+	// Rivals full: later = 5 - 1 - 2 = 2 >= 1 free slot: the strict guarantee holds, the veto stays.
+	g = mustNew(t, slack+`, "guardHeldStrict": true}`)
+	if acts, _ := g.Act(held(true)); len(kinds(acts, core.Bid)) != 0 || g.rep["aguard_veto"] != 1 {
+		t.Fatalf("strict: leftovers fill the slot anyway: veto: %v %v", acts, g.rep)
+	}
+	// With no store the slack still applies (recorded situation (b)).
+	g = mustNew(t, slack+`, "guardHeldStrict": true}`)
+	if acts, _ := g.Act(recordedB(false)); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("strict changes nothing without a store: %v", acts)
+	}
+}
+
+// Seed 2, allin games 13 and 15 at T=50: no store, rule 2 vetoed 29-32 rounds, the veto stopped only when
+// #47's desperate window opened, and the desperate bid paid 92-94k for a one-zone store. GuardEndReserve: with no
+// store the veto stops that many rounds before the window, so a store can be bought at the normal cap.
+func TestGuardEndReserveRecordedSeed2(t *testing.T) {
+	endgame := func() *core.Obs {
+		o := saleWorld(9) // a one-zone store on sale, the two-zone stores 1 and 2 to come
+		o.NowMs = o.Open[0].EndsAtMs - 100
+		sold(o, 3, "r1", 20_000)
+		sold(o, 4, "r1", 20_000)
+		sold(o, 7, "r2", 20_000)
+		sold(o, 8, "r2", 20_000)
+		return o // left 6 (9 open; 1, 2, 5, 6, 10): 5 chances besides this one, rivals' free slots 2, later 3
+	}
+	const slack = `{"guardDiscipline": true, "guardDisciplineSlack": 1`
+	for _, c := range []struct {
+		params string
+		bids   int
+	}{
+		{slack + `}`, 0},                       // main's window is 3 rounds: 5 left, veto
+		{slack + `, "guardEndReserve": 1}`, 0}, // 3 + 1 < 5: veto
+		{slack + `, "guardEndReserve": 2}`, 1}, // 3 + 2 >= 5: a store first
+		{slack + `, "guardEndReserve": 5}`, 1},
+	} {
+		g := mustNew(t, c.params)
+		o := endgame()
+		if v := g.auctionView(o, newIndex(o)); v.desperate {
+			t.Fatal("not yet in the desperate window")
+		}
+		if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != c.bids {
+			t.Fatalf("%s: %d bids expected: %v", c.params, c.bids, acts)
+		}
+	}
+}
+
+// GuardLossLimit: a wanted round we bid on goes to a rival; at the limit rule 2 falls silent for the sale.
+func TestGuardLossLimitStopsTheVeto(t *testing.T) {
+	play := func(params string) (*Spice, []core.Action) {
+		g := mustNew(t, params)
+		o := saleWorld(1) // the best store on sale, we hold one store already
+		o.NowMs = o.Open[0].EndsAtMs - 100
+		for _, x := range []struct {
+			store int64
+			to    string
+		}{{4, "us"}, {7, "r1"}, {8, "r1"}, {9, "r2"}, {10, "r2"}} {
+			sold(o, x.store, x.to, 20_000)
+		}
+		acts, _ := g.Act(o)
+		if b := kinds(acts, core.Bid); len(b) != 1 || b[0].Round != 101 {
+			t.Fatalf("the best store is wanted: bid: %v", acts)
+		}
+		// r3 takes it above our bid; a one-zone store is on sale next, store 2 still to come.
+		o2 := saleWorld(3)
+		for _, x := range []struct {
+			store int64
+			to    string
+		}{{4, "us"}, {7, "r1"}, {8, "r1"}, {9, "r2"}, {10, "r2"}, {1, "r3"}} {
+			sold(o2, x.store, x.to, 20_000)
+		}
+		o2.Closed[len(o2.Closed)-1].HighBid, o2.Closed[len(o2.Closed)-1].PricePaid = 60_000, 60_000
+		o2.NowMs = o.NowMs + 20_000
+		o2.Open[0].EndsAtMs = o2.NowMs + 100
+		acts, _ = g.Act(o2)
+		return g, acts
+	}
+	g, acts := play(`{"guardDiscipline": true, "guardDisciplineSlack": 1}`)
+	if len(kinds(acts, core.Bid)) != 0 || g.rep["aguard_veto"] != 1 {
+		t.Fatalf("no limit: the one-zone store is vetoed: %v %v", acts, g.rep)
+	}
+	g, acts = play(`{"guardDiscipline": true, "guardDisciplineSlack": 1, "guardLossLimit": 1}`)
+	if len(kinds(acts, core.Bid)) != 1 || g.rep["aguard_lost"] != 1 || g.rep["aguard_veto"] != 0 {
+		t.Fatalf("limit 1 reached: bid as main: %v %v", acts, g.rep)
+	}
+	g, acts = play(`{"guardDiscipline": true, "guardDisciplineSlack": 1, "guardLossLimit": 2}`)
+	if len(kinds(acts, core.Bid)) != 0 || g.rep["aguard_lost"] != 1 {
+		t.Fatalf("limit 2, one loss: veto: %v %v", acts, g.rep)
 	}
 }

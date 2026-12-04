@@ -38,12 +38,15 @@ type guard struct {
 
 	reach    []float64 // V of the stores for sale we can hope to win, descending (guardReach)
 	reachKey [3]int64  // the call it was computed for: clock, closed rounds, first open round
+
+	wanted map[int64]bool // rounds judged wanted by rule 2 while open (GuardLossLimit)
+	losses int            // wanted rounds we bid on that went to a rival
 }
 
 func (s *Spice) guardState() *guard {
 	if s.gd == nil {
 		s.gd = &guard{q: map[int64]float64{}, done: map[int64]bool{}, shown: map[string]map[int64]int64{},
-			events: map[string]map[int64]bool{}}
+			events: map[string]map[int64]bool{}, wanted: map[int64]bool{}}
 	}
 	return s.gd
 }
@@ -248,16 +251,35 @@ func (s *Spice) guardReach(o *core.Obs, ix *index, v *auctionView) []float64 {
 }
 
 // guardVeto is the hook in the candidate loop: true = do not bid on this round.
+//
+// Round 3 (each behind its parameter):
+//   - GuardHeldStrict: with a store held, veto only when L >= free slots (no slack, no cash argument). Invariant:
+//     after every veto, bidding on every remaining round still yields at least our free slots (a round that
+//     goes unsold lowers L by one and is re-checked at the next round), so the second slot is never at risk.
+//   - GuardEndReserve: with no store, silent in the last max(DNQSafetyRounds, GuardFailsafeRounds) +
+//     GuardEndReserve rounds. Invariant: at least GuardEndReserve rounds are bid at the normal cap (main's,
+//     plus rule 3's raise) before #47's desperate window, which opens with DNQSafetyRounds rounds left.
+//   - GuardLossLimit: silent for the rest of the sale once that many wanted rounds we bid on went to a rival:
+//     the room beats our bids on the stores we wait for, so waiting no longer pays.
 func (s *Spice) guardVeto(o *core.Obs, v *auctionView, r *core.Round, val float64) bool {
-	if !s.p.GuardDiscipline || v.desperate || s.guardWanted(o, v, val) {
+	if !s.p.GuardDiscipline || v.desperate {
+		return false
+	}
+	if s.guardWanted(o, v, val) {
+		if s.p.GuardLossLimit > 0 {
+			s.guardState().wanted[r.ID] = true
+		}
+		return false
+	}
+	if s.p.GuardLossLimit > 0 && s.guardState().losses >= s.p.GuardLossLimit {
 		return false
 	}
 	end := s.p.DNQSafetyRounds
 	if s.p.GuardFailsafeRounds > end {
 		end = s.p.GuardFailsafeRounds
 	}
-	if v.holding == 0 && chancesLeft(o, v) <= end {
-		return false // the end of the sale with no store: a store first
+	if v.holding == 0 && chancesLeft(o, v) <= end+s.p.GuardEndReserve {
+		return false // the end of the sale with no store: a store first, at a normal price
 	}
 	left, free, ok := guardSlots(o, v)
 	if !ok {
@@ -268,8 +290,13 @@ func (s *Spice) guardVeto(o *core.Obs, v *auctionView, r *core.Round, val float6
 		return false
 	}
 	k := maxStores(o) - v.holding
-	safe := later >= k-s.p.GuardDisciplineSlack
-	if !safe {
+	strict := s.p.GuardHeldStrict && v.holding > 0
+	slack := s.p.GuardDisciplineSlack
+	if strict {
+		slack = 0
+	}
+	safe := later >= k-slack
+	if !safe && !strict {
 		spend := o.Balance - v.committed - v.wc*int64(v.holding+1)
 		safe = spend > v.ri.maxCash
 	}
@@ -308,6 +335,12 @@ func (s *Spice) guardObserve(o *core.Obs, ix *index, v *auctionView) {
 			continue
 		}
 		g.done[r.ID] = true
+		if g.wanted[r.ID] && r.Winner != "" && r.Winner != o.Me {
+			if b := s.bids[r.ID]; b != nil && b.amount > 0 {
+				g.losses++
+				s.rep["aguard_lost"]++
+			}
+		}
 		if _, ok := g.q[r.StoreID]; !ok {
 			if st := ix.store[r.StoreID]; st != nil {
 				g.q[r.StoreID] = s.m.expectedCustomers(ix, st, v.closed)
