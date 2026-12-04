@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -221,18 +222,48 @@ func (d *Driver) refresh(ctx context.Context, full bool) {
 	for _, id := range d.w.MyStoreIDs() {
 		mine[id] = true
 	}
+	var ids []int64
 	for _, id := range d.w.StoreIDs() {
 		if mine[id] || (full && !d.shelfFetched[id] && !d.w.ShelfKnown(id)) {
-			if sd, err := d.c.Store(ctx, id); err == nil {
-				d.w.ApplyStore(sd)
-				d.shelfFetched[id] = true
-			}
+			ids = append(ids, id)
 		}
+	}
+	// In parallel: one after another, 40 stores at 100 ms round trip kept a restarted bot blind for 4 s
+	// before its first strategy call (rehearsal, card #18).
+	for _, sd := range d.fetchStores(ctx, ids) {
+		d.w.ApplyStore(sd)
+		d.shelfFetched[sd.Id] = true
 	}
 	if !d.started {
 		d.started = true
 		d.call(ctx, core.WhyStart)
 	}
+}
+
+// fetchStores reads GET /stores/{id} for every id, 8 at a time, and returns the ones that answered (in id
+// order). The caller applies them: the World stays owned by the loop goroutine.
+func (d *Driver) fetchStores(ctx context.Context, ids []int64) []*client.StoreDetail {
+	out := make([]*client.StoreDetail, len(ids))
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			if sd, err := d.c.Store(ctx, id); err == nil {
+				out[i] = sd
+			}
+		}()
+	}
+	wg.Wait()
+	res := out[:0]
+	for _, sd := range out {
+		if sd != nil {
+			res = append(res, sd)
+		}
+	}
+	return res
 }
 
 // watch is the safety net: phase changes we might have missed on the stream.
@@ -406,6 +437,7 @@ func (d *Driver) onTick(ctx context.Context, t *client.TickEvent) {
 	d.tickDeadline = now.Add(wait)
 	if ss, err := d.c.Suppliers(ctx); err == nil {
 		d.w.ApplySuppliers(ss)
+		d.log.Write("rest", "suppliers", ss) // drill load per tick, for arena/roundlog.py
 	}
 }
 

@@ -1,0 +1,856 @@
+"""Sunday rehearsal: our bot at the real server speed, with the faults a real round can throw at it.
+
+    python3 arena/rehearse.py --seed 1                  ~10 min: three matches at once, same seed
+    lab submit <card> --run sim --cmd "python3 arena/rehearse.py --seed {seed}" --grid seed=1..3 --cpus 6 --mem 6G --time 30m
+
+Three matches run side by side on three servers with the same seed, map and field: "faults", "calm" and "calm-b"
+(the second undisturbed one measures how far two identical real matches drift apart). 20 houses:
+ours (spice) + 19 of our binary running zoo strategies (--opponents), on a 40-store map (--map, like the finals),
+2,000 ms ticks, 10 s auction rounds, SEQUENTIAL, 40 PLAYING ticks (--ticks; our bot is not told the length).
+In both matches our bot talks to the server through a proxy that adds 25-75 ms each way (50-150 ms round trip,
+jittered). In "faults" the rehearsal also
+  1. kills our bot (SIGKILL) during the auction (15-50 % into it, by seed) and restarts it 2 s later,
+  2. kills it again during PLAYING (tick 15 %),
+  3. force-closes its SSE stream (the proxy cuts the socket; tick 30 %),
+  4. opens a second stream with our key (the server replaces our stream with it; tick 45 %),
+  5. answers 30 % of its REST requests with HTTP 429 (Retry-After: 1) for 8 s (tick 60 %).
+The engine is the vendored one; the arena build only lowers its minimum tick (unused here).
+
+Checks (the faults match; the calm match is the reference):
+  owns_stores     we own at least one store at the end
+  priced_stock    never a REST poll where one of our stores has stock and no price
+  priced_first    every store we supply is priced (> 0) before its first delivery, never set to 0 (from the log:
+                  the engine delivers and sells in the same tick, so a poll alone cannot see a free tick)
+  no_blind_queue  no contract left QUEUED after the bot saw it queued and had a tick call, without a cancel
+                  attempt (a refused cancel, e.g. 429, counts as an attempt; a dead or blind bot has no call)
+  clean_exit      our bot exits with status 0 within 30 s of FINISHED
+  recovered       after every fault the bot acts again (seconds to its next strategy call are printed)
+  score_gap       faults >= mean(calm, calm-b) x (1 - max(--gap-tol 3 %, |calm - calm-b| / mean)): only a loss
+                  counts, and timing alone moves an identical match by tens of % in 40 ticks. WARN, not FAIL,
+                  unless --strict-score: it measures what a restart costs the strategy, not the operations
+  room_for_tune   arena/roundlog.py turns the faults log into room.json and a tiny `tune --room` run accepts it
+Metrics: rehearsal_pass (1 = every check passed), score_gap, net_worth (faults), net_worth_calm, rank, rank_calm,
+recover_* (seconds), roundlog_s / tune_*_s (between-rounds timings). Files: $LAB_OUTPUT_DIR/{faults,calm}/...
+--dump-log prints our faults-match log and results.json into the run's log (gzip+base64, LOGB64/RESB64 lines).
+"""
+from __future__ import annotations
+
+import argparse
+import atexit
+import base64
+import collections
+import email.utils
+import gzip
+import json
+import os
+import queue
+import random
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import arena  # noqa: E402  (server start, team setup, zoo field; registers the process cleanup)
+import botlog  # noqa: E402
+import toolchain  # noqa: E402
+
+REPO = toolchain.REPO
+DEFAULT_ZOO = "zoo:vanilla-opus-v2,vanilla-gemini-v2,vanilla-opus,whale,sniper,filler,halfres,baseline"
+FAULTS = ["kill-auction", "kill-playing", "drop-sse", "second-stream", "http-429"]
+DEFAULT_MAP = "bot/maps/suite/finals40-01.zip"  # 40 stores, like the finals (organizers, 2026-12-04)
+
+
+def log(msg: str) -> None:
+    print(f"[rehearse {time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+# ---------------------------------------------------------------- the proxy
+
+class Proxy:
+    """HTTP/1.1 proxy for one bot: delays every request and response (and every SSE chunk, in order), can cut
+    the SSE streams, and can answer a share of REST requests with 429."""
+
+    def __init__(self, upstream_port: int, seed: int, one_way_ms=(25, 75)):
+        self.up = upstream_port
+        self.rng = random.Random(seed)
+        self.lat = one_way_ms
+        self.p429 = 0.0
+        self.streams: list[tuple[socket.socket, socket.socket]] = []
+        self.counts = collections.Counter()
+        self.lock = threading.Lock()
+        self.ls = socket.socket()
+        self.ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.ls.bind(("127.0.0.1", 0))
+        self.ls.listen(64)
+        self.port = self.ls.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def delay(self) -> float:
+        with self.lock:
+            return self.rng.uniform(*self.lat) / 1000
+
+    def roll429(self) -> bool:
+        with self.lock:
+            return self.p429 > 0 and self.rng.random() < self.p429
+
+    def drop_streams(self) -> int:
+        with self.lock:
+            live, self.streams = self.streams, []
+        for pair in live:
+            for s in pair:
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                s.close()
+        return len(live)
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                c, _ = self.ls.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._client, args=(c,), daemon=True).start()
+
+    def _client(self, c: socket.socket) -> None:
+        u = None
+        cbuf, ubuf = bytearray(), bytearray()
+        try:
+            while True:
+                head = read_head(c, cbuf)
+                if head is None:
+                    return
+                line, hdrs = parse_head(head)
+                body = read_exact(c, cbuf, int(hdrs.get("content-length", "0") or 0))
+                path = line.split(" ")[1] if " " in line else ""
+                if path.startswith("/stream"):
+                    self._stream(c, head + body)
+                    return
+                time.sleep(self.delay())
+                if self.roll429():
+                    self.counts["429"] += 1
+                    msg = b'{"code":"REQUEST_LIMIT","error":"Too many requests; retry shortly"}'
+                    c.sendall(b"HTTP/1.1 429 \r\nContent-Type: application/json\r\nRetry-After: 1\r\nX-Limit-Budget: requests\r\n"
+                              b"Date: " + email.utils.formatdate(usegmt=True).encode() + b"\r\n"
+                              b"Content-Length: " + str(len(msg)).encode() + b"\r\n\r\n" + msg)
+                    continue
+                if u is None:
+                    u = socket.create_connection(("127.0.0.1", self.up))
+                u.sendall(head + body)
+                resp, closing = read_response(u, ubuf, line.startswith("HEAD "))
+                self.counts["requests"] += 1
+                time.sleep(self.delay())
+                c.sendall(resp)
+                if closing:
+                    return
+        except (OSError, ValueError):
+            pass
+        finally:
+            for s in (c, u):
+                if s is not None:
+                    try:
+                        s.close()
+                    except OSError:
+                        pass
+
+    def _stream(self, c: socket.socket, request: bytes) -> None:
+        time.sleep(self.delay())
+        u = socket.create_connection(("127.0.0.1", self.up))
+        with self.lock:
+            self.streams.append((c, u))
+        self.counts["streams"] += 1
+        u.sendall(request)
+        q: queue.Queue = queue.Queue()
+
+        def reader() -> None:
+            try:
+                while True:
+                    data = u.recv(65536)
+                    if not data:
+                        break
+                    q.put((time.time() + self.delay(), data))
+            except OSError:
+                pass
+            q.put((time.time(), None))
+
+        def client_eof() -> None:  # the bot hung up: close the upstream side too
+            try:
+                while c.recv(4096):
+                    pass
+            except OSError:
+                pass
+            try:
+                u.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        threading.Thread(target=reader, daemon=True).start()
+        threading.Thread(target=client_eof, daemon=True).start()
+        last = 0.0
+        try:
+            while True:
+                at, data = q.get()
+                at = max(at, last)  # keep the order: a later chunk never overtakes an earlier one
+                last = at
+                if at > time.time():
+                    time.sleep(at - time.time())
+                if data is None:
+                    break
+                c.sendall(data)
+        except OSError:
+            pass
+        finally:
+            with self.lock:
+                self.streams = [p for p in self.streams if p[0] is not c]
+            for s in (c, u):
+                try:
+                    s.close()
+                except OSError:
+                    pass
+
+
+def read_head(s: socket.socket, buf: bytearray) -> bytes | None:
+    while b"\r\n\r\n" not in buf:
+        data = s.recv(65536)
+        if not data:
+            return None
+        buf += data
+    i = buf.index(b"\r\n\r\n") + 4
+    head = bytes(buf[:i])
+    del buf[:i]
+    return head
+
+
+def read_exact(s: socket.socket, buf: bytearray, n: int) -> bytes:
+    while len(buf) < n:
+        data = s.recv(65536)
+        if not data:
+            raise ValueError("connection closed mid-body")
+        buf += data
+    out = bytes(buf[:n])
+    del buf[:n]
+    return out
+
+
+def read_line(s: socket.socket, buf: bytearray) -> bytes:
+    while b"\r\n" not in buf:
+        data = s.recv(65536)
+        if not data:
+            raise ValueError("connection closed mid-chunk")
+        buf += data
+    i = buf.index(b"\r\n") + 2
+    line = bytes(buf[:i])
+    del buf[:i]
+    return line
+
+
+def parse_head(head: bytes) -> tuple[str, dict]:
+    lines = head.decode("latin-1").split("\r\n")
+    hdrs = {}
+    for ln in lines[1:]:
+        if ":" in ln:
+            k, v = ln.split(":", 1)
+            hdrs[k.strip().lower()] = v.strip()
+    return lines[0], hdrs
+
+
+def read_response(u: socket.socket, buf: bytearray, head_only: bool) -> tuple[bytes, bool]:
+    """One whole response (head + body, as received) and whether the server closes the connection after it."""
+    head = read_head(u, buf)
+    if head is None:
+        raise ValueError("upstream closed")
+    line, hdrs = parse_head(head)
+    status = int(line.split(" ")[1])
+    closing = hdrs.get("connection", "").lower() == "close"
+    if head_only or status in (204, 304) or 100 <= status < 200:
+        return head, closing
+    if "chunked" in hdrs.get("transfer-encoding", "").lower():
+        out = bytearray(head)
+        while True:
+            size_line = read_line(u, buf)
+            out += size_line
+            size = int(size_line.split(b";")[0].strip(), 16)
+            if size == 0:
+                while True:  # trailers, then the empty line
+                    t = read_line(u, buf)
+                    out += t
+                    if t == b"\r\n":
+                        return bytes(out), closing
+            out += read_exact(u, buf, size + 2)
+    if "content-length" in hdrs:
+        return head + read_exact(u, buf, int(hdrs["content-length"])), closing
+    rest = bytearray(buf)
+    buf.clear()
+    while True:
+        data = u.recv(65536)
+        if not data:
+            return head + bytes(rest), True
+        rest += data
+
+
+# ---------------------------------------------------------------- one match
+
+class Match:
+    def __init__(self, label: str, a, out: Path, faults: bool, our_bot: Path):
+        self.label, self.a, self.out, self.faults, self.our_bot = label, a, out, faults, our_bot
+        self.events: list[dict] = []  # faults injected: {name, t (epoch ms), tick, ...}
+        self.violations: list[str] = []
+        self.polls = 0
+        self.finished_at = None
+        self.exit_code = None
+        self.error = None
+        self.results = None
+        self.us = "us-1"
+        self.n_matches = 1
+
+    def note(self, name: str, **kw) -> None:
+        ev = {"name": name, "t": int(time.time() * 1000), **kw}
+        self.events.append(ev)
+        log(f"{self.label}: {name} {kw if kw else ''}")
+
+    # setup: server, teams, game, bots
+    def setup(self, field: list[tuple[str, list[str]]], houses_order: list[int]) -> None:
+        a, out = self.a, self.out
+        (out / "bots").mkdir(parents=True, exist_ok=True)
+        self.srv = arena.start_server(out, max(1, int(os.environ.get("LAB_CPUS", "6")) // self.n_matches))
+        houses = [(self.us, "us", list(a.bot_flag_list))] + [(f"{k}-{i + 1}", k, f) for i, (k, f) in enumerate(field)]
+        houses = [houses[i] for i in houses_order]
+        self.houses = houses
+        self.creds = {c["name"]: c for c in self.srv.call("POST", "/admin/teams/named-bulk", {"names": [h[0] for h in houses]})}
+        self.key = self.creds[self.us]["apiKey"]
+        game = self.srv.call("POST", "/admin/game/init", {
+            "name": f"rehearsal {self.label} seed {a.seed}", "tickIntervalMs": a.tick_ms, "playingTicks": a.ticks,
+            "auctionRoundDurationSeconds": a.round_s, "startingBalance": a.balance,
+            "participatingTeamIds": [self.creds[h[0]]["id"] for h in houses], "auctionStrategy": a.auction,
+            "mapId": arena.upload_map(self.srv, REPO / a.map) if a.map else None})
+        self.gid = game["gameId"]
+        self.srv.call("POST", f"/admin/game/{self.gid}/publish")
+        self.proxy = Proxy(int(self.srv.base.rsplit(":", 1)[1]), a.seed * 31 + {"faults": 7, "calm": 3}.get(self.label, 5))
+        self.procs: dict[str, subprocess.Popen] = {}
+        for name, kind, flags in houses:
+            if kind == "us":
+                self.us_cmd = [str(self.our_bot), "--server", f"http://127.0.0.1:{self.proxy.port}", "--api-key", self.key,
+                               "--log-dir", str(out / "bots" / name), *flags]
+                self.start_us()
+            else:
+                cmd = [str(self.our_bot), "--server", self.srv.base, "--api-key", self.creds[name]["apiKey"],
+                       "--log-dir", "", *flags]
+                p = subprocess.Popen(cmd, stdout=open(out / "bots" / f"{name}.log", "w"), stderr=subprocess.STDOUT)
+                arena.PROCS.append(p)
+                self.procs[name] = p
+
+    def start_us(self) -> None:
+        p = subprocess.Popen(self.us_cmd, stdout=open(self.out / "bots" / f"{self.us}.log", "a"), stderr=subprocess.STDOUT)
+        arena.PROCS.append(p)
+        self.procs[self.us] = p
+
+    def kill_us(self, down_s: float) -> None:
+        p = self.procs[self.us]
+        p.send_signal(signal.SIGKILL)
+        p.wait()
+        time.sleep(down_s)
+        self.start_us()
+
+    def wait_connected(self, timeout=90) -> None:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            lobby = {t["name"]: t for t in self.srv.call("GET", "/admin/lobby")["teams"]}
+            if all(lobby.get(h[0], {}).get("connected") for h in self.houses):
+                return
+            time.sleep(0.3)
+        log(f"{self.label}: not every house connected; starting anyway")
+
+    def second_stream(self, hold_s: float) -> None:
+        def run():
+            req = urllib.request.Request(self.srv.base + "/stream", headers={"X-Api-Key": self.key, "Accept": "text/event-stream"})
+            got = 0
+            t0 = time.time()
+            try:
+                with urllib.request.urlopen(req, timeout=hold_s + 2) as r:
+                    while time.time() - t0 < hold_s:
+                        line = r.readline()
+                        if not line:
+                            break
+                        got += 1
+            except Exception as e:  # noqa: BLE001
+                self.note("second-stream-end", err=str(e)[:80], lines=got, held_s=round(time.time() - t0, 1))
+                return
+            self.note("second-stream-end", lines=got, held_s=round(time.time() - t0, 1))
+        threading.Thread(target=run, daemon=True).start()
+
+    def our_stores(self) -> list[int]:
+        st = self.srv.call("GET", "/game/state", key=self.key)
+        return [s["id"] for s in st["stores"] if s.get("owner") == self.us]
+
+    # the match itself
+    def play(self, start_evt: threading.Event) -> None:
+        try:
+            self._play(start_evt)
+        except Exception as e:  # noqa: BLE001
+            self.error = repr(e)
+            log(f"{self.label}: ERROR {e!r}")
+
+    def _play(self, start_evt: threading.Event) -> None:
+        a = self.a
+        self.wait_connected()
+        start_evt.wait()
+        self.srv.call("POST", f"/admin/game/{self.gid}/start-auction")
+        self.t_auction = time.time()
+        self.note("auction-start")
+        plan = {  # fault -> PLAYING tick (the auction kill goes by time)
+            "kill-playing": max(2, round(a.ticks * 0.15)), "drop-sse": max(4, round(a.ticks * 0.3)),
+            "second-stream": max(6, round(a.ticks * 0.45)), "http-429": max(8, round(a.ticks * 0.6)),
+        }
+        # The auction kill: somewhere in the first half of the auction (by seed), while rounds are being fought.
+        n_stores = len(self.srv.call("GET", "/game/state")["stores"])
+        kill_auction_at = random.Random(a.seed).uniform(0.15, 0.5) * n_stores * a.round_s
+        done: set[str] = set()
+        stores: list[int] = []
+        stores_at = 0.0
+        p429_until = 0.0
+        playing_at = None
+        limit = n_stores * (a.round_s + 2) + a.ticks * a.tick_ms / 1000 * 2 + 300
+        while time.time() - self.t_auction < limit:
+            status = self.srv.call("GET", f"/admin/game/{self.gid}/status")["status"]
+            tick = self.srv.call("GET", "/game/state")["tick"]  # the admin status' currentTick is stale while PLAYING
+            now = time.time()
+            if (status == "AUCTION" and self.faults and "kill-auction" in a.fault_set and "kill-auction" not in done
+                    and now - self.t_auction > kill_auction_at):
+                done.add("kill-auction")
+                self.note("kill-auction", tick=-1)
+                self.kill_us(2.0)
+                self.note("restarted", after="kill-auction")
+            if status == "PLAYING":
+                if playing_at is None:
+                    playing_at = now
+                    self.note("playing", auction_s=round(now - self.t_auction, 1))
+                if self.faults:
+                    for name, at in [(n, x) for n, x in plan.items() if n in a.fault_set]:
+                        if name not in done and tick >= at:
+                            done.add(name)
+                            if name == "kill-playing":
+                                self.note(name, tick=tick)
+                                self.kill_us(2.0)
+                                self.note("restarted", after=name)
+                            elif name == "drop-sse":
+                                self.note(name, tick=tick, cut=self.proxy.drop_streams())
+                            elif name == "second-stream":
+                                self.note(name, tick=tick)
+                                self.second_stream(6.0)
+                            elif name == "http-429":
+                                self.note(name, tick=tick, p=0.3, seconds=8)
+                                self.proxy.p429, p429_until = 0.3, now + 8
+                if p429_until and now > p429_until:
+                    self.proxy.p429, p429_until = 0.0, 0.0
+                    self.note("http-429-end", injected=self.proxy.counts["429"])
+                if now - stores_at > 5:
+                    try:
+                        stores, stores_at = self.our_stores(), now
+                    except Exception:  # noqa: BLE001
+                        pass
+                for sid in stores:
+                    try:
+                        sd = self.srv.call("GET", f"/stores/{sid}", key=self.key)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    self.polls += 1
+                    stock = sum(i["quantity"] for i in sd.get("inventory") or [])
+                    price = max([p["price"] for p in sd.get("pricing") or []] or [0])
+                    if stock > 0 and price <= 0:
+                        self.violations.append(f"tick {tick}: store {sd['name']} has {stock} units and no price")
+            if status in ("FINISHED", "CANCELLED"):
+                self.finished_at = time.time()
+                self.note("finished", status=status, tick=tick)
+                break
+            time.sleep(0.4)
+        else:
+            raise RuntimeError(f"match did not finish within {limit:.0f}s")
+        p = self.procs[self.us]
+        try:
+            self.exit_code = p.wait(30)
+        except subprocess.TimeoutExpired:
+            self.exit_code = None
+        self.results = self.srv.call("GET", f"/admin/game/{self.gid}/results")
+        (self.out / "results.json").write_text(json.dumps({"houses": [{"name": n, "kind": k, "flags": f} for n, k, f in self.houses],
+                                                           "results": self.results, "faults": self.events}, indent=1))
+
+    def standing(self) -> dict:
+        for s in self.results["standings"]:
+            if s["teamName"] == self.us:
+                return s
+        return {}
+
+
+# ---------------------------------------------------------------- log analysis
+
+def load_log(d: Path) -> list[dict]:
+    """Every record of every JSONL file our bot wrote (one file per process start), in time order."""
+    recs = []
+    for f in sorted(d.glob("*.jsonl")):
+        for line in f.read_text().splitlines():
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            r["_file"] = f.name
+            recs.append(r)
+    recs.sort(key=lambda r: r.get("t", 0))
+    return recs
+
+
+def tick_calls(recs: list[dict]) -> set[int]:
+    """PLAYING ticks at which our bot's strategy was called (ticks it was alive and could act)."""
+    return {(r.get("data") or {}).get("tick") for r in recs
+            if r.get("kind") == "call" and r.get("name") == "tick" and (r.get("data") or {}).get("phase") == "PLAYING"}
+
+
+def queue_violations(recs: list[dict], max_ticks: int) -> list[str]:
+    """Blind queues: contracts the bot saw QUEUED after their first activation chance, then had max_ticks
+    strategy calls to cancel them, and never tried.
+
+    A contract submitted during tick s (s = endTick - durationTicks) misses its first activation at tick s+1; the
+    bot sees that in tick s+1's contracts event and should cancel it at that tick's call (or the drill activates
+    it). A cancel that was tried counts even when the server refused it (e.g. 429). A call counts only when the
+    process making it had already received the contracts event showing the contract queued (a restarted bot or a
+    cut stream has not seen it yet), and only when it came before the next tick's event (a tick whose events
+    arrive late, e.g. in the snapshot after a reconnect, is decided too late to act on)."""
+    seen: dict[int, dict[str, int]] = {}   # contract -> log file (process) -> time it first saw it queued
+    tried: dict[int, int] = {}              # contract -> time of the first cancel attempt
+    calls: list[tuple[int, str, int]] = []  # (t, file, tick) of every PLAYING tick call
+    tick_t: dict[int, int] = {}
+    for r in recs:
+        if r.get("kind") == "event" and r.get("name") == "tick" and (r.get("data") or {}).get("phase") == "PLAYING":
+            tick_t.setdefault(r["data"].get("tick"), r.get("t", 0))
+    tick, bad = 0, {}
+    for r in recs:
+        kind, name, d, t, f = r.get("kind"), r.get("name"), r.get("data") or {}, r.get("t", 0), r.get("_file", "")
+        if kind == "event" and name == "tick" and isinstance(d, dict):
+            tick = d.get("tick", tick)
+        elif kind == "call" and d.get("phase") == "PLAYING":
+            if name == "tick" and t < tick_t.get((d.get("tick") or 0) + 1, 1 << 62):
+                calls.append((t, f, d.get("tick")))
+            for act in d.get("actions") or []:
+                if act.get("Kind") == 3:  # core.Cancel: decided now, sent by the worker a moment later
+                    tried.setdefault(act.get("Contract"), t)
+        elif kind == "action" and name == "cancel":
+            tried.setdefault((d.get("Action") or {}).get("Contract"), t)
+        elif kind == "event" and name == "contracts" and isinstance(d, dict):
+            for c in d.get("contracts") or []:
+                cid = c.get("contractId")
+                s = c.get("endTick", 0) - c.get("durationTicks", 0)
+                if c.get("status") != "QUEUED" or tick < s + 1 or cid in bad:
+                    continue
+                first = seen.setdefault(cid, {})
+                chances = sum(1 for ct, cf, ck in calls if cf in first and ct > first[cf] and ck < tick)
+                first.setdefault(f, t)
+                if chances >= max_ticks and not (cid in tried and tried[cid] < t):
+                    bad[cid] = (f"contract {cid} ({c.get('supplierName')}, submitted tick {s}) still QUEUED at tick {tick} "
+                                f"after {chances} strategy calls that saw it queued, no cancel tried")
+    return list(bad.values())
+
+
+def pricing_violations(recs: list[dict], me: str, tick_ms: int) -> tuple[list[str], dict]:
+    """Every store of ours priced (> 0) before its first delivery, and never set to 0.
+
+    First delivery of a store = the tick after the first activation of one of our contracts for it (the engine
+    delivers, then sells, in the same tick: an unpriced store gives that tick's stock away, and a REST poll never
+    sees it). "Priced" = an accepted price action, or a REST snapshot showing our store with a price, logged
+    before the bot received that tick's event (log times are local; tick times come from the tick events,
+    extrapolated with the tick interval for ticks the bot did not see)."""
+    tick_t: dict[int, int] = {}
+    priced: dict[int, int] = {}
+    first_start: dict[int, int] = {}
+    names: dict[int, str] = {}
+    bad: list[str] = []
+    for r in recs:
+        kind, name, d, t = r.get("kind"), r.get("name"), r.get("data") or {}, r.get("t", 0)
+        if kind == "event" and name == "tick" and isinstance(d, dict) and d.get("phase") == "PLAYING":
+            tick_t.setdefault(d.get("tick", -1), t)
+        elif kind == "event" and name == "contracts" and isinstance(d, dict):
+            for c in d.get("contracts") or []:
+                if c.get("startTick") is not None:
+                    sid = c.get("storeId")
+                    first_start[sid] = min(first_start.get(sid, 1 << 30), c["startTick"])
+        elif kind == "action" and name == "price" and d.get("OK"):
+            a = d.get("Action") or {}
+            if a.get("Price", 0) <= 0:
+                bad.append(f"store {a.get('Store')} priced at {a.get('Price')}")
+            else:
+                priced.setdefault(a.get("Store"), t)
+        elif kind == "rest" and name == "game/state" and isinstance(d, dict):
+            for st in d.get("stores") or []:
+                names[st.get("id")] = st.get("name")
+                if st.get("owner") == me and any((p.get("price") or 0) > 0 for p in st.get("pricing") or []):
+                    priced.setdefault(st.get("id"), t)
+    known = sorted(tick_t.items())
+
+    def when(n: int) -> int | None:
+        if n in tick_t:
+            return tick_t[n]
+        if not known:
+            return None
+        m, tm = min(known, key=lambda kv: abs(kv[0] - n))
+        return tm + (n - m) * tick_ms
+
+    info = {}
+    for sid, s in sorted(first_start.items()):
+        due = when(s + 1)
+        p = priced.get(sid)
+        info[sid] = (s + 1, None if p is None or due is None else (due - p) / 1000)
+        if p is None:
+            bad.append(f"store {names.get(sid, sid)}: first delivery at tick {s + 1}, never priced")
+        elif due is not None and p >= due:
+            bad.append(f"store {names.get(sid, sid)}: first delivery at tick {s + 1}, priced {(p - due) / 1000:.1f}s after it")
+    return bad, info
+
+
+def recovery(recs: list[dict], events: list[dict]) -> list[tuple[str, str, float | None, str]]:
+    """(fault, at, seconds until the bot acted again, note) for every fault injected."""
+    rows = []
+    for ev in events:
+        name, t = ev["name"], ev["t"]
+        if name not in ("kill-auction", "kill-playing", "drop-sse", "second-stream", "http-429"):
+            continue
+        at = "auction" if name == "kill-auction" else f"tick {ev.get('tick')}"
+        after = [r for r in recs if r.get("t", 0) > t]
+        note, secs = "", None
+        if name.startswith("kill"):
+            files = sorted({r["_file"] for r in after if r.get("_file")})
+            new = [r for r in after if r.get("_file") in files[:1]] if files else []
+            calls = [r for r in new if r.get("kind") == "call" and (name == "kill-auction" or r.get("name") == "tick")]
+            if calls:
+                secs = (calls[0]["t"] - t) / 1000
+                note = f"new process, first {'call' if name == 'kill-auction' else 'tick call'} at tick {(calls[0].get('data') or {}).get('tick')}"
+                if name == "kill-auction":
+                    bids = [r for r in new if r.get("kind") == "action" and r.get("name") == "bid"]
+                    note += f", {len(bids)} bids after restart"
+            else:
+                note = "the restarted bot never acted"
+        elif name in ("drop-sse", "second-stream"):
+            conn = [r for r in after if r.get("kind") == "driver" and r.get("name") == "connected"]
+            if conn:
+                tc = conn[0]["t"]
+                calls = [r for r in after if r.get("kind") == "call" and r.get("name") == "tick" and r["t"] >= tc]
+                secs = ((calls[0]["t"] if calls else tc) - t) / 1000
+                note = f"stream back after {(tc - t) / 1000:.1f}s"
+            else:
+                note = "no reconnect"
+        elif name == "http-429":
+            end = t + 8000
+            limited = [r for r in after if r.get("kind") == "action" and r["t"] <= end + 2000 and (r.get("data") or {}).get("Code") == "RATE_LIMITED"]
+            ok_after = [r for r in after if r.get("kind") == "action" and r["t"] > end and (r.get("data") or {}).get("OK")]
+            ticks_in = [r for r in after if r.get("kind") == "call" and r.get("name") == "tick" and r["t"] <= end]
+            secs = ((ok_after[0]["t"] - end) / 1000) if ok_after else None
+            note = f"{len(limited)} actions refused 429, {len(ticks_in)} tick calls during the burst"
+            if not ok_after:
+                note += ", no accepted action after it"
+        rows.append((name, at, secs, note))
+    return rows
+
+
+def room_check(m: "Match", bin_dir: Path, timings: dict) -> tuple[bool, str]:
+    """The between-rounds pipeline on this match's log: roundlog.py -> room.json -> a tiny `tune --room` run
+    (it must accept the room and play it). Prints the summary; records how long each step took."""
+    out = m.out / "room"
+    t0 = time.time()
+    r = subprocess.run([sys.executable, str(REPO / "arena" / "roundlog.py"), str(m.out / "bots" / m.us),
+                        "--standings", str(m.out / "results.json"), "--out", str(out)], capture_output=True, text=True)
+    timings["roundlog_s"] = round(time.time() - t0, 1)
+    print("\n" + r.stdout + r.stderr[-3000:])
+    if r.returncode != 0:
+        return False, f"roundlog.py exit {r.returncode}"
+    print("ROOM_JSON " + json.dumps(json.loads((out / "room.json").read_text())))
+    t0 = time.time()
+    tune = toolchain.build_go(REPO / "bot", "./cmd/tune", bin_dir / "tune")
+    timings["tune_build_s"] = round(time.time() - t0, 1)
+    t0 = time.time()
+    cmd = [str(tune), "--room", str(out / "room.json"), "--generations", "1", "--pop", "4", "--episodes", "8",
+           "--heldout", "8", "--out", str(out / "tuned.json"), "--workers", os.environ.get("LAB_CPUS", "4")]
+    r = subprocess.run(cmd, cwd=REPO / "bot", capture_output=True, text=True)
+    timings["tune_tiny_s"] = round(time.time() - t0, 1)
+    tail = (r.stdout + r.stderr)[-2500:].replace("LAB_METRIC ", "tune: ")  # not this run's metrics
+    print("$ tune " + " ".join(cmd[1:]) + "\n" + tail)
+    if r.returncode != 0:
+        return False, f"tune --room exit {r.returncode}"
+    return True, f"roundlog {timings['roundlog_s']}s, tune build {timings['tune_build_s']}s, tiny tune {timings['tune_tiny_s']}s"
+
+
+def dump(tag: str, raw: bytes) -> None:
+    """Print a file into the run's log (the lab keeps logs, not files): gzip, base64, 4,000 chars per line.
+    Rebuild: grep '^TAG ' log | cut -d' ' -f2 | tr -d '\\n' | base64 -d | gunzip."""
+    b = base64.b64encode(gzip.compress(raw, 9)).decode()
+    for i in range(0, len(b), 4000):
+        print(f"{tag} {b[i:i + 4000]}")
+
+
+# ---------------------------------------------------------------- main
+
+def main() -> int:
+    env = lambda k, d: os.environ.get(f"LAB_PARAM_{k.upper()}", d)  # noqa: E731
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--seed", type=int, default=int(env("seed", 1)))
+    ap.add_argument("--teams", type=int, default=int(env("teams", 20)))
+    ap.add_argument("--ticks", type=int, default=int(env("ticks", 40)))
+    ap.add_argument("--tick-ms", type=int, default=int(env("tick_ms", 2000)))
+    ap.add_argument("--round-s", type=int, default=int(env("round_s", 10)))
+    ap.add_argument("--balance", type=int, default=int(env("balance", 100000)))
+    ap.add_argument("--auction", default=env("auction", "SEQUENTIAL"), choices=["SEQUENTIAL", "ZONE_PARALLEL"])
+    ap.add_argument("--opponents", default=env("opponents", DEFAULT_ZOO), help="zoo:<strategy>,… (our binary)")
+    ap.add_argument("--gap-tol", type=float, default=float(env("gap_tol", 0.03)))
+    ap.add_argument("--queue-ticks", type=int, default=1, help="a contract may stay QUEUED this many ticks")
+    ap.add_argument("--map", default=env("map", DEFAULT_MAP), help="map ZIP (server upload format; '' = the server's Default)")
+    ap.add_argument("--no-calm", action="store_true", help="skip the undisturbed reference match")
+    ap.add_argument("--faults", default=env("faults", ",".join(FAULTS)), help="faults to inject (comma list of "
+                    + ", ".join(FAULTS) + "; lab grid values use + between names)")
+    ap.add_argument("--strict-score", action="store_true", help="score_gap also gates rehearsal_pass (else WARN)")
+    ap.add_argument("--no-noise", action="store_true", help="skip the second undisturbed match (noise floor)")
+    ap.add_argument("--no-room", action="store_true", help="skip roundlog.py + the tiny tune run on the faults log")
+    ap.add_argument("--dump-log", action="store_true", help="print our faults-match log and results gzip+base64 (LOGB64 lines)")
+    ap.add_argument("--bot-flag", action="append", default=[], metavar="NAME=VALUE", help="extra flag for our bot")
+    ap.add_argument("--out", default=os.environ.get("LAB_OUTPUT_DIR") or str(REPO / "arena-out" / ("rehearse-" + time.strftime("%Y%m%d-%H%M%S"))))
+    a = ap.parse_args()
+    a.fault_set = {f.strip() for f in a.faults.replace("+", ",").split(",") if f.strip()}
+    if a.fault_set - set(FAULTS):
+        raise SystemExit(f"unknown faults {sorted(a.fault_set - set(FAULTS))}; have {FAULTS}")
+    # Our bot's flags: --bot-flag, plus any lab grid parameter that is neither ours nor a match setting.
+    own = {"seed", "teams", "ticks", "tick_ms", "round_s", "balance", "auction", "opponents", "gap_tol", "map", "faults"}
+    saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("LAB_PARAM_") and k[10:].lower() in own}
+    a.bot_flag_list = arena.bot_flags_from_env_and_args(a.bot_flag)
+    os.environ.update(saved)
+    if not a.opponents.startswith("zoo:"):
+        raise SystemExit("--opponents must be zoo:<strategy>,… (the rehearsal runs only our binary)")
+
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    bin_dir = toolchain.private_bin_dir()
+    atexit.register(lambda: shutil.rmtree(bin_dir, ignore_errors=True))
+    our_bot = toolchain.build_go(REPO / "bot", "./cmd/bot", bin_dir / "bot")
+    rng = random.Random(a.seed)
+    field = arena.make_field(a.opponents, a.teams - 1, rng, a.ticks)
+    order = list(range(a.teams))
+    rng.shuffle(order)
+
+    matches = [Match("faults", a, out / "faults", True, our_bot)]
+    if not a.no_calm:
+        matches.append(Match("calm", a, out / "calm", False, our_bot))
+        if not a.no_noise:  # a second undisturbed match: how far two identical real matches drift apart
+            matches.append(Match("calm-b", a, out / "calm-b", False, our_bot))
+    for m in matches:
+        m.n_matches = len(matches)
+    t0 = time.time()
+    setups = [threading.Thread(target=m.setup, args=(field, order)) for m in matches]
+    for t in setups:
+        t.start()
+    for t in setups:
+        t.join()
+    log(f"{len(matches)} servers and {a.teams * len(matches)} bots up in {time.time() - t0:.0f}s; "
+        f"{a.ticks} ticks x {a.tick_ms} ms, {a.round_s}s rounds, {a.auction}")
+    go = threading.Event()
+    threads = [threading.Thread(target=m.play, args=(go,)) for m in matches]
+    for t in threads:
+        t.start()
+    time.sleep(1)
+    go.set()
+    for t in threads:
+        t.join()
+
+    fm = matches[0]
+    calm = matches[1] if len(matches) > 1 else None
+    calm_b = matches[2] if len(matches) > 2 else None
+    for m in matches:
+        if m.error:
+            print(f"{m.label}: {m.error}")
+    if any(m.error for m in matches):
+        print("LAB_METRIC rehearsal_pass=0")
+        return 1
+
+    recs = load_log(fm.out / "bots" / fm.us)
+    me = fm.standing()
+    checks: list[tuple[str, bool, str]] = []
+    # score_gap measures what the faults cost the strategy (a restart mid-PLAYING loses spice's in-memory state);
+    # it gates rehearsal_pass only with --strict-score. Everything else is operational and always gates.
+    gating = {"owns_stores", "priced_stock", "priced_first", "no_blind_queue", "clean_exit", "recovered",
+              "room_for_tune"} | ({"score_gap"} if a.strict_score else set())
+    checks.append(("owns_stores", me.get("ownedStores", 0) > 0, f"{me.get('ownedStores', 0)} stores"))
+    checks.append(("priced_stock", not fm.violations,
+                   f"{fm.polls} polls, {len(fm.violations)} violations" + (f": {fm.violations[0]}" if fm.violations else "")))
+    pv, pinfo = pricing_violations(recs, fm.us, a.tick_ms)
+    lead = [v for v in pinfo.values() if v[1] is not None]
+    checks.append(("priced_first", not pv and bool(pinfo),
+                   f"{len(pinfo)} stores supplied, priced {min(x[1] for x in lead) if lead else 0:.1f}s+ before first delivery"
+                   + (f"; {len(pv)} violations: {pv[0]}" if pv else "") + ("" if pinfo else "; no store was ever supplied")))
+    qv = queue_violations(recs, a.queue_ticks)
+    checks.append(("no_blind_queue", not qv, f"{len(qv)} contracts" + (f": {qv[0]}" if qv else "")))
+    checks.append(("clean_exit", fm.exit_code == 0, f"exit code {fm.exit_code}"))
+    rows = recovery(recs, fm.events)
+    worst = max([r[2] for r in rows if r[2] is not None] or [0])
+    checks.append(("recovered", all(r[2] is not None for r in rows) and len(rows) == len(a.fault_set),
+                   f"{len(rows)}/{len(a.fault_set)} faults, slowest {worst:.1f}s"))
+    gap, noise = None, None
+    if calm:
+        # Only a loss counts, and two undisturbed matches of the same seed already differ (timing decides auction
+        # ties, queue order and who sells first): the faults match fails when it is below the undisturbed
+        # reference by more than max(--gap-tol, the drift between the two undisturbed matches).
+        calm_scores = [m.standing()["finalScore"] for m in (calm, calm_b) if m]
+        ref = sum(calm_scores) / len(calm_scores)
+        gap = (me["finalScore"] - ref) / max(1, ref)
+        noise = abs(calm_scores[0] - calm_scores[-1]) / max(1, ref)
+        tol = max(a.gap_tol, noise)
+        checks.append(("score_gap", gap >= -tol,
+                       f"faults {me['finalScore']} vs undisturbed {'/'.join(map(str, calm_scores))}: {gap:+.1%} "
+                       f"(fail below -{tol:.1%} = max(tol {a.gap_tol:.0%}, drift between undisturbed {noise:.1%})); "
+                       f"stores {me['ownedStores']} vs {calm.standing()['ownedStores']}"))
+        cq = queue_violations(load_log(calm.out / "bots" / calm.us), a.queue_ticks)
+        if cq or calm.violations:
+            print(f"note: the calm match too has {len(cq)} queue and {len(calm.violations)} price violations (strategy, not faults)")
+    timings: dict[str, float] = {}
+    if not a.no_room:
+        ok, detail = room_check(fm, bin_dir, timings)
+        checks.append(("room_for_tune", ok, detail))
+
+    print(f"\n{'fault':<14} {'at':<10} {'acts again':>10}  note")
+    for name, at, secs, note in rows:
+        print(f"{name:<14} {at:<10} {('%.1fs' % secs) if secs is not None else 'NEVER':>10}  {note}")
+    print(f"\n{'check':<15} result  detail")
+    for name, ok, detail in checks:
+        verdict = "PASS" if ok else "FAIL" if name in gating else "WARN"
+        print(f"{name:<15} {verdict:<6}  {detail}")
+    for m in matches:
+        print(f"\n[{m.label}] standings")
+        for s in m.results["standings"][:6] + [s for s in m.results["standings"] if s["teamName"] == m.us and s["rank"] > 6]:
+            print(f"  {s['rank']:>3} {s['teamName']:<18} {s['finalScore']:>9} stores {s['ownedStores']}")
+        for f in sorted((m.out / "bots" / m.us).glob("*.jsonl")):
+            print(botlog.summarize(f))
+    print(f"\nproxy (faults): {dict(fm.proxy.counts)}")
+    if a.dump_log:
+        dump("LOGB64", "\n".join(json.dumps({k: v for k, v in r.items() if k != "_file"}) for r in recs).encode())
+        dump("RESB64", (fm.out / "results.json").read_bytes())
+
+    passed = all(ok for name, ok, _ in checks if name in gating)
+    metrics = {"rehearsal_pass": int(passed), "net_worth": me.get("finalScore", 0), "rank": me.get("rank", 0),
+               "stores": me.get("ownedStores", 0), "auction_s": round(next((e["auction_s"] for e in fm.events if e["name"] == "playing"), 0), 1)}
+    if calm:
+        metrics.update({"score_gap": round(gap, 4), "score_noise": round(noise, 4),
+                        "net_worth_calm": calm.standing()["finalScore"], "rank_calm": calm.standing()["rank"]})
+        if calm_b:
+            metrics["net_worth_calm_b"] = calm_b.standing()["finalScore"]
+    metrics.update(timings)
+    for name, _, secs, _ in rows:
+        if secs is not None:
+            metrics[f"recover_{name.replace('-', '_')}"] = round(secs, 2)
+    for k, v in metrics.items():
+        print(f"LAB_METRIC {k}={v}")
+    if os.environ.get("LAB_METRICS"):
+        Path(os.environ["LAB_METRICS"]).write_text(json.dumps(metrics))
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

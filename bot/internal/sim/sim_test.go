@@ -383,3 +383,99 @@ func BenchmarkGame300(b *testing.B) {
 		}
 	}
 }
+
+// eager bids 1 above the high bid of every open round on every call and records what it saw.
+type eager struct {
+	firstEnd, firstSeen int64 // deadline of the first round, its clock when it first saw it
+	lastEnd             int64
+	refused             map[string]int
+}
+
+func (e *eager) Name() string { return "eager" }
+func (e *eager) Act(o *core.Obs) ([]core.Action, int64) {
+	for _, r := range o.Results {
+		if !r.OK {
+			e.refused[r.Code]++
+		}
+	}
+	var acts []core.Action
+	for _, r := range o.Open {
+		if e.firstEnd == 0 {
+			e.firstEnd, e.firstSeen = r.EndsAtMs, o.NowMs
+		}
+		e.lastEnd = r.EndsAtMs
+		acts = append(acts, core.Action{Kind: core.Bid, Round: r.ID, Amount: r.HighBid + 1})
+	}
+	return acts, 0
+}
+
+// The server opens a round a few ms after its poll (so it closes at the poll after its deadline), the driver
+// handles a new round only after a REST round trip, its clock is skewed, and it paces its bids instead of
+// being refused for the cooldown.
+func TestAuctionTiming(t *testing.T) {
+	m := loadDefault(t)
+	cfg := core.DefaultGameConfig()
+	cfg.AuctionRoundDurationSeconds = 2
+	run := func(skew int64) (*eager, *eager) {
+		a, b := &eager{refused: map[string]int{}}, &eager{refused: map[string]int{}}
+		_, err := Run(m, cfg, []House{{Name: "a", Strategy: a, LatencyMs: 1, ClockSkewMs: skew}, {Name: "b", Strategy: b, LatencyMs: 1}},
+			Options{Seed: 1, JitterMs: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.refused["RATE_LIMITED"] > 0 || b.refused["RATE_LIMITED"] > 0 {
+			t.Errorf("rate limited: %v %v", a.refused, b.refused)
+		}
+		return a, b
+	}
+	_, b := run(0)
+	start := b.firstEnd - 2000
+	if start <= 1000 || start > 1000+openDelayMaxMs {
+		t.Errorf("first round opened at %d, want just after the poll at 1000", start)
+	}
+	if d := b.firstSeen - start; d < restMinMs || d > 2*(restMaxMs+2+5)+10 {
+		t.Errorf("first round seen %d ms after it opened", d)
+	}
+	if per := float64(b.lastEnd-b.firstEnd) / float64(len(m.Stores)-1); per < 2240 || per > 2260 {
+		t.Errorf("%.0f ms per round, want 2250 (closed at the poll after the deadline)", per)
+	}
+	if a, _ := run(40); a.firstSeen-(a.firstEnd-2000) < 40+restMinMs {
+		t.Errorf("a house 40 ms ahead saw the first round at %d on its clock, %d after the opening", a.firstSeen, a.firstSeen-(a.firstEnd-2000))
+	}
+}
+
+// Per-store accounting (StoreResult) adds up to each house's score: the leak report relies on it.
+func TestStoreResultsAddUpToScore(t *testing.T) {
+	m := maps.Default()
+	cfg := core.DefaultGameConfig()
+	cfg.PlayingTicks = 120
+	r, err := Run(m, cfg, baselines(t, 20), Options{Seed: 11})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned := 0
+	for _, h := range r.Houses {
+		if len(h.StoreList) != h.Stores {
+			t.Fatalf("%s: %d store results for %d stores", h.Name, len(h.StoreList), h.Stores)
+		}
+		var profit, revenue, paid int64
+		for _, s := range h.StoreList {
+			profit += s.Profit
+			revenue += s.Revenue
+			paid += s.Paid
+			if s.Sold > s.Willing || s.Willing > s.Pool {
+				t.Fatalf("%s/%s: sold %d, willing %d, pool %d", h.Name, s.Name, s.Sold, s.Willing, s.Pool)
+			}
+		}
+		if got, want := profit, h.Score-cfg.StartingBalance; got != want {
+			t.Fatalf("%s: store profits %d, score - start %d", h.Name, got, want)
+		}
+		if revenue != h.Revenue || paid != h.Tel.AuctionSpend {
+			t.Fatalf("%s: revenue %d/%d, paid %d/%d", h.Name, revenue, h.Revenue, paid, h.Tel.AuctionSpend)
+		}
+		owned += h.Stores
+	}
+	if owned == 0 || r.Reservation <= 0 || r.MinPrice <= 0 {
+		t.Fatalf("owned %d, reservation %v, min price %d", owned, r.Reservation, r.MinPrice)
+	}
+}

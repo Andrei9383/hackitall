@@ -1,0 +1,458 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+
+	"hackitall/bot/internal/core"
+	"hackitall/bot/internal/mapgen"
+	"hackitall/bot/maps"
+)
+
+// Room is a belief about the other houses and the game.
+type Room struct {
+	Name      string             `json:"name"`
+	Mix       map[string]float64 `json:"mix,omitempty"`    // strategy[@params.json] -> weight: opponents drawn at random
+	Lineup    string             `json:"lineup,omitempty"` // fixed opponents instead: "strategy[@params.json]:count+…"
+	Weight    float64            `json:"weight,omitempty"` // share of episodes (default 1)
+	Config    map[string]any     `json:"config,omitempty"` // game setting overrides (core.GameConfig JSON names)
+	Preset    string             `json:"preset,omitempty"` // finals | arena: the settings of league --preset (game length hidden)
+	Map       string             `json:"map,omitempty"`    // a map JSON instead of scenarios
+	Suite     string             `json:"suite,omitempty"`  // suite maps instead (mapgen --suite list); split train/held-out
+	Houses    int                `json:"houses,omitempty"` // fixed house count (default: the lineup's, the scenario's, or 20)
+	Ticks     []int              `json:"ticks,omitempty"`  // game lengths to rotate through (default: the scenario's)
+	Visible   bool               `json:"mapVisible,omitempty"`
+	HideTicks bool               `json:"hideTicks,omitempty"` // strategies are not told the game length (presets set it)
+}
+
+// presets are league's --preset settings (bot/cmd/league): keep the two in step.
+var presets = map[string]map[string]any{
+	// arena/arena.py runs on the real engine: 2 s auction rounds, 200 ms ticks.
+	"arena": {"auctionRoundDurationSeconds": 2, "tickIntervalMs": 200},
+	// What the organizers announced for the finals (team/brief.md): SEQUENTIAL, 10 s rounds, 2 s ticks,
+	// max 2 stores per team, 100,000 to start.
+	"finals": {"auctionRoundDurationSeconds": 10, "tickIntervalMs": 2000, "auctionStrategy": "SEQUENTIAL",
+		"auctionMaxStoresPerTeam": 2, "startingBalance": 100000},
+}
+
+// mixed15 is card #33's benchmark field (bench.py MIXED15: 20 houses, spice:2) with one spice seat taken by us.
+const mixed15 = "spice:1+vanilla-gemini-v2:2+vanilla-opus-v2:2+vanilla-gemini:2+vanilla-opus:2+" +
+	"sniper:1+whale:1+dumper:1+follower:1+halfres:1+bargain:1+flipper:1+filler:1+baseline:1+ref:1"
+
+// finalsRooms: the finals as we believe them. finals40 maps (40 stores, 20 houses) × opponent mixes ×
+// settings presets × game lengths; the game length is never told (as in the finals).
+func finalsRooms() []*Room {
+	mixes := []struct {
+		name, lineup string
+		w            float64
+	}{
+		{"mixed15", mixed15, 3},
+		{"shark", "whale:5+sniper:5+filler:5+vanilla-gemini:4", 1.5}, // aggressive bidders
+		{"h2h-gemini2", "spice:9+vanilla-gemini-v2:10", 1.5},         // 10 v 10, us among the 10 spice
+		{"h2h-opus2", "spice:9+vanilla-opus-v2:10", 1.5},
+		{"selfplay", "spice:19", 1},
+	}
+	pres := []struct {
+		name string
+		w    float64
+	}{{"finals", 2}, {"arena", 1}}
+	lengths := []struct {
+		t int
+		w float64
+	}{{50, 1}, {200, 1}, {500, 2}}
+	var out []*Room
+	for _, m := range mixes {
+		for _, p := range pres {
+			for _, l := range lengths {
+				out = append(out, &Room{Name: fmt.Sprintf("%s/%s/T%d", m.name, p.name, l.t), Lineup: m.lineup,
+					Weight: m.w * p.w * l.w, Preset: p.name, Suite: "finals40", Ticks: []int{l.t}})
+			}
+		}
+	}
+	return out
+}
+
+// defaultRooms: rooms built from whatever strategies are registered (the zoo grows during the weekend).
+func defaultRooms() []*Room {
+	have := map[string]bool{}
+	for _, n := range core.Names() {
+		have[n] = true
+	}
+	pick := func(names ...string) map[string]float64 {
+		m := map[string]float64{}
+		for _, n := range names {
+			if have[n] {
+				m[n] = 1
+			}
+		}
+		return m
+	}
+	var vanilla []string
+	for n := range have {
+		if strings.HasPrefix(n, "vanilla-") {
+			vanilla = append(vanilla, n)
+		}
+	}
+	all := map[string]float64{}
+	for n := range have {
+		if n != "spice" && n != "ref" {
+			all[n] = 1
+		}
+	}
+	rooms := []*Room{
+		{Name: "vanilla", Mix: pick(vanilla...), Weight: 2},
+		{Name: "mixed", Mix: all, Weight: 2},
+		{Name: "aggressive", Mix: pick("whale", "flipper", "sniper", "filler")},
+		{Name: "pricewar", Mix: pick("dumper", "follower", "halfres")},
+		{Name: "selfplay", Mix: map[string]float64{"spice": 1}},
+		{Name: "baseline", Mix: pick("baseline")},
+	}
+	var out []*Room
+	for _, r := range rooms {
+		if len(r.Mix) > 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// builtinRooms selects a built-in room set by name.
+func builtinRooms(name string) ([]*Room, error) {
+	switch name {
+	case "", "default":
+		return defaultRooms(), nil
+	case "finals":
+		return finalsRooms(), nil
+	}
+	return nil, fmt.Errorf("--rooms %q: want default or finals (or --room file.json)", name)
+}
+
+type episode struct {
+	seed   int64
+	room   *Room
+	m      core.MapDef
+	cfg    core.GameConfig
+	hide   bool
+	opps   []opp
+	lats   []int64
+	seeds  []int64
+	mapTag string // "train maps" / "held-out maps" for suite rooms in the held-out set
+	cost   float64
+}
+
+type opp struct {
+	name   string
+	params json.RawMessage
+}
+
+// suiteSplit is a suite's maps split into training maps and held-out maps (never met by the search).
+type suiteSplit struct{ train, held []maps.SuiteEntry }
+
+func splitSuite(sel string, heldMaps int) (suiteSplit, error) {
+	if maps.Suite == nil {
+		return suiteSplit{}, fmt.Errorf("suite rooms need the map generator (bot/internal/mapgen)")
+	}
+	all, err := maps.Suite(sel)
+	if err != nil {
+		return suiteSplit{}, err
+	}
+	if len(all) == 0 {
+		return suiteSplit{}, fmt.Errorf("suite %q has no maps", sel)
+	}
+	if heldMaps <= 0 || len(all) < 2 {
+		return suiteSplit{train: all}, nil
+	}
+	if heldMaps > len(all)/2 {
+		heldMaps = len(all) / 2
+	}
+	// Evenly spread: with 16 maps and 4 held out, maps 4, 8, 12, 16 (1-based) are held out.
+	stride := len(all) / heldMaps
+	var s suiteSplit
+	for i, e := range all {
+		if (i+1)%stride == 0 && len(s.held) < heldMaps {
+			s.held = append(s.held, e)
+		} else {
+			s.train = append(s.train, e)
+		}
+	}
+	return s, nil
+}
+
+// makeEpisodes builds n episodes over the rooms (in proportion to their weights, deterministically interleaved).
+// test=false: training episodes (suite rooms use only the training maps); test=true: held-out episodes
+// (suite rooms alternate between held-out maps and new variants of the training maps).
+func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, heldMaps int) ([]*episode, error) {
+	if len(rooms) == 0 {
+		return nil, fmt.Errorf("no room has a registered strategy")
+	}
+	total := 0.0
+	for _, r := range rooms {
+		if r.Weight <= 0 {
+			r.Weight = 1
+		}
+		total += r.Weight
+	}
+	splits := map[string]suiteSplit{}
+	lineups := map[*Room][]opp{}
+	for _, r := range rooms {
+		if r.Suite != "" {
+			if _, ok := splits[r.Suite]; !ok {
+				s, err := splitSuite(r.Suite, heldMaps)
+				if err != nil {
+					return nil, fmt.Errorf("room %s: %w", r.Name, err)
+				}
+				splits[r.Suite] = s
+			}
+		}
+		if r.Lineup != "" {
+			l, err := parseLineup(r.Lineup)
+			if err != nil {
+				return nil, fmt.Errorf("room %s: %w", r.Name, err)
+			}
+			lineups[r] = l
+		} else if len(r.Mix) == 0 {
+			return nil, fmt.Errorf("room %s: neither mix nor lineup", r.Name)
+		}
+		if _, ok := presets[r.Preset]; r.Preset != "" && !ok {
+			return nil, fmt.Errorf("room %s: preset %q: want finals or arena", r.Name, r.Preset)
+		}
+	}
+	count := map[*Room]int{}       // episodes of each room so far
+	suiteCount := map[string]int{} // episodes of each suite so far
+	eps := make([]*episode, n)
+	for i := range eps {
+		s := seed + int64(i)
+		rng := rand.New(rand.NewSource(s))
+		x := (float64(i) + 0.5) / float64(n) * total
+		room := rooms[len(rooms)-1]
+		for _, r := range rooms {
+			if x < r.Weight {
+				room = r
+				break
+			}
+			x -= r.Weight
+		}
+		c := count[room]
+		count[room]++
+		e := &episode{seed: s, room: room, hide: room.HideTicks}
+		houses := 20
+		switch {
+		case room.Suite != "":
+			// Maps round-robin over the suite's episodes (not per room), so every map gets its share.
+			sp := splits[room.Suite]
+			k := suiteCount[room.Suite]
+			suiteCount[room.Suite]++
+			list, variant := sp.train, int64(1+k/len(sp.train))
+			if test {
+				c := k
+				e.mapTag = "train maps"
+				if len(sp.held) > 0 {
+					k = c / 2
+					if c%2 == 0 {
+						list, e.mapTag = sp.held, "held-out maps"
+					}
+				}
+				variant = 1000 + int64(k/len(list))
+			}
+			e.m, e.cfg = list[k%len(list)].Build(variant), core.DefaultGameConfig()
+			e.m.Name = list[k%len(list)].Name
+		case room.Map != "":
+			m, err := maps.Load(room.Map)
+			if err != nil {
+				return nil, fmt.Errorf("room %s: %w", room.Name, err)
+			}
+			e.m, e.cfg = m, core.DefaultGameConfig()
+		default:
+			e.m, e.cfg = mapgen.Scenario(s)
+			houses = mapgen.Houses(e.m, s)
+		}
+		if l, ok := lineups[room]; ok {
+			houses = 1 + len(l)
+		}
+		if room.Houses > 0 {
+			houses = room.Houses
+		}
+		if len(room.Ticks) > 0 {
+			e.cfg.PlayingTicks = room.Ticks[c%len(room.Ticks)]
+		}
+		if e.cfg.PlayingTicks > maxTicks {
+			e.cfg.PlayingTicks = maxTicks
+		}
+		if room.Preset != "" {
+			e.hide = true
+			if err := applyConfig(&e.cfg, presets[room.Preset]); err != nil {
+				return nil, err
+			}
+		}
+		if err := applyConfig(&e.cfg, room.Config); err != nil {
+			return nil, fmt.Errorf("room %s: %w", room.Name, err)
+		}
+		if l, ok := lineups[room]; ok {
+			for k := 0; k < houses-1; k++ {
+				e.opps = append(e.opps, l[k%len(l)])
+			}
+		} else {
+			names := make([]string, 0, len(room.Mix))
+			for k := range room.Mix {
+				names = append(names, k)
+			}
+			sort.Strings(names)
+			wt := 0.0
+			for _, k := range names {
+				wt += room.Mix[k]
+			}
+			for k := 0; k < houses-1; k++ {
+				x := rng.Float64() * wt
+				pick := names[len(names)-1]
+				for _, nm := range names {
+					if x < room.Mix[nm] {
+						pick = nm
+						break
+					}
+					x -= room.Mix[nm]
+				}
+				o, err := parseOpp(pick)
+				if err != nil {
+					return nil, fmt.Errorf("room %s: %w", room.Name, err)
+				}
+				e.opps = append(e.opps, o)
+			}
+		}
+		for k := 0; k < houses; k++ {
+			e.lats = append(e.lats, 20+rng.Int63n(101))
+			e.seeds = append(e.seeds, rng.Int63())
+		}
+		e.cost = float64(e.cfg.PlayingTicks) // until measured
+		eps[i] = e
+	}
+	return eps, nil
+}
+
+func parseOpp(s string) (opp, error) {
+	name, file, ok := strings.Cut(strings.TrimSpace(s), "@")
+	o := opp{name: name}
+	if ok {
+		b, err := os.ReadFile(findFile(file))
+		if err != nil {
+			return o, err
+		}
+		o.params = b
+	}
+	if _, err := core.New(o.name, o.params, 1); err != nil {
+		return o, fmt.Errorf("opponent %q: %w", s, err)
+	}
+	return o, nil
+}
+
+// parseLineup reads "strategy[@params.json][:count]" entries separated by + or ,.
+func parseLineup(s string) ([]opp, error) {
+	var out []opp
+	for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '+' }) {
+		part = strings.TrimSpace(part)
+		cnt := 1
+		if i := strings.LastIndex(part, ":"); i >= 0 {
+			c, err := strconv.Atoi(part[i+1:])
+			if err != nil || c < 1 {
+				return nil, fmt.Errorf("lineup %q: bad count", part)
+			}
+			cnt, part = c, part[:i]
+		}
+		o, err := parseOpp(part)
+		if err != nil {
+			return nil, err
+		}
+		for k := 0; k < cnt; k++ {
+			out = append(out, o)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("empty lineup %q", s)
+	}
+	return out, nil
+}
+
+// withoutStrategies drops the held-out strategies from the training rooms (mixes and lineups).
+func withoutStrategies(rooms []*Room, held []string) []*Room {
+	if len(held) == 0 {
+		return rooms
+	}
+	skip := map[string]bool{}
+	for _, h := range held {
+		skip[strings.TrimSpace(h)] = true
+	}
+	name := func(k string) string {
+		n, _, _ := strings.Cut(strings.TrimSpace(k), "@")
+		if i := strings.LastIndex(n, ":"); i >= 0 {
+			n = n[:i]
+		}
+		return n
+	}
+	var out []*Room
+	for _, r := range rooms {
+		c := *r
+		if r.Lineup != "" {
+			var keep []string
+			for _, part := range strings.FieldsFunc(r.Lineup, func(r rune) bool { return r == ',' || r == '+' }) {
+				if !skip[name(part)] {
+					keep = append(keep, part)
+				}
+			}
+			c.Lineup = strings.Join(keep, "+")
+			if len(keep) > 0 {
+				out = append(out, &c)
+			}
+			continue
+		}
+		c.Mix = map[string]float64{}
+		for k, v := range r.Mix {
+			if !skip[name(k)] {
+				c.Mix[k] = v
+			}
+		}
+		if len(c.Mix) > 0 {
+			out = append(out, &c)
+		}
+	}
+	return out
+}
+
+func readRooms(path string) ([]*Room, error) {
+	b, err := os.ReadFile(findFile(path))
+	if err != nil {
+		return nil, err
+	}
+	var list []*Room
+	if json.Unmarshal(b, &list) == nil && len(list) > 0 {
+		return list, nil
+	}
+	var one Room
+	if err := json.Unmarshal(b, &one); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if one.Name == "" {
+		one.Name = "room"
+	}
+	return []*Room{&one}, nil
+}
+
+func applyConfig(cfg *core.GameConfig, over map[string]any) error {
+	if len(over) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(cfg)
+	m := map[string]any{}
+	_ = json.Unmarshal(b, &m)
+	for k, v := range over {
+		if _, ok := m[k]; !ok {
+			return fmt.Errorf("room config: unknown game setting %q", k)
+		}
+		m[k] = v
+	}
+	b, _ = json.Marshal(m)
+	return json.Unmarshal(b, cfg)
+}

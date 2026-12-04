@@ -22,9 +22,12 @@ func (c *Client) Stream(ctx context.Context) <-chan RawEvent {
 		defer close(ch)
 		backoff := time.Second
 		for ctx.Err() == nil {
-			wait, err := c.readStream(ctx, ch)
+			wait, connected, err := c.readStream(ctx, ch)
 			if ctx.Err() != nil {
 				return
+			}
+			if connected {
+				backoff = time.Second // a stream that worked and then dropped: retry quickly, not 8 s later
 			}
 			if wait == 0 {
 				wait = backoff
@@ -46,18 +49,19 @@ func (c *Client) Stream(ctx context.Context) <-chan RawEvent {
 	return ch
 }
 
-// readStream reads one connection. It returns how long to wait before reconnecting (0 = use backoff).
-func (c *Client) readStream(ctx context.Context, ch chan<- RawEvent) (time.Duration, error) {
+// readStream reads one connection. It returns how long to wait before reconnecting (0 = use backoff) and
+// whether the stream was established.
+func (c *Client) readStream(ctx context.Context, ch chan<- RawEvent) (time.Duration, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/stream", nil)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("X-Api-Key", c.apiKey)
 	hc := &http.Client{} // no timeout: the stream is long-lived
 	resp, err := hc.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -65,7 +69,7 @@ func (c *Client) readStream(ctx context.Context, ch chan<- RawEvent) (time.Durat
 		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
 			wait = time.Duration(s) * time.Second
 		}
-		return wait, fmt.Errorf("stream: HTTP %d", resp.StatusCode)
+		return wait, false, fmt.Errorf("stream: HTTP %d", resp.StatusCode)
 	}
 	send := func(ev RawEvent) bool {
 		select {
@@ -76,7 +80,7 @@ func (c *Client) readStream(ctx context.Context, ch chan<- RawEvent) (time.Durat
 		}
 	}
 	if !send(RawEvent{Name: "", Data: json.RawMessage(`"connected"`), LocalMs: nowMs()}) {
-		return 0, ctx.Err()
+		return 0, true, ctx.Err()
 	}
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
@@ -88,7 +92,7 @@ func (c *Client) readStream(ctx context.Context, ch chan<- RawEvent) (time.Durat
 		case line == "":
 			if data.Len() > 0 {
 				if !send(RawEvent{Name: name, Data: json.RawMessage(data.String()), LocalMs: nowMs()}) {
-					return 0, ctx.Err()
+					return 0, true, ctx.Err()
 				}
 			}
 			name = ""
@@ -103,7 +107,7 @@ func (c *Client) readStream(ctx context.Context, ch chan<- RawEvent) (time.Durat
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return 0, err
+		return 0, true, err
 	}
-	return 0, fmt.Errorf("stream closed by server")
+	return 0, true, fmt.Errorf("stream closed by server")
 }

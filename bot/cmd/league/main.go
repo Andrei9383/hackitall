@@ -13,6 +13,9 @@
 // Game i uses seed+i for everything random (map/scenario, seating, latencies, strategy seeds): two lineups run
 // with the same --seed and --games meet the same games, so their difference is a paired comparison.
 // The first entry of the lineup is "us": its numbers are printed as LAB_METRIC lines for the lab leaderboard.
+//
+// Every --out line carries "replay": the league command that plays that one game again (--only <i>), for the
+// worst games of a leak report (arena/report.py).
 package main
 
 import (
@@ -35,6 +38,13 @@ import (
 	"hackitall/bot/maps"
 )
 
+// flagSet reports whether the flag was given on the command line.
+func flagSet(name string) bool {
+	set := false
+	flag.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
 type entry struct {
 	name   string
 	label  string // name, or name@file when it has parameters
@@ -55,7 +65,9 @@ func main() {
 	scenarios := flag.Bool("scenarios", false, "a random map and settings per game (needs the map generator)")
 	suiteSel := flag.String("suite", "", "play the map suite: all | tags and map names, comma-separated (mapgen --suite list)")
 	ticks := flag.Int("ticks", 0, "playingTicks (0 = the scenario's or 50)")
-	latency := flag.String("latency", "20-120", "one-way latency per house, ms: min-max")
+	latency := flag.String("latency", "20-120", "one-way latency per house, ms: min-max (--preset arena: 1-5, the arena's localhost)")
+	jitter := flag.Int64("jitter", 10, "every message takes 0..this many ms more than the house's latency (random, in order)")
+	skew := flag.Int64("clock-skew", 10, "each house's estimate of the server clock is off by up to this many ms (uniform ±)")
 	mapVisible := flag.Bool("map-visible", false, "every store's zones are known before the auction")
 	hideTicks := flag.Bool("hide-ticks", false, "strategies are not told the game length")
 	preset := flag.String("preset", "", "arena = the settings of arena/arena.py runs (2 s auction rounds, 200 ms ticks, game length "+
@@ -63,6 +75,7 @@ func main() {
 		"game length not told)")
 	workers := flag.Int("workers", 0, "parallel games (default $LAB_CPUS, else all cores)")
 	out := flag.String("out", "", "write one JSON line per game to this file")
+	only := flag.Int("only", -1, "play only game i of the run (seed+i, its map and seating): replays one game of a report")
 	var sets multi
 	flag.Var(&sets, "set", "game setting override, repeatable: name=value with the names of POST /admin/game/init")
 	flag.Parse()
@@ -71,6 +84,9 @@ func main() {
 	case "arena":
 		sets = append([]string{"auctionRoundDurationSeconds=2", "tickIntervalMs=200"}, sets...)
 		*hideTicks = true
+		if !flagSet("latency") {
+			*latency = "1-5"
+		}
 	case "finals":
 		sets = append([]string{"auctionRoundDurationSeconds=10", "tickIntervalMs=2000", "auctionStrategy=SEQUENTIAL"}, sets...)
 		*hideTicks = true
@@ -117,9 +133,19 @@ func main() {
 		Game   int             `json:"game"`
 		Seed   int64           `json:"seed"`
 		Map    string          `json:"map"`
+		Replay string          `json:"replay"`
 		Config core.GameConfig `json:"config"`
 		*sim.Result
 		labels []string
+	}
+	replayBase := replayArgs()
+	todo := make([]int, 0, *games)
+	for gi := 0; gi < *games; gi++ {
+		todo = append(todo, gi)
+	}
+	if *only >= 0 {
+		todo = []int{*only}
+		*games = *only + 1
 	}
 	results := make([]*gameOut, *games)
 	var firstErr error
@@ -161,8 +187,12 @@ func main() {
 							mu.Unlock()
 							break
 						}
-						houses = append(houses, sim.House{Name: fmt.Sprintf("%s-%d", en.name, k+1), Strategy: s,
-							LatencyMs: latMin + rng.Int63n(latMax-latMin+1)})
+						h := sim.House{Name: fmt.Sprintf("%s-%d", en.name, k+1), Strategy: s,
+							LatencyMs: latMin + rng.Int63n(latMax-latMin+1)}
+						if *skew > 0 {
+							h.ClockSkewMs = rng.Int63n(2**skew+1) - *skew
+						}
+						houses = append(houses, h)
 						labels = append(labels, en.label)
 					}
 				}
@@ -170,7 +200,7 @@ func main() {
 					houses[i], houses[j] = houses[j], houses[i]
 					labels[i], labels[j] = labels[j], labels[i]
 				})
-				r, e := sim.Run(m, cfg, houses, sim.Options{Seed: gseed, MapVisible: *mapVisible, HideTicks: *hideTicks})
+				r, e := sim.Run(m, cfg, houses, sim.Options{Seed: gseed, MapVisible: *mapVisible, HideTicks: *hideTicks, JitterMs: *jitter})
 				if e != nil {
 					mu.Lock()
 					firstErr = e
@@ -184,17 +214,22 @@ func main() {
 				if len(suite) > 0 {
 					mapName = suite[gi%len(suite)].Name
 				}
-				results[gi] = &gameOut{Game: gi, Seed: gseed, Map: mapName, Config: cfg, Result: r, labels: labels}
+				results[gi] = &gameOut{Game: gi, Seed: gseed, Map: mapName, Config: cfg, Result: r, labels: labels,
+					Replay: fmt.Sprintf("%s --seed %d --only %d", replayBase, *seed, gi)}
 			}
 		}()
 	}
-	for gi := 0; gi < *games; gi++ {
+	for _, gi := range todo {
 		jobs <- gi
 	}
 	close(jobs)
 	wg.Wait()
 	if firstErr != nil {
 		fatal(firstErr)
+	}
+	if *only >= 0 {
+		results = results[*only:]
+		*games = 1
 	}
 	elapsed := time.Since(start)
 
@@ -265,8 +300,9 @@ func main() {
 
 	fmt.Printf("%d games in %.1fs on %d workers (%.0f games/s)\n", *games, elapsed.Seconds(), n, float64(*games)/elapsed.Seconds())
 	if r := results[0]; r != nil {
-		fmt.Printf("settings: %d ticks x %d ms, auction %s %d s rounds, game length told: %v, map visible: %v\n\n",
-			r.Config.PlayingTicks, r.Config.TickIntervalMs, r.Config.AuctionStrategy, r.Config.AuctionRoundDurationSeconds, !*hideTicks, *mapVisible)
+		fmt.Printf("settings: %d ticks x %d ms, auction %s %d s rounds, game length told: %v, map visible: %v, latency %s ms + jitter %d, clock skew ±%d ms\n\n",
+			r.Config.PlayingTicks, r.Config.TickIntervalMs, r.Config.AuctionStrategy, r.Config.AuctionRoundDurationSeconds, !*hideTicks, *mapVisible,
+			*latency, *jitter, *skew)
 	}
 	fmt.Printf("%-28s %6s %10s %8s %6s %6s %6s %7s %8s %7s %7s\n", "strategy", "n", "score", "±95%", "rank", "win%", "dnq%", "stores", "auction", "rating", "vs best")
 	for _, k := range order {
@@ -523,4 +559,26 @@ func meanCI(x []float64) (float64, float64) {
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "league:", err)
 	os.Exit(1)
+}
+
+// replayArgs is this command line without the flags that pick which games are played or where they go.
+func replayArgs() string {
+	skip := map[string]bool{"seed": true, "games": true, "only": true, "out": true, "workers": true}
+	parts := []string{"league"}
+	flag.Visit(func(f *flag.Flag) {
+		if skip[f.Name] {
+			return
+		}
+		vals := []string{f.Value.String()}
+		if m, ok := f.Value.(*multi); ok {
+			vals = *m
+		}
+		for _, v := range vals {
+			if strings.ContainsAny(v, " '\"$&;|<>()*?") {
+				v = "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
+			}
+			parts = append(parts, "--"+f.Name+"="+v)
+		}
+	})
+	return strings.Join(parts, " ")
 }
