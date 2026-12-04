@@ -175,7 +175,7 @@ func DefaultParams() Params {
 		UncontestedPremium: 0,
 		BusyPremium:        2,
 		BusyUtil:           0.6,
-		MinCashDur:         4,
+		MinCashDur:         5,
 		MaxPremium:         6,
 		PremDecayTicks:     10,
 		RoomDemandFrac:     0.5,

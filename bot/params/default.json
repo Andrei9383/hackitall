@@ -41,7 +41,7 @@
   "uncontestedPremium": 0,
   "busyPremium": 2,
   "busyUtil": 0.6,
-  "minCashDur": 4,
+  "minCashDur": 5,
   "maxPremium": 6,
   "premDecayTicks": 10,
   "roomDemandFrac": 0.5,
