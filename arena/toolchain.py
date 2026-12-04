@@ -74,7 +74,10 @@ def _fetch_tar(url: str, dest: Path) -> None:
         with urllib.request.urlopen(req, timeout=600) as r, open(archive, "wb") as f:
             shutil.copyfileobj(r, f)
         with tarfile.open(archive) as t:
-            t.extractall(tmp / "x", filter="data")
+            try:
+                t.extractall(tmp / "x", filter="data")
+            except TypeError:  # Python < 3.11.4 (Debian bookworm's 3.11.2 in the lab sandbox); official archives only
+                t.extractall(tmp / "x")
         (top,) = list((tmp / "x").iterdir())
         top.rename(dest)
     finally:
