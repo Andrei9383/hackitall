@@ -332,6 +332,12 @@ def main() -> int:
         print(f"{s['rank']:>4} {s['teamName']:<10} {s['finalScore']:>9} {s['balance']:>9} {s['totalRevenue']:>9} "
               f"{s['inventoryValue']:>7} {s['contractRefundValue']:>7} {s['ownedStores']:>6}  {cls.get(s['teamName']) or ''}")
 
+    import botlog  # noqa: E402  (what our bot did, from its event log: the run's files cannot be fetched)
+    for name, kind, _ in houses:
+        if kind == "us":
+            for f in sorted((out / "bots" / name).glob("*.jsonl")):
+                print(botlog.summarize(f))
+
     ours = [s for s in standings if kinds.get(s["teamName"]) == "us"]
     field = [s["finalScore"] for s in standings if kinds.get(s["teamName"]) != "us"]
     me = ours[0]
