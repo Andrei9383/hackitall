@@ -165,13 +165,13 @@ def reference_flags(rng: random.Random, ticks: int) -> list[str]:
 
 
 OPPONENTS = {
-    # name -> how to build the field. "zoo:a,b,…" (strategies of our bot binary) is handled in field().
+    # name -> how to build the field. "zoo:a,b,…" (strategies of our bot binary) is handled in make_field().
     "ref": lambda rng, ticks: ("ref", reference_flags(rng, ticks)),
     "ref-default": lambda rng, ticks: ("ref", []),
 }
 
 
-def field(spec: str, n: int, rng: random.Random, ticks: int) -> list[tuple[str, list[str]]]:
+def make_field(spec: str, n: int, rng: random.Random, ticks: int) -> list[tuple[str, list[str]]]:
     """(kind, flags) for each of the n opponents. Kind "ref" runs the organizers' playbot; "zoo-<name>" runs
     our bot binary with --strategy <name>."""
     if spec.startswith("zoo:"):
@@ -267,7 +267,7 @@ def main() -> int:
 
     # Houses: ours first in the name list, then the field; the roster order is shuffled by the seed.
     houses = [(f"us-{i + 1}", "us", bot_flags_from_env_and_args(a.bot_flag)) for i in range(a.us)]
-    for i, (kind, flags) in enumerate(field(a.opponents, a.teams - a.us, rng, a.ticks)):
+    for i, (kind, flags) in enumerate(make_field(a.opponents, a.teams - a.us, rng, a.ticks)):
         houses.append((f"{kind}-{i + 1}", kind, flags))
     rng.shuffle(houses)
     creds = {c["name"]: c for c in srv.call("POST", "/admin/teams/named-bulk", {"names": [h[0] for h in houses]})}

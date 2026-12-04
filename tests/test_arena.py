@@ -39,10 +39,10 @@ def test_set_params_become_strategy_overrides(monkeypatch):
 
 
 def test_zoo_field_deals_strategies_in_turn():
-    f = arena.field("zoo:whale,filler", 5, random.Random(1), 50)
+    f = arena.make_field("zoo:whale,filler", 5, random.Random(1), 50)
     assert [k for k, _ in f] == ["zoo-whale", "zoo-filler", "zoo-whale", "zoo-filler", "zoo-whale"]
     assert f[1][1] == ["--strategy", "filler"]
-    assert [k for k, _ in arena.field("ref", 3, random.Random(1), 50)] == ["ref"] * 3
+    assert [k for k, _ in arena.make_field("ref", 3, random.Random(1), 50)] == ["ref"] * 3
 
 
 def test_game_settings_are_init_fields():
