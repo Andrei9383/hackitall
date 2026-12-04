@@ -1,6 +1,8 @@
 // Collects the team's lab runs over the lab's HTTP API, keeps what the app draws, and tells listeners when it changed.
 //
-// Credentials: LAB_SERVER + LAB_TOKEN, else the lab CLI's ~/.config/lab/config.json (where `lab join` saved them).
+// Credentials: VIZ_LAB_SERVER + VIZ_LAB_TOKEN (on the lab: `lab admin secret`, which every job's environment gets; a
+// name of their own so the lab CLI inside other jobs is not affected), else LAB_SERVER + LAB_TOKEN, else the lab CLI's
+// ~/.config/lab/config.json (where `lab join` saved them, i.e. your own login when you run it locally).
 // Without any, the app still runs (showcase games and replays): it just shows no lab results.
 
 import fs from 'node:fs'
@@ -13,6 +15,10 @@ const SWEEP_EVERY_MS = 10 * 60_000 // every card's runs: catches anything the re
 const LOG_TYPES = new Set(['sim', 'league', 'tune', 'train', 'eval'])
 
 export function labCredentials() {
+  if (process.env.VIZ_LAB_TOKEN) {
+    const server = process.env.VIZ_LAB_SERVER || process.env.LAB_SERVER
+    if (server) return { server: server.replace(/\/$/, ''), token: process.env.VIZ_LAB_TOKEN, project: process.env.LAB_PROJECT }
+  }
   if (process.env.LAB_SERVER && process.env.LAB_TOKEN) {
     return { server: process.env.LAB_SERVER.replace(/\/$/, ''), token: process.env.LAB_TOKEN, project: process.env.LAB_PROJECT }
   }
@@ -81,7 +87,7 @@ export class LabCollector {
 
   start() {
     if (!this.creds) {
-      this.status.error = 'no lab credentials (LAB_SERVER + LAB_TOKEN, or ~/.config/lab/config.json)'
+      this.status.error = 'no lab credentials (VIZ_LAB_SERVER + VIZ_LAB_TOKEN, or ~/.config/lab/config.json)'
       this.log(`[lab] ${this.status.error}: lab results off`)
       return
     }
