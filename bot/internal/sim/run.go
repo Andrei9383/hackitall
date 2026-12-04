@@ -13,6 +13,9 @@ type House struct {
 	Name      string
 	Strategy  core.Strategy
 	LatencyMs int64 // one way: what it observes is this old, its actions arrive this much later (min 1)
+	// ClockSkewMs: the house's estimate of the server clock (Obs.NowMs, its timers) minus the real one. The
+	// live driver estimates the server clock from 1 s HTTP Date headers: tens of ms off, differently per house.
+	ClockSkewMs int64
 }
 
 // Award presets an auction result (skips the auction): used to replay a recorded game.
@@ -25,10 +28,14 @@ type Award struct {
 // Options of a run.
 type Options struct {
 	Seed       int64
-	MapVisible bool    // true: every store's zones are known from the start (the server has map data)
-	HideTicks  bool    // true: strategies are not told the game length (Settings.PlayingTicks stays 0)
-	Trace      bool    // record every tick's balances, scores, ratings and stock
-	Awards     []Award // if set, no auction: these houses own these stores at these prices
+	MapVisible bool // true: every store's zones are known from the start (the server has map data)
+	HideTicks  bool // true: strategies are not told the game length (Settings.PlayingTicks stays 0)
+	Trace      bool // record every tick's balances, scores, ratings and stock
+	// JitterMs: every message (an observation, an action reaching the server, its result) takes a random
+	// 0..JitterMs on top of the house's latency, in order. On the real server the response times of 20
+	// houses hitting it at once vary by tens of ms, so which house is first to a round changes every time.
+	JitterMs int64
+	Awards   []Award // if set, no auction: these houses own these stores at these prices
 }
 
 // HouseResult is the outcome for one house.
@@ -93,6 +100,7 @@ const (
 	evTimer
 	evArrive
 	evResult
+	evBroadcast
 )
 
 type event struct {
@@ -119,11 +127,21 @@ type runner struct {
 	zoneFull   []core.Zone
 	sawPar     bool
 	trace      []TickTrace
+	srv        *rand.Rand // server timing noise, apart from the auction order
 }
 
 const (
 	maxCallsPerWindow = 64 // Act calls a house gets between two server broadcasts
 	detectDelayMs     = 50 // noticing PLAYING at tick 0 takes a state poll
+	bidMarginMs       = 25 // the live driver's margin over the bid cooldown (live/driver.go worker)
+	// The real server's auction poll does work before its effects are seen (measured with arena/botlog.py
+	// --rounds: auction events reach the bots within about ±10 ms of the round start + k x 250 ms):
+	// opening a round takes openDelay after the scheduled poll, a broadcast leaves snapDelay after the poll
+	// or after the opening. Without them a bid timed for a poll boundary (T-500 ms) always misses that
+	// poll's broadcast here, while on the server it is a coin toss.
+	openDelayMinMs, openDelayMaxMs = 4, 16
+	snapDelayMinMs, snapDelayMaxMs = 1, 7
+	restMinMs, restMaxMs           = 10, 60 // server time of a REST read while 20 houses hit it at once
 )
 
 // Run plays one game and returns the result. The same inputs give the same result.
@@ -140,12 +158,14 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 		if lat < 1 {
 			lat = 1
 		}
-		hs[i] = &house{idx: i, name: h.Name, strat: h.Strategy, lat: lat}
+		hs[i] = &house{idx: i, name: h.Name, strat: h.Strategy, lat: lat, skew: h.ClockSkewMs, bidSent: -1e9}
 	}
 	g := newGame(m, cfg, hs)
 	rn := &runner{g: g, opt: opt}
 	rn.prepare()
 	rng := rand.New(rand.NewSource(opt.Seed))
+	rn.srv = rand.New(rand.NewSource(opt.Seed ^ 0x5e5e5e))
+	between := func(lo, hi int64) int64 { return lo + rn.srv.Int63n(hi-lo+1) }
 
 	// LOBBY: every strategy sees the world once.
 	lobby := rn.snapshot()
@@ -163,8 +183,9 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 	} else {
 		g.phase = core.Auction
 		rn.au = newAuction(g, rng)
+		rn.au.openDelay = func() int64 { return between(openDelayMinMs, openDelayMaxMs) }
 		rn.au.poll(g, rn.now) // opens the first round or batch
-		rn.broadcast(core.WhyAuction, 0)
+		rn.push(event{at: rn.now + rn.au.opened + between(snapDelayMinMs, snapDelayMaxMs), kind: evBroadcast, gen: 1})
 		rn.push(event{at: rn.now + cfg.AuctionPollIntervalMs, kind: evPoll})
 	}
 
@@ -178,9 +199,17 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 				continue
 			}
 			if rn.au.dirty {
-				rn.broadcast(core.WhyAuction, 0)
+				ev := event{at: rn.now + max(rn.au.opened, 0) + between(snapDelayMinMs, snapDelayMaxMs), kind: evBroadcast}
+				if rn.au.opened >= 0 {
+					ev.gen = 1 // a round opened
+				}
+				rn.push(ev)
 			}
 			rn.push(event{at: rn.now + cfg.AuctionPollIntervalMs, kind: evPoll})
+		case evBroadcast:
+			if g.phase == core.Auction && rn.au.dirty {
+				rn.broadcastAuction(e.gen == 1)
+			}
 		case evTick:
 			g.step()
 			if opt.Trace {
@@ -207,7 +236,7 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 			for i, a := range e.acts {
 				ress[i] = g.apply(h, a, rn.now, rn.au)
 			}
-			rn.push(event{at: rn.now + h.lat, kind: evResult, h: e.h, ress: ress})
+			rn.push(event{at: rn.deliver(&h.resAt, rn.now+h.lat), kind: evResult, h: e.h, ress: ress})
 		case evResult:
 			h := hs[e.h]
 			h.results = append(h.results, e.ress...)
@@ -290,11 +319,30 @@ func (rn *runner) startPlaying() {
 func (rn *runner) broadcast(why core.Why, extraDelay int64) {
 	snap := rn.snapshot()
 	for _, h := range rn.g.houses {
-		rn.push(event{at: rn.now + h.lat + extraDelay, kind: evObserve, h: h.idx, why: why, pub: snap})
+		rn.push(event{at: rn.deliver(&h.obsAt, rn.now+h.lat+extraDelay), kind: evObserve, h: h.idx, why: why, pub: snap})
 	}
 	if rn.au != nil {
 		rn.au.dirty = false
 	}
+}
+
+// broadcastAuction: the auction state as the houses get it. When a round opens, the live driver sees it
+// only after one or two REST round trips: the closed event before it makes it fetch the leaderboard (and,
+// with no round open, poll the game state); at the auction's start it fetches its balance and the
+// leaderboard. Measured with arena/botlog.py --rounds: a round's first event is handled ~80 ms after it opened.
+func (rn *runner) broadcastAuction(opened bool) {
+	snap := rn.snapshot()
+	for _, h := range rn.g.houses {
+		at := rn.now + h.lat
+		if opened {
+			trips := 1 + rn.srv.Intn(2)
+			for k := 0; k < trips; k++ {
+				at += 2*h.lat + restMinMs + rn.srv.Int63n(restMaxMs-restMinMs+1)
+			}
+		}
+		rn.push(event{at: rn.deliver(&h.obsAt, at), kind: evObserve, h: h.idx, why: core.WhyAuction, pub: snap})
+	}
+	rn.au.dirty = false
 }
 
 func (rn *runner) snapshot() *pub {
@@ -394,7 +442,7 @@ func (rn *runner) callAct(h *house, why core.Why, observeOnly bool) {
 	}
 	v := h.view
 	o := &h.obs
-	o.Why, o.Phase, o.Tick, o.NowMs = why, v.phase, v.tick, rn.now
+	o.Why, o.Phase, o.Tick, o.NowMs = why, v.phase, v.tick, rn.now+h.skew
 	o.Me, o.Balance = h.name, h.balance
 	cfg := &g.cfg
 	o.Set = core.Settings{StartingBalance: cfg.StartingBalance, RoundSeconds: cfg.AuctionRoundDurationSeconds,
@@ -446,14 +494,43 @@ func (rn *runner) callAct(h *house, why core.Why, observeOnly bool) {
 	}
 	h.timerGen++
 	if wake > 0 {
+		wake -= h.skew // its clock -> the server's
 		if wake <= rn.now {
 			wake = rn.now + 1
 		}
 		rn.push(event{at: wake, kind: evTimer, h: h.idx, gen: h.timerGen})
 	}
-	if len(acts) > 0 {
-		rn.push(event{at: rn.now + h.lat, kind: evArrive, h: h.idx, acts: append([]core.Action(nil), acts...)})
+	// The live driver sends a bid no sooner than the cooldown + 25 ms after its previous one (it waits rather
+	// than be refused), and actions in order: what follows a held bid waits with it.
+	at, batch := rn.now, []core.Action(nil)
+	for _, a := range acts {
+		if a.Kind == core.Bid {
+			if next := h.bidSent + g.cfg.AuctionBidCooldownMs + bidMarginMs; next > at {
+				if len(batch) > 0 {
+					rn.push(event{at: rn.deliver(&h.actAt, at+h.lat), kind: evArrive, h: h.idx, acts: batch})
+					batch = nil
+				}
+				at = next
+			}
+			h.bidSent = at
+		}
+		batch = append(batch, a)
 	}
+	if len(batch) > 0 {
+		rn.push(event{at: rn.deliver(&h.actAt, at+h.lat), kind: evArrive, h: h.idx, acts: batch})
+	}
+}
+
+// deliver: when a message sent to arrive at `at` arrives, with jitter and after the previous one of its stream.
+func (rn *runner) deliver(last *int64, at int64) int64 {
+	if rn.opt.JitterMs > 0 {
+		at += rn.srv.Int63n(rn.opt.JitterMs + 1)
+	}
+	if at < *last {
+		at = *last
+	}
+	*last = at
+	return at
 }
 
 // safeAct: a strategy that panics loses its move, not the game.
