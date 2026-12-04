@@ -42,15 +42,15 @@ def summarize(path: Path) -> str:
             if not data.get("OK"):
                 refused[f"{name}:{data.get('Code') or data.get('Msg', '')[:40]}"] += 1
                 continue
-            if name == "Bid":
+            if name == "bid":
                 bids_ok.append(a.get("Amount", 0))
-            elif name == "Sign":
+            elif name == "sign":
                 sign_cost += a.get("Price", 0) * a.get("Qty", 0) * a.get("Dur", 0)
                 sign_units += a.get("Qty", 0) * a.get("Dur", 0)
                 signs_by_tick[tick] += 1
                 if first_sign_tick is None:
                     first_sign_tick = tick
-            elif name == "Cancel":
+            elif name == "cancel":
                 cancels += 1
         elif kind == "event" and name == "auction" and isinstance(data, dict) and data.get("status") == "CLOSED":
             wins.append((data.get("storeName"), data.get("currentLeader"), data.get("currentHighBid"), data.get("winOutcome")))

@@ -1,0 +1,34 @@
+"""Build one of our Go commands (bot/cmd/<name>) with the arena toolchain and run it in bot/.
+
+    python3 arena/gorun.py league --lineup spice:1+vanilla-opus:19 --games 2000
+    python3 arena/gorun.py tune --generations 30
+
+On the lab every --grid parameter becomes a flag: --grid games=500 -> --games 500, --grid ticks=50,300 -> --ticks …
+(a lineup uses + between entries, since the lab splits grid values on commas). $LAB_CPUS sizes the worker pool.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import toolchain  # noqa: E402
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    name, args = sys.argv[1], sys.argv[2:]
+    exe = toolchain.build_go(toolchain.REPO / "bot", f"./cmd/{name}", toolchain.tools_dir() / "bin" / f"{os.getpid()}" / name)
+    for k, v in sorted(os.environ.items()):
+        if k.startswith("LAB_PARAM_"):
+            args += [f"--{k[10:].lower().replace('_', '-')}", v]
+    print(f"[gorun] {name} {' '.join(args)}", flush=True)
+    return subprocess.call([str(exe), *args], cwd=toolchain.REPO / "bot")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

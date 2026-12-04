@@ -42,7 +42,7 @@ func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(s string) error { *m = append(*m, s); return nil }
 
 func main() {
-	lineup := flag.String("lineup", "baseline:20", "strategy[@params.json][:count],… — the first entry is \"us\"")
+	lineup := flag.String("lineup", "baseline:20", "strategy[@params.json][:count],… (or + between entries) — the first entry is \"us\"")
 	games := flag.Int("games", 100, "games to play")
 	seed := flag.Int64("seed", 1, "seed of the first game")
 	mapFile := flag.String("map", "", "map JSON (core.MapDef); default: the organizers' Default map")
@@ -248,7 +248,7 @@ func main() {
 
 func parseLineup(s string) ([]entry, error) {
 	var out []entry
-	for _, part := range strings.Split(s, ",") {
+	for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '+' }) {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue

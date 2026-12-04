@@ -55,6 +55,7 @@ func DefaultParams() Params {
 
 // Bot is the strategy state.
 type Bot struct {
+	sm   map[int64]core.Store // o.Stores by id, built once per Act call (speed only)
 	p    Params
 	seed int64
 
@@ -99,6 +100,7 @@ func (b *Bot) Report() map[string]float64 {
 }
 
 func (b *Bot) Act(o *core.Obs) ([]core.Action, int64) {
+	b.sm = nil
 	if b.startBalance == 0 {
 		b.startBalance = o.Set.StartingBalance
 		if b.startBalance == 0 {
@@ -200,6 +202,13 @@ func zoneMap(o *core.Obs) map[int64]core.Zone {
 	return m
 }
 
+func (b *Bot) storesOf(o *core.Obs) map[int64]core.Store {
+	if b.sm == nil {
+		b.sm = storeMap(o)
+	}
+	return b.sm
+}
+
 func storeMap(o *core.Obs) map[int64]core.Store {
 	m := make(map[int64]core.Store, len(o.Stores))
 	for _, s := range o.Stores {
@@ -210,9 +219,8 @@ func storeMap(o *core.Obs) map[int64]core.Store {
 
 // expectedCustomers of a store: during the auction assume every store of a zone ends up owned with equal
 // ratings; in play use the real ratings and owners.
-func expectedCustomers(o *core.Obs, st core.Store, playing bool) float64 {
+func expectedCustomers(o *core.Obs, stores map[int64]core.Store, st core.Store, playing bool) float64 {
 	zones := zoneMap(o)
-	stores := storeMap(o)
 	total := 0.0
 	for _, zid := range st.Zones {
 		z, ok := zones[zid]
@@ -257,7 +265,7 @@ func (b *Bot) storeValue(o *core.Obs, st core.Store) float64 {
 	cost := float64(minP) + float64(b.p.SupplyPremium)
 	p := float64(b.profitPrice(o, cost))
 	R := b.p.ElasticityK * avg
-	cust := expectedCustomers(o, st, false)
+	cust := expectedCustomers(o, b.storesOf(o), st, false)
 	units := cust * b.p.DemandPerCustomer * math.Max(0, 1-p/R)
 	if st.Shelf > 0 && units > float64(st.Shelf) {
 		units = float64(st.Shelf)
@@ -319,7 +327,7 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 	perSlot := budget / int64(maxStores-len(owned))
 
 	// Best store value on the map (for the quality filter), over the stores still for sale or open.
-	stores := storeMap(o)
+	stores := b.storesOf(o)
 	best := 0.0
 	for _, s := range o.Stores {
 		if s.Owner == "" {
@@ -463,7 +471,7 @@ func (b *Bot) storePrice(o *core.Obs, sid int64) int64 {
 	p := b.profitPrice(o, cost)
 
 	// Rivals' prices are public in some games: stay just below the zone average.
-	stores := storeMap(o)
+	stores := b.storesOf(o)
 	zones := zoneMap(o)
 	if st, ok := stores[sid]; ok {
 		var sum, n float64
@@ -566,7 +574,7 @@ func (b *Bot) supply(o *core.Obs) []core.Action {
 
 	cash := o.Balance - int64(float64(b.startBalance)*b.p.CashReserveFrac)
 	R := b.reservation(o)
-	stores := storeMap(o)
+	stores := b.storesOf(o)
 	var acts []core.Action
 	mine := append([]core.MyStore(nil), o.Mine...)
 	sort.Slice(mine, func(i, j int) bool { return mine[i].ID < mine[j].ID })
@@ -584,7 +592,7 @@ func (b *Bot) supply(o *core.Obs) []core.Action {
 		// Expected sales per tick at our price.
 		st := stores[ms.ID]
 		st.Rating = ms.Rating
-		cust := expectedCustomers(o, st, true)
+		cust := expectedCustomers(o, b.storesOf(o), st, true)
 		price := b.storePrice(o, ms.ID)
 		want := cust * b.p.DemandPerCustomer * math.Max(0, 1-float64(price)/R)
 		if e, ok := b.soldEst[ms.ID]; ok && b.stockouts[ms.ID] == 0 && e > 0 && e < want {
