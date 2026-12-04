@@ -53,6 +53,9 @@ type Params struct {
 	RepWeight float64 `json:"repWeight"`
 	// Ticks of future profit a rating point is credited with, at most (ratings saturate; keeps the discount sane).
 	RepHorizonCap int `json:"repHorizonCap"`
+	// ... and at most this fraction of the game's length (0 = no such limit): a rating lead fades as rivals
+	// climb too, more so in short games (league, card #20: 0.3 beats a fixed 100-tick cap at 50, 200 and 500 ticks).
+	RepHorizonGame float64 `json:"repHorizonGame"`
 	// Never price more than this fraction below the zone average.
 	MaxUndercut float64 `json:"maxUndercut"`
 	// Never price below unit cost x (1 + MinMargin).
@@ -119,7 +122,8 @@ func DefaultParams() Params {
 		WorkingCapitalTicks:  3,
 
 		RepWeight:       1,
-		RepHorizonCap:   100,
+		RepHorizonCap:   1000,
+		RepHorizonGame:  0.3,
 		MaxUndercut:     0.15,
 		MinMargin:       0.05,
 		ShieldFactor:    2,
@@ -165,7 +169,7 @@ func (p Params) validate() error {
 		p.AvgSmooth < 0, p.AvgSmooth > 1, p.ShieldFactor < 1, p.BufferAdjustTicks <= 0, p.MaxTranches < 1,
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
-		p.FirstStoreBudgetFrac > 1, p.RivalVolFactor < 0:
+		p.FirstStoreBudgetFrac > 1, p.RivalVolFactor < 0, p.RepHorizonGame < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

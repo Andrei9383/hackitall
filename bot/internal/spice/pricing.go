@@ -121,12 +121,16 @@ func (s *Spice) newSearch(o *core.Obs, ix *index, id int64, pl *plan) *search {
 		sr.carry = float64(ix.minPrice) // what a unit left on the shelf adds to the score at the end
 	}
 	sr.shield = !last
-	h := left - 1
-	if h > s.p.RepHorizonCap {
-		h = s.p.RepHorizonCap
+	// A rating point is credited with the ticks left, at most RepHorizonGame of the game and RepHorizonCap.
+	h := float64(left - 1)
+	if cap := float64(s.p.RepHorizonCap); h > cap {
+		h = cap
 	}
-	if h > 0 {
-		sr.h = float64(h)
+	if total, _ := s.m.totalTicks(o); s.p.RepHorizonGame > 0 && h > s.p.RepHorizonGame*float64(total) {
+		h = s.p.RepHorizonGame * float64(total)
+	}
+	if left > 1 && h > 0 {
+		sr.h = h
 	}
 	sr.vPerM = s.p.RepWeight * pl.dCdr
 
