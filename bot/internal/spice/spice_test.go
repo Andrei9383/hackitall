@@ -647,37 +647,52 @@ func TestRenewalKeepsTheFlowWithoutGap(t *testing.T) {
 }
 
 func TestNoContractPastTheEndOfTheGame(t *testing.T) {
-	for _, tc := range []struct {
-		tick    int64
-		maxDur  int
-		wantAny bool
-	}{{40, 5, true}, {47, 3, true}, {48, 2, true}, {49, 0, false}, {50, 0, false}} {
-		s := mustNew(t, "")
-		o := world()
-		o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = tc.tick, 5, 50
-		own(o, 1, 0, 45, 2, 3)
-		acts, _ := s.Act(o)
-		signs := kinds(acts, core.Sign)
-		if (len(signs) > 0) != tc.wantAny {
-			t.Errorf("tick %d: signs %v", tc.tick, signs)
-		}
-		for _, a := range signs {
-			if a.Dur > tc.maxDur || tc.tick+int64(a.Dur) > 50 || a.Dur < 2 {
-				t.Errorf("tick %d: contract of %d ticks ends after the game", tc.tick, a.Dur)
+	// The last contracts end at T+1 at most (EndOverrun: the refund value of a live contract counts in the
+	// score), and only when the penalty is below 50 %; without the overrun they end at T.
+	for _, overrun := range []bool{true, false} {
+		for _, tc := range []struct {
+			tick    int64
+			maxDur  int
+			wantAny bool
+		}{{40, 5, true}, {47, 4, true}, {48, 3, true}, {49, 0, false}, {50, 0, false}} {
+			params := `{"endOverrun": false}`
+			if overrun {
+				params = ""
+			}
+			s := mustNew(t, params)
+			o := world()
+			o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = tc.tick, 5, 50
+			own(o, 1, 0, 45, 2, 3)
+			acts, _ := s.Act(o)
+			signs := kinds(acts, core.Sign)
+			if (len(signs) > 0) != tc.wantAny {
+				t.Errorf("tick %d: signs %v", tc.tick, signs)
+			}
+			end := int64(50)
+			if overrun {
+				end = 51
+			}
+			for _, a := range signs {
+				if a.Dur > 5 || tc.tick+int64(a.Dur) > end || a.Dur < 2 {
+					t.Errorf("overrun %v, tick %d: contract of %d ticks ends after %d", overrun, tc.tick, a.Dur, end)
+				}
 			}
 		}
 	}
 }
 
-func TestStaleQueuedContractIsCancelledAndDrillAvoided(t *testing.T) {
+func TestMissedQueuedContract(t *testing.T) {
+	// A long contract that missed its activation is kept (cancelling it now costs the same penalty as
+	// cancelling it at the end, and it may still activate), but it is no longer counted as supply: the
+	// replacement goes to another drill, and the drill that queued us is avoided and gets a higher offer later.
 	s := mustNew(t, "")
 	o := world()
 	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 3, 5, 50
 	own(o, 1, 0, 133, 2, 3)
 	o.Contracts = []core.Contract{contractOf(7, 1, 100, 5, -1, 7)} // submitted after tick 2, still queued after tick 3
 	acts, _ := s.Act(o)
-	if c := kinds(acts, core.Cancel); len(c) != 1 || c[0].Contract != 7 {
-		t.Fatalf("a short contract that missed its activation must be cancelled: %v", acts)
+	if c := kinds(acts, core.Cancel); len(c) != 0 {
+		t.Fatalf("a contract that can still deliver 3 times is an option, not a loss: %v", acts)
 	}
 	signs := kinds(acts, core.Sign)
 	if len(signs) == 0 {
@@ -687,6 +702,16 @@ func TestStaleQueuedContractIsCancelledAndDrillAvoided(t *testing.T) {
 		if a.Supplier == 1 {
 			t.Fatalf("replacement on the drill that left us queued: %+v", a)
 		}
+	}
+	if s.sx.bump[1] != 2 {
+		t.Fatalf("queued at +1: the next offer there is +2, got bump %d", s.sx.bump[1])
+	}
+	// Two ticks later it can deliver once at most: worthless, cancelled.
+	s.Act(&core.Obs{Phase: core.Playing}) // (no-op call)
+	o.Tick = 5
+	acts, _ = s.Act(o)
+	if c := kinds(acts, core.Cancel); len(c) != 1 || c[0].Contract != 7 {
+		t.Fatalf("a queued contract that can deliver once at most is cancelled: %v", acts)
 	}
 	// A fresh queued contract (first activation still ahead) is left alone and counts as flow.
 	s = mustNew(t, "")

@@ -10,7 +10,7 @@
 [project]
 merge  = "auto"
 submit = ["check"]              # what `lab submit` runs; add "preview" once there is a web app (package.json)
-main   = []                     # ["preview"] = the shared app at app.<domain>, rebuilt after every merge
+main   = ["preview"]            # the shared app at app.<domain> (viz/, card #40), rebuilt after every merge
 check  = "check"
 
 [runs.check]
@@ -18,9 +18,9 @@ setup   = "set -e; if [ -f package.json ]; then npm ci --no-audit --no-fund; fi;
 cmd     = "if [ -f package.json ]; then npm test; fi; if [ -d tests ]; then .venv/bin/python -m pytest -q tests; fi"
 timeout = "15m"
 
-[runs.preview]
-setup   = "set -e; if [ -f package.json ]; then npm ci --no-audit --no-fund; fi"
-cmd     = "npm start"               # must listen on $HOST:$PORT (both set by the lab)
+[runs.preview]                      # viz/: the team's visual app (leaderboards, wall of games, replays, tuner); see viz/README.md
+setup   = "set -e; (cd viz && npm ci --no-audit --no-fund && npm run build)"
+cmd     = "cd viz && npm start"     # listens on $HOST:$PORT (both set by the lab); builds bot/cmd/league with the arena toolchain
 keep    = true
 
 [runs.train]
@@ -51,7 +51,8 @@ timeout = "20m"
 
 [runs.league]                       # simulated games on the fast engine (bot/cmd/league): thousands per minute
 setup   = "python3 arena/toolchain.py >/dev/null"
-cmd     = "python3 arena/gorun.py league"   # --grid names become flags: lineup (use + between entries), games, ticks, scenarios, seed
+cmd     = "python3 arena/gorun.py league --game-lines 300"   # --grid names become flags: lineup (use + between entries), games, ticks, scenarios, seed
+                                    # --game-lines: the first 300 games also go to viz/ (wall of games, ghosts, replays), ~3 KB each
 needs   = "cpu"
 cpus    = 8
 mem     = "4G"

@@ -589,3 +589,6 @@ func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 		b.dead = true
 	}
 }
+
+// maxInt64 is used by supply.go.
+func maxInt64(a, b int64) int64 { return max(a, b) }
