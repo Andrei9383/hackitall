@@ -272,11 +272,12 @@ def main() -> int:
     rng.shuffle(houses)
     creds = {c["name"]: c for c in srv.call("POST", "/admin/teams/named-bulk", {"names": [h[0] for h in houses]})}
 
-    game = srv.call("POST", "/admin/game/init", {
+    init = {
         "name": f"arena seed {a.seed}", "tickIntervalMs": a.tick_ms, "playingTicks": a.ticks,
         "auctionRoundDurationSeconds": a.round_s, "startingBalance": a.balance,
         "participatingTeamIds": [creds[h[0]]["id"] for h in houses], "mapId": map_id, "auctionStrategy": a.auction,
-        **game_settings})
+        **game_settings}
+    game = srv.call("POST", "/admin/game/init", init)
     gid = game["gameId"]
     srv.call("POST", f"/admin/game/{gid}/publish")
     settings = srv.call("GET", f"/admin/game/{gid}/status")
@@ -321,7 +322,7 @@ def main() -> int:
 
     results = srv.call("GET", f"/admin/game/{gid}/results")
     (out / "results.json").write_text(json.dumps({"houses": [{"name": n, "kind": k, "flags": f} for n, k, f in houses],
-                                                  "results": results}, indent=1))
+                                                  "init": init, "results": results}, indent=1))
     standings = results["standings"]
     kinds = {n: k for n, k, _ in houses}
     lb = srv.call("GET", "/leaderboard", key=SPECTATOR_KEY)
