@@ -58,11 +58,25 @@ func main() {
 	latency := flag.String("latency", "20-120", "one-way latency per house, ms: min-max")
 	mapVisible := flag.Bool("map-visible", false, "every store's zones are known before the auction")
 	hideTicks := flag.Bool("hide-ticks", false, "strategies are not told the game length")
+	preset := flag.String("preset", "", "arena = the settings of arena/arena.py runs (2 s auction rounds, 200 ms ticks, game length "+
+		"not told): use it to compare with real-engine results; finals = what the organizers announced (10 s rounds, 2 s ticks, "+
+		"game length not told)")
 	workers := flag.Int("workers", 0, "parallel games (default $LAB_CPUS, else all cores)")
 	out := flag.String("out", "", "write one JSON line per game to this file")
 	var sets multi
 	flag.Var(&sets, "set", "game setting override, repeatable: name=value with the names of POST /admin/game/init")
 	flag.Parse()
+	switch *preset {
+	case "":
+	case "arena":
+		sets = append([]string{"auctionRoundDurationSeconds=2", "tickIntervalMs=200"}, sets...)
+		*hideTicks = true
+	case "finals":
+		sets = append([]string{"auctionRoundDurationSeconds=10", "tickIntervalMs=2000", "auctionStrategy=SEQUENTIAL"}, sets...)
+		*hideTicks = true
+	default:
+		fatal(fmt.Errorf("--preset %q: want arena or finals", *preset))
+	}
 
 	entries, err := parseLineup(*lineup)
 	if err != nil {
@@ -249,7 +263,11 @@ func main() {
 		}
 	}
 
-	fmt.Printf("%d games in %.1fs on %d workers (%.0f games/s)\n\n", *games, elapsed.Seconds(), n, float64(*games)/elapsed.Seconds())
+	fmt.Printf("%d games in %.1fs on %d workers (%.0f games/s)\n", *games, elapsed.Seconds(), n, float64(*games)/elapsed.Seconds())
+	if r := results[0]; r != nil {
+		fmt.Printf("settings: %d ticks x %d ms, auction %s %d s rounds, game length told: %v, map visible: %v\n\n",
+			r.Config.PlayingTicks, r.Config.TickIntervalMs, r.Config.AuctionStrategy, r.Config.AuctionRoundDurationSeconds, !*hideTicks, *mapVisible)
+	}
 	fmt.Printf("%-28s %6s %10s %8s %6s %6s %6s %7s %8s %7s %7s\n", "strategy", "n", "score", "±95%", "rank", "win%", "dnq%", "stores", "auction", "rating", "vs best")
 	for _, k := range order {
 		a := stats[k]
