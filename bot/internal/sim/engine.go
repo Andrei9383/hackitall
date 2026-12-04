@@ -99,6 +99,11 @@ type house struct {
 	name     string
 	strat    core.Strategy
 	lat      int64
+	skew     int64 // its clock minus the server's
+	bidSent  int64 // driver: when it last sent a bid (server time), -1e9 before the first
+	obsAt    int64 // last delivery of each message stream (they stay in order)
+	actAt    int64
+	resAt    int64
 	balance  int64
 	revenue  int64
 	owned    []int
