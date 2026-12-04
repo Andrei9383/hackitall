@@ -1,9 +1,9 @@
 # Map suite
 
 We are scored on **3 maps we have never seen** (all different from Default, one per round). Tuning on one map
-over-fits it. The map suite has 68 named maps that together cover every way a map can differ.
+over-fits it. The map suite has 84 named maps that together cover every way a map can differ.
 A bot change is judged on all of them, and the per-map table shows **where** it breaks, not only the mean.
-Cards #29, #30, #31. Co-designed with andrei/neon (`bridge-pump`, `one-drill-scarce`, `mixed-density`, the dead-store fix, `real-17`..`real-24`).
+Cards #29, #30, #31, #32. Co-designed with andrei/neon (`bridge-pump`, `one-drill-scarce`, `mixed-density`, the dead-store fix, `real-17`..`real-24`, `finals40-01`..`finals40-16`).
 
 - Code: `bot/internal/mapgen/suite.go` (`Suite()`, `BuildSpec`, `Validate` = the server's upload rules, `Describe`).
 - Files: `bot/maps/suite/<name>.json` (simulator, `core.MapDef`) and `<name>.zip` (server upload), variant 1.
@@ -17,7 +17,9 @@ Cards #29, #30, #31. Co-designed with andrei/neon (`bridge-pump`, `one-drill-sca
 cd bot
 go run ./cmd/mapgen --suite list                         # the catalogue with numbers (below)
 go run ./cmd/league --lineup spice:1,vanilla-opus-v2:5,vanilla-gemini-v2:5,baseline:3,whale:2,sniper:2,filler:2 \
-   --suite realistic,likely --games 240 --ticks 100      # 10 variants of each map; per-map table for "us"
+   --suite finals40 --games 160 --ticks 500              # primary Sunday benchmark (40 stores, ~500 ticks; also test 200 & 800)
+go run ./cmd/league --lineup spice:1,vanilla-opus-v2:5,vanilla-gemini-v2:5,baseline:3,whale:2,sniper:2,filler:2 \
+   --suite realistic,likely --games 240 --ticks 100      # broader store-count variety
 go run ./cmd/league --lineup spice:1,baseline:19 --suite likely,trap --games 200   # tags and names mix
 go run ./cmd/mapgen --suite hub,supply --variant 4 --dir /tmp/v4   # other instances as files
 ```
@@ -35,8 +37,9 @@ Game settings (ticks, max stores, balance, demand parameters) are separate from 
 
 ## Tags
 
-**Tune on `realistic,likely`** (32 plausible maps). The final maps are not expected to be extreme. Use the other
-tags as a regression check: a change may not *break* them, but it should not be tuned on them.
+**Tune primarily on `finals40`** (16 diverse **exact 40-store** playable maps at `T = 500`, plus `200`/`800` bounds — organizers confirmed exact 40 stores, max 2/team, SEQUENTIAL, `publicStoreVisibility = false`, `playingTicks ≈ 500`), and cross-check on **`realistic,likely`** (32 maps across varied store counts). Use the other tags as regression checks: a change may not *break* them, but should not be tuned on them.
+
+- **finals40**: 16 diverse, non-extreme playable maps with **exactly 40 stores** each (`scarcity ≈ 1.0` for 20 houses — zero surplus stores). Spans organizer baseline, compact/high-pop scale, mildly & tightly contested supply (`cap/d` 0.50–1.83), 3-tier drills, higher/lower wholesale prices (14 / 34), metro core + suburbs, 3/4-zone crossroads, zero-overlap, duopoly/triopoly (2.6/zone) vs crowded (5.5/zone), tighter (1.35t) & roomy (3.5t) shelves, and 4–12 drills.
 
 - **realistic**: 24 playable maps for a ~20-house room. `real-01`..`real-16` are draws of the generator's knobs
   near Default (14–26 players, 2.5–3.5 stores/player, 3–5 stores/zone, 10–35 % multi-zone, 5–10 drills at
@@ -145,6 +148,22 @@ tags as a regression check: a change may not *break* them, but it should not be 
 | `real-22` | realistic | crossroads overlap: 56 stores, ~4.5/zone, 55/30/12/3 % 1–4 zone stores, 8 equal-cap drills @ 21 ± 25 %, capacity ×0.90 | plausible final using the generator's 3- and 4-zone crossroads stores: super-store valuation and shared-shelf pricing |
 | `real-23` | realistic | tight-normal shelves & few drills: 52 stores, ~3.5/zone, shelves ≈ 1.35 ticks of demand, 4 drills @ 23 ± 18 %, capacity ×0.75 | plausible final with leaner shelves and fewer larger drills: overflow/stockout discipline and chunking under moderate contention |
 | `real-24` | realistic | duopoly-leaning & roomy shelves: 50 stores, ~2.5/zone, shelves ≈ 3.5 ticks of demand, 12 drills @ 20 ± 25 %, capacity ×1.15 | plausible final with small 2–3 store zones, roomy shelves for buffering, and many drills to split across |
+| `finals40-01` | finals40 | 40-store organizer baseline: ~4/zone, 79/21 % 1/2-zone, 6,700 people, 7 drills @ 22 ± 20 %, capacity ×1.13 | confirmed finals baseline (40 stores, 20 houses => scarcity ≈ 1.0): zero surplus stores, DNQ & bidding balance |
+| `finals40-02` | finals40 | 40-store compact population: ~4/zone, 4,700 people (~14p pop scale), 7 drills @ 22 ± 20 %, capacity ×1.13 | 40-store finals with lower population: 100k starting cash matters more relative to operating profit |
+| `finals40-03` | finals40 | 40-store high-pop metro: ~4/zone, 8,200 people (~410/house), 7 drills @ 22 ± 20 %, capacity ×1.10 | 40-store finals with heavy demand: operating profit dominates 100k start cash fast; store quality beats thrift |
+| `finals40-04` | finals40 | 40-store mildly contested supply: ~3.8/zone, 25 % two-zone, 6,700 people, 7 drills @ 22 ± 20 %, capacity ×0.55 (cap/d ≈ 0.61) | 40-store finals where cheap drills genuinely fill up: offer premiums and overlap renewal matter without starving the map |
+| `finals40-05` | finals40 | 40-store tight-contested supply: ~4/zone, 6,400 people, 6 drills @ 21 ± 22 %, capacity ×0.45 (cap/d ≈ 0.50) | 40-store finals under tight-normal drill contention: dynamic offer escalation, tranche sizing, and queue discipline |
+| `finals40-06` | finals40 | 40-store abundant supply: ~4/zone, 6,700 people, 8 drills @ 22 ± 20 %, capacity ×1.65 (cap/d ≈ 1.83) | 40-store finals with zero queue friction: pure auction valuation, long-game reputation warfare, and shelf sizing |
+| `finals40-07` | finals40 | 40-store tiered drills: ~4/zone, 6,700 people, 8 drills in 3 bands (2 @ 15, 3 @ 22, 3 @ 30), capacity ×0.68 (cap/d ≈ 0.75) | 40-store finals with tiered wholesale costs: winning cheap 15-credit drill slots pays big while 30-credit drills stay profitable |
+| `finals40-08` | finals40 | 40-store higher wholesale cost: ~3.8/zone, 6,500 people, 7 drills @ 34 ± 20 % (R ≈ 100), capacity ×1.05 | 40-store finals with ~1.5× higher spice cost: tick-0 duration ramping (maxDur ≈ 50 at T=500) and auction/working-capital tradeoff |
+| `finals40-09` | finals40 | 40-store lower wholesale cost: ~3.8/zone, 5,800 people, 6 drills @ 14 ± 20 % (R ≈ 42), capacity ×1.05 | 40-store finals with cheaper spice and tighter margins: auction thrift and low offer premiums |
+| `finals40-10` | finals40 | 40-store metro core + suburbs: ~4/zone, 7,200 people with 3 rich downtown zones (~3–5× outer suburbs), 25 % two-zone | 40-store finals with uneven city geography: population-weighted store valuation in a zero-surplus auction |
+| `finals40-11` | finals40 | 40-store crossroads overlap: ~4.5/zone, 55/30/12/3 % 1–4 zone stores, 6,700 people, 8 equal-cap drills @ 21 ± 25 %, capacity ×0.92 | 40-store finals with 3- and 4-zone crossroads super-stores: high-value bidding and multi-zone shared-shelf pricing |
+| `finals40-12` | finals40 | 40-store clean single-zone: 10 zones × 4 stores, no multi-zone overlap, 6,700 people (PopVar 45 %), 7 drills @ 22 ± 20 % | 40-store finals with zero overlap: pure zone-population valuation and clean per-zone rating competition |
+| `finals40-13` | finals40 | 40-store duopoly/triopoly districts: ~2.6/zone (~18 small zones), 18 % two-zone, 6,400 people, 7 drills @ 22 ± 20 %, capacity ×1.00 | 40-store finals with small 2–3 store zones: intense head-to-head rating battles and Rating-Lock Blitz at T=500 |
+| `finals40-14` | finals40 | 40-store crowded districts: ~5.5/zone (~9 large zones), 28 % two-zone, 6,800 people, 8 drills @ 22 ± 20 %, capacity ×1.05 | 40-store finals with 5–6 rivals per zone: weaker single-store zone-average influence and slower rating leverage |
+| `finals40-15` | finals40 | 40-store tighter shelves & few drills: ~3.8/zone, shelves ≈ 1.35 ticks of demand, 4 drills @ 23 ± 18 %, capacity ×0.78 | 40-store finals with leaner shelves and 4 big drills: overflow/stockout discipline and chunking under moderate contention |
+| `finals40-16` | finals40 | 40-store roomy shelves & many drills: ~3.5/zone, shelves ≈ 3.5 ticks of demand, 12 random-cap drills @ 20 ± 30 %, capacity ×1.15 | 40-store finals with roomy shelves for buffering and 12 varied drills to rank and split across |
 
 ## Numbers (variant 1)
 
@@ -220,6 +239,22 @@ real-21            realistic           18     58    7    7600    11986  1.05   1
 real-22            realistic           20     56    8    6800    10160  1.00   18–26        63    25     0     0   190–430  
 real-23            realistic           18     52    4    6600     8216  0.83   20–22        63    11     0     0   130–510  
 real-24            realistic           24     50   12    6400    12218  1.27   17–24        64     9     0     0   300–1500 
+finals40-01        finals40            12     40    7    6700    12568  1.25   18–25        64     8     0     0   410–750  
+finals40-02        finals40            12     40    7    4700     8816  1.25   19–26        69     8     0     0   260–530  
+finals40-03        finals40            13     40    7    8200    14975  1.22   19–25        64    10     0     0   430–890  
+finals40-04        finals40            13     40    7    6700     6117  0.61   18–25        65    10     0     0   330–690  
+finals40-05        finals40            12     40    6    6400     4782  0.50   17–24        66     9     0     0   350–740  
+finals40-06        finals40            12     40    8    6700    18352  1.83   18–26        63     9     0     0   370–830  
+finals40-07        finals40            12     40    8    6700     7560  0.75   14–29        69     9     0     0   400–750  
+finals40-08        finals40            13     40    7    6500    11328  1.16   28–36        94    10     0     0   330–670  
+finals40-09        finals40            13     40    6    5800    10110  1.16   12–16        43     8     0     0   320–580  
+finals40-10        finals40            13     40    7    7200    11354  1.05   19–26        66    10     0     0   180–1280 
+finals40-11        finals40            14     40    8    6700    10232  1.02   17–26        64    18     0     0   310–690  
+finals40-12        finals40            10     40    7    6700    11677  1.16   18–26        67     0     0     0   380–940  
+finals40-13        finals40            18     40    7    6400    10624  1.11   18–25        68     7     0     0   270–480  
+finals40-14        finals40             9     40    8    6800    11853  1.16   19–26        72    11     0     0   500–1030 
+finals40-15        finals40            13     40    4    6600     8546  0.86   22–27        71     9     0     0   150–680  
+finals40-16        finals40            14     40   12    6600    12599  1.27   15–21        56     9     0     0   490–1600 
 ```
 
 ## Relation to #9 (map + scenario generator)

@@ -86,4 +86,29 @@ func TestSuiteTraits(t *testing.T) {
 			t.Errorf("%s should be a clean playable map: %+v", e.Name, p)
 		}
 	}
+	// Confirmed finals40 pack: 16 diverse, non-extreme maps with EXACTLY 40 stores each.
+	f40, err := SelectSuite("finals40")
+	if err != nil || len(f40) != 16 {
+		t.Fatalf("finals40 tag: got %d (err %v), want 16", len(f40), err)
+	}
+	for _, e := range f40 {
+		for v := int64(1); v <= 3; v++ {
+			p := Describe(e.Build(v))
+			if p.Stores != 40 || p.DeadStores != 0 || p.EmptyZones != 0 || p.MonopolyZones != 0 {
+				t.Errorf("%s v%d must have exactly 40 clean stores: %+v", e.Name, v, p)
+			}
+		}
+	}
+	if p := get("finals40-04"); p.CapacityRatio < 0.55 || p.CapacityRatio > 0.70 {
+		t.Errorf("finals40-04 should be mildly contested: %+v", p)
+	}
+	if p := get("finals40-05"); p.CapacityRatio < 0.42 || p.CapacityRatio > 0.58 {
+		t.Errorf("finals40-05 should be tight-contested: %+v", p)
+	}
+	if p := get("finals40-08"); p.AvgPrice < 28 || p.AvgPrice > 42 {
+		t.Errorf("finals40-08 should have higher wholesale cost: %+v", p)
+	}
+	if p := get("finals40-09"); p.AvgPrice < 10 || p.AvgPrice > 18 {
+		t.Errorf("finals40-09 should have lower wholesale cost: %+v", p)
+	}
 }

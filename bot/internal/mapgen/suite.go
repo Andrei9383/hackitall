@@ -544,7 +544,8 @@ func Suite() []SuiteMap {
 			Stresses: "rounding to zero: zero customers, zero willing demand, 1-unit orders",
 			Build:    spec("minimal", with(org(8), func(s *Spec) { s.Population = 100; s.ShelfMin = 1 }))},
 	}
-	return append(entries, realisticMaps()...)
+	entries = append(entries, realisticMaps()...)
+	return append(entries, finals40Maps()...)
 }
 
 // realisticMaps: 24 playable maps for a ~20-house room. real-01..real-16 are draws of the organizers'
@@ -655,6 +656,150 @@ func realisticMaps() []SuiteMap {
 			})},
 	}
 	return append(out, themed...)
+}
+
+// finals40Maps: 16 diverse, non-extreme playable maps with EXACTLY 40 stores (confirmed by SAP organizers
+// for the 3 Sunday final rounds, max 2 stores/team => scarcity ≈ 1.0 for ~20 teams, playingTicks ≈ 500).
+// Primary benchmark & tuning pack for #16/#19/#20/#21.
+func finals40Maps() []SuiteMap {
+	return []SuiteMap{
+		{Name: "finals40-01", Tags: []string{"finals40"},
+			Desc:     "40-store organizer baseline: ~4/zone, 79/21 % 1/2-zone, 6,700 people, 7 drills @ 22 ± 20 %, capacity ×1.13",
+			Stresses: "confirmed finals baseline (40 stores, 20 houses => scarcity ≈ 1.0): zero surplus stores, DNQ & bidding balance",
+			Build: spec("finals40-01", Spec{
+				Stores: 40, TargetPerZone: 4.0, ZonesPerStore: []float64{0.79, 0.21},
+				Population: 6700, PopVariation: 0.37, Drills: orgDrills(7, 22, 0.2), CapacityMult: 1.13,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-02", Tags: []string{"finals40"},
+			Desc:     "40-store compact population: ~4/zone, 4,700 people (~14p pop scale), 7 drills @ 22 ± 20 %, capacity ×1.13",
+			Stresses: "40-store finals with lower population: 100k starting cash matters more relative to operating profit",
+			Build: spec("finals40-02", Spec{
+				Stores: 40, TargetPerZone: 4.0, ZonesPerStore: []float64{0.79, 0.21},
+				Population: 4700, PopVariation: 0.35, Drills: orgDrills(7, 22, 0.2), CapacityMult: 1.13,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-03", Tags: []string{"finals40"},
+			Desc:     "40-store high-pop metro: ~4/zone, 8,200 people (~410/house), 7 drills @ 22 ± 20 %, capacity ×1.10",
+			Stresses: "40-store finals with heavy demand: operating profit dominates 100k start cash fast; store quality beats thrift",
+			Build: spec("finals40-03", Spec{
+				Stores: 40, TargetPerZone: 4.0, ZonesPerStore: []float64{0.75, 0.25},
+				Population: 8200, PopVariation: 0.35, Drills: orgDrills(7, 22, 0.2), CapacityMult: 1.10,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-04", Tags: []string{"finals40"},
+			Desc:     "40-store mildly contested supply: ~3.8/zone, 25 % two-zone, 6,700 people, 7 drills @ 22 ± 20 %, capacity ×0.55 (cap/d ≈ 0.61)",
+			Stresses: "40-store finals where cheap drills genuinely fill up: offer premiums and overlap renewal matter without starving the map",
+			Build: spec("finals40-04", Spec{
+				Stores: 40, TargetPerZone: 3.8, ZonesPerStore: []float64{0.75, 0.25},
+				Population: 6700, PopVariation: 0.35, Drills: orgDrills(7, 22, 0.2), CapacityMult: 0.55,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-05", Tags: []string{"finals40"},
+			Desc:     "40-store tight-contested supply: ~4/zone, 6,400 people, 6 drills @ 21 ± 22 %, capacity ×0.45 (cap/d ≈ 0.50)",
+			Stresses: "40-store finals under tight-normal drill contention: dynamic offer escalation, tranche sizing, and queue discipline",
+			Build: spec("finals40-05", Spec{
+				Stores: 40, TargetPerZone: 4.0, ZonesPerStore: []float64{0.78, 0.22},
+				Population: 6400, PopVariation: 0.35, Drills: orgDrills(6, 21, 0.22), CapacityMult: 0.45,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-06", Tags: []string{"finals40"},
+			Desc:     "40-store abundant supply: ~4/zone, 6,700 people, 8 drills @ 22 ± 20 %, capacity ×1.65 (cap/d ≈ 1.83)",
+			Stresses: "40-store finals with zero queue friction: pure auction valuation, long-game reputation warfare, and shelf sizing",
+			Build: spec("finals40-06", Spec{
+				Stores: 40, TargetPerZone: 4.0, ZonesPerStore: []float64{0.78, 0.22},
+				Population: 6700, PopVariation: 0.35, Drills: orgDrills(8, 22, 0.2), CapacityMult: 1.65,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-07", Tags: []string{"finals40"},
+			Desc:     "40-store tiered drills: ~4/zone, 6,700 people, 8 drills in 3 bands (2 @ 15, 3 @ 22, 3 @ 30), capacity ×0.68 (cap/d ≈ 0.75)",
+			Stresses: "40-store finals with tiered wholesale costs: winning cheap 15-credit drill slots pays big while 30-credit drills stay profitable",
+			Build: spec("finals40-07", Spec{
+				Stores: 40, TargetPerZone: 4.0, ZonesPerStore: []float64{0.78, 0.22},
+				Population: 6700, PopVariation: 0.35, CapacityMult: 0.68,
+				Drills: []DrillGroup{
+					{Count: 2, Price: 15, PriceVar: 0.1, CapShare: 0.25, CapMode: "equal"},
+					{Count: 3, Price: 22, PriceVar: 0.1, CapShare: 0.45, CapMode: "equal"},
+					{Count: 3, Price: 30, PriceVar: 0.1, CapShare: 0.30, CapMode: "equal"},
+				},
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-08", Tags: []string{"finals40"},
+			Desc:     "40-store higher wholesale cost: ~3.8/zone, 6,500 people, 7 drills @ 34 ± 20 % (R ≈ 100), capacity ×1.05",
+			Stresses: "40-store finals with ~1.5× higher spice cost: tick-0 duration ramping (maxDur ≈ 50 at T=500) and auction/working-capital tradeoff",
+			Build: spec("finals40-08", Spec{
+				Stores: 40, TargetPerZone: 3.8, ZonesPerStore: []float64{0.75, 0.25},
+				Population: 6500, PopVariation: 0.35, Drills: orgDrills(7, 34, 0.2), CapacityMult: 1.05,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-09", Tags: []string{"finals40"},
+			Desc:     "40-store lower wholesale cost: ~3.8/zone, 5,800 people, 6 drills @ 14 ± 20 % (R ≈ 42), capacity ×1.05",
+			Stresses: "40-store finals with cheaper spice and tighter margins: auction thrift and low offer premiums",
+			Build: spec("finals40-09", Spec{
+				Stores: 40, TargetPerZone: 3.8, ZonesPerStore: []float64{0.80, 0.20},
+				Population: 5800, PopVariation: 0.30, Drills: orgDrills(6, 14, 0.2), CapacityMult: 1.05,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-10", Tags: []string{"finals40"},
+			Desc:     "40-store metro core + suburbs: ~4/zone, 7,200 people with 3 rich downtown zones (~3–5× outer suburbs), 25 % two-zone",
+			Stresses: "40-store finals with uneven city geography: population-weighted store valuation in a zero-surplus auction",
+			Build: spec("finals40-10", Spec{
+				Stores: 40, TargetPerZone: 4.0, ZonesPerStore: []float64{0.75, 0.25},
+				Population: 7200, PopWeights: []float64{3.0, 2.5, 2.2, 1.3, 1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.5},
+				Drills: orgDrills(7, 22, 0.2), CapacityMult: 0.95,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-11", Tags: []string{"finals40"},
+			Desc:     "40-store crossroads overlap: ~4.5/zone, 55/30/12/3 % 1–4 zone stores, 6,700 people, 8 equal-cap drills @ 21 ± 25 %, capacity ×0.92",
+			Stresses: "40-store finals with 3- and 4-zone crossroads super-stores: high-value bidding and multi-zone shared-shelf pricing",
+			Build: spec("finals40-11", Spec{
+				Stores: 40, TargetPerZone: 4.5, ZonesPerStore: []float64{0.55, 0.30, 0.12, 0.03},
+				Population: 6700, PopVariation: 0.35, CapacityMult: 0.92,
+				Drills:    []DrillGroup{{Count: 8, Price: 21, PriceVar: 0.25, CapShare: 1, CapMode: "equal"}},
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-12", Tags: []string{"finals40"},
+			Desc:     "40-store clean single-zone: 10 zones × 4 stores, no multi-zone overlap, 6,700 people (PopVar 45 %), 7 drills @ 22 ± 20 %",
+			Stresses: "40-store finals with zero overlap: pure zone-population valuation and clean per-zone rating competition",
+			Build: spec("finals40-12", Spec{
+				Stores: 40, Zones: 10, ZonesPerStore: []float64{1},
+				Population: 6700, PopVariation: 0.45, Drills: orgDrills(7, 22, 0.2), CapacityMult: 1.05,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-13", Tags: []string{"finals40"},
+			Desc:     "40-store duopoly/triopoly districts: ~2.6/zone (~18 small zones), 18 % two-zone, 6,400 people, 7 drills @ 22 ± 20 %, capacity ×1.00",
+			Stresses: "40-store finals with small 2–3 store zones: intense head-to-head rating battles and Rating-Lock Blitz at T=500",
+			Build: spec("finals40-13", Spec{
+				Stores: 40, TargetPerZone: 2.6, ZonesPerStore: []float64{0.82, 0.18},
+				Population: 6400, PopVariation: 0.35, Drills: orgDrills(7, 22, 0.2), CapacityMult: 1.00,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-14", Tags: []string{"finals40"},
+			Desc:     "40-store crowded districts: ~5.5/zone (~9 large zones), 28 % two-zone, 6,800 people, 8 drills @ 22 ± 20 %, capacity ×1.05",
+			Stresses: "40-store finals with 5–6 rivals per zone: weaker single-store zone-average influence and slower rating leverage",
+			Build: spec("finals40-14", Spec{
+				Stores: 40, TargetPerZone: 5.5, ZonesPerStore: []float64{0.72, 0.28},
+				Population: 6800, PopVariation: 0.35, Drills: orgDrills(8, 22, 0.2), CapacityMult: 1.05,
+				ShelfMode: "zonepop", ShelfMin: 20, ShelfMax: 1 << 30,
+			})},
+		{Name: "finals40-15", Tags: []string{"finals40"},
+			Desc:     "40-store tighter shelves & few drills: ~3.8/zone, shelves ≈ 1.35 ticks of demand, 4 drills @ 23 ± 18 %, capacity ×0.78",
+			Stresses: "40-store finals with leaner shelves and 4 big drills: overflow/stockout discipline and chunking under moderate contention",
+			Build: spec("finals40-15", Spec{
+				Stores: 40, TargetPerZone: 3.8, ZonesPerStore: []float64{0.78, 0.22},
+				Population: 6600, PopVariation: 0.35, Drills: orgDrills(4, 23, 0.18), CapacityMult: 0.78,
+				ShelfMode: "demand", ShelfTicks: 1.35, ShelfJitter: 0.20, ShelfMin: 120, ShelfMax: 900,
+			})},
+		{Name: "finals40-16", Tags: []string{"finals40"},
+			Desc:     "40-store roomy shelves & many drills: ~3.5/zone, shelves ≈ 3.5 ticks of demand, 12 random-cap drills @ 20 ± 30 %, capacity ×1.15",
+			Stresses: "40-store finals with roomy shelves for buffering and 12 varied drills to rank and split across",
+			Build: spec("finals40-16", Spec{
+				Stores: 40, TargetPerZone: 3.5, ZonesPerStore: []float64{0.78, 0.22},
+				Population: 6600, PopVariation: 0.35, CapacityMult: 1.15,
+				Drills:    []DrillGroup{{Count: 12, Price: 20, PriceVar: 0.30, CapShare: 1, CapMode: "random"}},
+				ShelfMode: "demand", ShelfTicks: 3.5, ShelfJitter: 0.20, ShelfMin: 250, ShelfMax: 1600,
+			})},
+	}
 }
 
 // SuiteByName finds a suite entry.
