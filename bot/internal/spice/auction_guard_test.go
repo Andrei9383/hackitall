@@ -1,6 +1,7 @@
 package spice
 
 import (
+	"encoding/json"
 	"os"
 	"reflect"
 	"testing"
@@ -75,35 +76,95 @@ const (
 	rule3 = `{"guardRoomPrice": true}`
 )
 
-func TestGuardOffByDefault(t *testing.T) {
+// mustGuard: a spice with params on top of bot/params/guard-off.json, so that each rule is tested alone and
+// mustGuard(t, "") is the bot without any guard rule (main before card #57 turned rules 1 and 3 on).
+func mustGuard(t *testing.T, params string) *Spice {
+	t.Helper()
+	m := readParamsMap(t, "../../params/guard-off.json")
+	if params != "" {
+		var extra map[string]any
+		if err := json.Unmarshal([]byte(params), &extra); err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mustNew(t, string(raw))
+}
+
+func readParamsMap(t *testing.T, path string) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return m
+}
+
+func parseFile(t *testing.T, path string) Params {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ParseParams(raw)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return p
+}
+
+// Card #57: rules 1 and 3 are on by default (= guard-r13.json), rule 2 and its switches are off; guard-off.json
+// is the rollback (every rule off = the defaults before #57); the partial files keep their meaning.
+func TestGuardDefaults(t *testing.T) {
 	p := DefaultParams()
-	if p.GuardSlotPanic || p.GuardFailsafeRounds != 0 || p.GuardDiscipline || p.GuardRoomPrice {
-		t.Fatalf("a guard rule is on by default: %+v", p)
+	if !p.GuardSlotPanic || p.GuardFailsafeRounds != 3 || !p.GuardRoomPrice || p.GuardDiscipline || p.GuardReach ||
+		p.GuardHeldStrict || p.GuardEndReserve != 0 || p.GuardLossLimit != 0 {
+		t.Fatalf("defaults: rules 1 and 3 on, rule 2 off: %+v", p)
 	}
-	raw, err := os.ReadFile("../../params/guard.json")
-	if err != nil {
-		t.Fatal(err)
+	if r13 := parseFile(t, "../../params/guard-r13.json"); !reflect.DeepEqual(r13, p) {
+		t.Fatalf("DefaultParams() differs from guard-r13.json: %+v", r13)
 	}
-	g, err := ParseParams(raw)
-	if err != nil {
-		t.Fatalf("bot/params/guard.json: %v", err)
+	off := parseFile(t, "../../params/guard-off.json")
+	before := p
+	before.GuardSlotPanic, before.GuardFailsafeRounds, before.GuardRoomPrice = false, 0, false
+	if !reflect.DeepEqual(off, before) {
+		t.Fatalf("guard-off.json is not the defaults with every guard rule off: %+v", off)
 	}
-	if reflect.DeepEqual(g, p) {
-		t.Fatal("bot/params/guard.json turns nothing on")
+	if r3 := parseFile(t, "../../params/guard-r3.json"); !r3.GuardRoomPrice || r3.GuardSlotPanic ||
+		r3.GuardFailsafeRounds != 0 || r3.GuardDiscipline {
+		t.Fatalf("guard-r3.json: rule 3 only: %+v", r3)
 	}
-	if p.GuardHeldStrict || p.GuardEndReserve != 0 || p.GuardLossLimit != 0 {
-		t.Fatalf("a round-3 rule 2 condition is on by default: %+v", p)
+	// guard.json and guard2.json (all rules) give the same parameters on the old defaults and on the new ones.
+	for _, name := range []string{"guard.json", "guard2.json"} {
+		path := "../../params/" + name
+		now := parseFile(t, path)
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := off
+		if err := json.Unmarshal(raw, &old); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(now, old) {
+			t.Fatalf("%s changed meaning with the new defaults: %+v vs %+v", name, now, old)
+		}
+		if !now.GuardSlotPanic || !now.GuardDiscipline || !now.GuardRoomPrice || !now.GuardReach {
+			t.Fatalf("%s: every rule on expected: %+v", name, now)
+		}
 	}
-	raw, err = os.ReadFile("../../params/guard2.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	g2, err := ParseParams(raw)
-	if err != nil {
-		t.Fatalf("bot/params/guard2.json: %v", err)
-	}
-	if !g2.GuardDiscipline || g2.GuardEndReserve < 1 {
-		t.Fatalf("bot/params/guard2.json: rule 2 with the end reserve expected: %+v", g2)
+	if g2 := parseFile(t, "../../params/guard2.json"); g2.GuardEndReserve < 1 {
+		t.Fatalf("guard2.json: rule 2 with the end reserve expected: %+v", g2)
 	}
 }
 
@@ -122,7 +183,7 @@ func recordedA() *core.Obs {
 }
 
 func TestGuardSlotAwarePanicRecordedA(t *testing.T) {
-	main := mustNew(t, "")
+	main := mustGuard(t, "")
 	o := recordedA()
 	ix := newIndex(o)
 	if v := main.auctionView(o, ix); !v.desperate {
@@ -140,7 +201,7 @@ func TestGuardSlotAwarePanicRecordedA(t *testing.T) {
 		t.Fatalf("main panics with a large bid: %v", acts)
 	}
 
-	g := mustNew(t, rule1)
+	g := mustGuard(t, rule1)
 	o = recordedA()
 	ix = newIndex(o)
 	if v := g.auctionView(o, ix); v.desperate {
@@ -155,7 +216,7 @@ func TestGuardSlotAwarePanicRecordedA(t *testing.T) {
 	}
 
 	// A rival already bid: no early bid; wait for the snipe, and never above the normal cap.
-	g = mustNew(t, rule1)
+	g = mustGuard(t, rule1)
 	o = recordedA()
 	lead(o, "r3", 500)
 	acts, wake = g.Act(o)
@@ -171,7 +232,7 @@ func TestGuardSlotAwarePanicRecordedA(t *testing.T) {
 		t.Fatalf("calm: normal cap %d, bids %v", cap, b)
 	}
 	// A rival above our normal cap: let it take the store (it uses one of its free slots).
-	g = mustNew(t, rule1)
+	g = mustGuard(t, rule1)
 	o = recordedA()
 	lead(o, "r3", 30_000)
 	o.NowMs = o.Open[0].EndsAtMs - 100
@@ -181,7 +242,7 @@ func TestGuardSlotAwarePanicRecordedA(t *testing.T) {
 }
 
 func TestGuardPanicsWhenRivalsCanAbsorbEverything(t *testing.T) {
-	g := mustNew(t, rule1)
+	g := mustGuard(t, rule1)
 	o := recordedA()
 	// r2 only bought one: free slots 3, stores left 4 -> S-F = 1 < margin 2.
 	o.Stores[8-1].Owner = ""
@@ -201,14 +262,14 @@ func TestGuardPanicsWhenRivalsCanAbsorbEverything(t *testing.T) {
 }
 
 func TestGuardFailsafeOnlyInTheLastRoundsWithoutStore(t *testing.T) {
-	g := mustNew(t, rule1)
+	g := mustGuard(t, rule1)
 	o := saleWorld(6) // nine stores to come: not the end of the sale
 	acts, _ := g.Act(o)
 	if len(kinds(acts, core.Bid)) != 0 {
 		t.Fatalf("no failsafe bid early in the sale: %v", acts)
 	}
 	// Outbid after the failsafe bid: the normal snipe comes back.
-	g = mustNew(t, rule1)
+	g = mustGuard(t, rule1)
 	o = recordedA()
 	acts, _ = g.Act(o)
 	b := kinds(acts, core.Bid)
@@ -248,12 +309,12 @@ func recordedB(rivalsFull bool) *core.Obs {
 }
 
 func TestGuardSlotDisciplineRecordedB(t *testing.T) {
-	main := mustNew(t, "")
+	main := mustGuard(t, "")
 	o := recordedB(true)
 	if acts, _ := main.Act(o); len(kinds(acts, core.Bid)) != 1 {
 		t.Fatalf("main buys the one-zone store: %v", acts)
 	}
-	g := mustNew(t, rule2)
+	g := mustGuard(t, rule2)
 	o = recordedB(true)
 	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 0 || g.rep["aguard_veto"] != 1 {
 		t.Fatalf("guard: leftovers fill both slots (5 - 2 >= 2): no bid on a store outside the best two: %v %v", acts, g.rep)
@@ -266,12 +327,12 @@ func TestGuardSlotDisciplineRecordedB(t *testing.T) {
 	}
 
 	// Leftovers fill only one slot: slack 0 falls back to main, slack 1 keeps the slot.
-	g = mustNew(t, rule2)
+	g = mustGuard(t, rule2)
 	o = recordedB(false)
 	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 1 {
 		t.Fatalf("slack 0: not safe, bid as main: %v", acts)
 	}
-	g = mustNew(t, `{"guardDiscipline": true, "guardDisciplineSlack": 1}`)
+	g = mustGuard(t, `{"guardDiscipline": true, "guardDisciplineSlack": 1}`)
 	o = recordedB(false)
 	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 0 {
 		t.Fatalf("slack 1: one slot may stay at risk: %v", acts)
@@ -281,7 +342,7 @@ func TestGuardSlotDisciplineRecordedB(t *testing.T) {
 func TestGuardDisciplineNeverRisksNoStore(t *testing.T) {
 	slack := `{"guardDiscipline": true, "guardDisciplineSlack": 2}`
 	// No rival full, two stores unsold: stores left 6, free slots 5 -> nothing guaranteed after a skip.
-	g := mustNew(t, slack)
+	g := mustGuard(t, slack)
 	o := saleWorld(3)
 	o.NowMs = o.Open[0].EndsAtMs - 100
 	sold(o, 7, "r1", 20_000)
@@ -292,7 +353,7 @@ func TestGuardDisciplineNeverRisksNoStore(t *testing.T) {
 		t.Fatalf("no store and nothing guaranteed after a skip: bid: %v", acts)
 	}
 	// The end of the sale with no store: never veto.
-	g = mustNew(t, slack)
+	g = mustGuard(t, slack)
 	o = saleWorld(3)
 	o.NowMs = o.Open[0].EndsAtMs - 100
 	sold(o, 7, "r1", 20_000)
@@ -306,7 +367,7 @@ func TestGuardDisciplineNeverRisksNoStore(t *testing.T) {
 		t.Fatalf("end of the sale without a store: bid: %v", acts)
 	}
 	// With one store, one slot may stay empty: the veto applies.
-	g = mustNew(t, `{"guardDiscipline": true, "guardDisciplineSlack": 1}`)
+	g = mustGuard(t, `{"guardDiscipline": true, "guardDisciplineSlack": 1}`)
 	o = recordedB(false)
 	sold(o, 4, "us", 5_000)
 	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 0 {
@@ -318,7 +379,7 @@ func TestGuardDisciplineNeverRisksNoStore(t *testing.T) {
 // guard follows the room on a wanted store, within alphaMax x V and the budget.
 func TestGuardRoomPriceRecordedC(t *testing.T) {
 	base := `{"alpha": 0.3}` // caps of 32-40k on two-zone stores, as recorded
-	main := mustNew(t, base)
+	main := mustGuard(t, base)
 	o := saleWorld(1)
 	ix := newIndex(o)
 	v := main.auctionView(o, ix)
@@ -330,7 +391,7 @@ func TestGuardRoomPriceRecordedC(t *testing.T) {
 		t.Fatalf("main: high bid %d above its cap %d, no bid expected: %v", high, mainCap, acts)
 	}
 
-	g := mustNew(t, `{"alpha": 0.3, "guardRoomPrice": true}`)
+	g := mustGuard(t, `{"alpha": 0.3, "guardRoomPrice": true}`)
 	acts, _ := g.Act(o)
 	b := kinds(acts, core.Bid)
 	ix = newIndex(o)
@@ -344,18 +405,18 @@ func TestGuardRoomPriceRecordedC(t *testing.T) {
 		t.Fatalf("report: %v", g.rep)
 	}
 	// Not for a store outside the best two.
-	g = mustNew(t, `{"alpha": 0.3, "guardRoomPrice": true}`)
+	g = mustGuard(t, `{"alpha": 0.3, "guardRoomPrice": true}`)
 	o = saleWorld(3)
 	ix = newIndex(o)
 	v = g.auctionView(o, ix)
-	c0 := mustNew(t, base).bidCap(o, ix, &v, &o.Open[0])
+	c0 := mustGuard(t, base).bidCap(o, ix, &v, &o.Open[0])
 	if c := g.bidCap(o, ix, &v, &o.Open[0]); c != c0 {
 		t.Fatalf("one-zone store: cap %d, main %d", c, c0)
 	}
 }
 
 func TestGuardPredictFromComparableStores(t *testing.T) {
-	g := mustNew(t, rule3)
+	g := mustGuard(t, rule3)
 	o := saleWorld(1)
 	sold(o, 2, "r2", 40_000) // the other two-zone store
 	sold(o, 7, "r3", 45_000) // a one-zone store: not comparable
@@ -380,7 +441,7 @@ func TestGuardPredictFromComparableStores(t *testing.T) {
 }
 
 func TestGuardBudgetKeepsTheOtherSlot(t *testing.T) {
-	g := mustNew(t, `{"alpha": 0.3, "guardRoomPrice": true, "guardAlphaMax": 5}`)
+	g := mustGuard(t, `{"alpha": 0.3, "guardRoomPrice": true, "guardAlphaMax": 5}`)
 	o := saleWorld(1)
 	o.NowMs = o.Open[0].EndsAtMs - 100
 	lead(o, "r1", 90_000)
@@ -401,7 +462,7 @@ func TestGuardBudgetKeepsTheOtherSlot(t *testing.T) {
 // Hidden zones, every rule on, a whole sale of rounds: no panic, never two bids at once on a round, a store
 // in the end.
 func TestGuardWholeSaleHiddenZones(t *testing.T) {
-	g := mustNew(t, `{"guardSlotPanic": true, "guardFailsafeRounds": 3, "guardDiscipline": true,
+	g := mustGuard(t, `{"guardSlotPanic": true, "guardFailsafeRounds": 3, "guardDiscipline": true,
 		"guardDisciplineSlack": 1, "guardRoomPrice": true}`)
 	o := saleWorld(1)
 	for i := range o.Stores {
@@ -467,11 +528,11 @@ func TestGuardReachLeavesOutStoresRivalsWillOutbid(t *testing.T) {
 		return o
 	}
 	slack := `{"guardDiscipline": true, "guardDisciplineSlack": 1`
-	g := mustNew(t, slack+`}`)
+	g := mustGuard(t, slack+`}`)
 	if acts, _ := g.Act(setup()); len(kinds(acts, core.Bid)) != 0 {
 		t.Fatalf("without reach: veto while the two-zone stores are to come: %v", acts)
 	}
-	g = mustNew(t, slack+`, "guardReach": true}`)
+	g = mustGuard(t, slack+`, "guardReach": true}`)
 	o := setup()
 	// r1 and r3 showed 88k on the two-zone stores (comparable quality) and can pay it again.
 	gd, ix := g.guardState(), newIndex(o)
@@ -483,7 +544,7 @@ func TestGuardReachLeavesOutStoresRivalsWillOutbid(t *testing.T) {
 	}
 	// One rival only, and one slot left: the rival takes one two-zone store, the other is the best in reach:
 	// veto the one-zone store.
-	g = mustNew(t, slack+`, "guardReach": true}`)
+	g = mustGuard(t, slack+`, "guardReach": true}`)
 	o = setup()
 	sold(o, 4, "us", 5_000)
 	gd = g.guardState()
@@ -505,21 +566,21 @@ func TestGuardHeldStrictRecordedSeed2(t *testing.T) {
 		return o
 	}
 	// stores left 5 (3 open, 1, 2, 5, 6), rivals' free slots 4: later = 0, one slot to fill.
-	g := mustNew(t, slack+`}`)
+	g := mustGuard(t, slack+`}`)
 	if acts, _ := g.Act(held(false)); len(kinds(acts, core.Bid)) != 0 {
 		t.Fatalf("slack 1 with a store held: the second slot is put at risk (veto): %v", acts)
 	}
-	g = mustNew(t, slack+`, "guardHeldStrict": true}`)
+	g = mustGuard(t, slack+`, "guardHeldStrict": true}`)
 	if acts, _ := g.Act(held(false)); len(kinds(acts, core.Bid)) != 1 || g.rep["aguard_veto"] != 0 {
 		t.Fatalf("strict: nothing guaranteed after a skip, bid as main: %v %v", acts, g.rep)
 	}
 	// Rivals full: later = 5 - 1 - 2 = 2 >= 1 free slot: the strict guarantee holds, the veto stays.
-	g = mustNew(t, slack+`, "guardHeldStrict": true}`)
+	g = mustGuard(t, slack+`, "guardHeldStrict": true}`)
 	if acts, _ := g.Act(held(true)); len(kinds(acts, core.Bid)) != 0 || g.rep["aguard_veto"] != 1 {
 		t.Fatalf("strict: leftovers fill the slot anyway: veto: %v %v", acts, g.rep)
 	}
 	// With no store the slack still applies (recorded situation (b)).
-	g = mustNew(t, slack+`, "guardHeldStrict": true}`)
+	g = mustGuard(t, slack+`, "guardHeldStrict": true}`)
 	if acts, _ := g.Act(recordedB(false)); len(kinds(acts, core.Bid)) != 0 {
 		t.Fatalf("strict changes nothing without a store: %v", acts)
 	}
@@ -548,7 +609,7 @@ func TestGuardEndReserveRecordedSeed2(t *testing.T) {
 		{slack + `, "guardEndReserve": 2}`, 1}, // 3 + 2 >= 5: a store first
 		{slack + `, "guardEndReserve": 5}`, 1},
 	} {
-		g := mustNew(t, c.params)
+		g := mustGuard(t, c.params)
 		o := endgame()
 		if v := g.auctionView(o, newIndex(o)); v.desperate {
 			t.Fatal("not yet in the desperate window")
@@ -562,7 +623,7 @@ func TestGuardEndReserveRecordedSeed2(t *testing.T) {
 // GuardLossLimit: a wanted round we bid on goes to a rival; at the limit rule 2 falls silent for the sale.
 func TestGuardLossLimitStopsTheVeto(t *testing.T) {
 	play := func(params string) (*Spice, []core.Action) {
-		g := mustNew(t, params)
+		g := mustGuard(t, params)
 		o := saleWorld(1) // the best store on sale, we hold one store already
 		o.NowMs = o.Open[0].EndsAtMs - 100
 		for _, x := range []struct {

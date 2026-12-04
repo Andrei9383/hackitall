@@ -1,4 +1,6 @@
 {
+  "guardSlotPanic": false,
+  "guardFailsafeRounds": 0,
   "guardRoomPrice": true,
   "guardMu": 0.1,
   "guardAlphaMax": 0.8,
