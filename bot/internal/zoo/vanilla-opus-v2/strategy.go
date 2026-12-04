@@ -63,7 +63,7 @@ type Params struct {
 
 func DefaultParams() Params {
 	return Params{
-		AuctionBudgetFrac: 0.40,
+		AuctionBudgetFrac: 0.45,
 		ValueFrac:         0.35,
 		BidStepFrac:       0.05,
 		SnipeMs:           1500,
@@ -103,6 +103,9 @@ type Bot struct {
 
 	pricesSet map[int64]int64 // store -> price we last asked for
 
+	// auction: the last round each rival was seen leading (a rival still buying keeps leading rounds)
+	ledRound map[string]int64
+
 	// demand calibration: what we expected to sell at the last tick, per store
 	lastTick  int64
 	expAvail  map[int64]int     // stock available for shopping at the coming tick (after deliveries)
@@ -132,6 +135,7 @@ func New(raw json.RawMessage, seed int64) (*Bot, error) {
 		p: p, seed: seed,
 		gaveUp:       map[int64]bool{},
 		pricesSet:    map[int64]int64{},
+		ledRound:     map[string]int64{},
 		expAvail:     map[int64]int{},
 		expWill:      map[int64]float64{},
 		cal:          map[int64]float64{},
@@ -264,32 +268,136 @@ func storeMap(o *core.Obs) map[int64]core.Store {
 	return m
 }
 
-// expectedCustomers of a store during the auction: assume every store of a zone ends up owned with equal
-// ratings.
-func expectedCustomers(o *core.Obs, st core.Store) float64 {
+// auctionView is what the store values of one auction call share: which stores are ours (owned or
+// leading), which are gone, and the share of the still unsold stores expected to find an owner.
+type auctionView struct {
+	ours          map[int64]bool
+	gone          map[int64]bool // closed rounds (sold or not)
+	ownFrac       float64
+	perZone       float64 // expected number of stores per zone: store-zone links are only learned round by round
+	zonesPerStore float64
+}
+
+func (b *Bot) newAuctionView(o *core.Obs, ownFrac float64) *auctionView {
+	v := &auctionView{ours: b.myStoreIDs(o), gone: map[int64]bool{}, ownFrac: ownFrac}
+	for _, r := range o.Open {
+		if r.Leader == o.Me && o.Me != "" {
+			v.ours[r.StoreID] = true
+		}
+	}
+	for _, r := range o.Closed {
+		v.gone[r.StoreID] = true
+	}
+	links, seen := 0, 0
+	for _, s := range o.Stores {
+		if len(s.Zones) > 0 {
+			links += len(s.Zones)
+			seen++
+		}
+	}
+	if seen > 0 && len(o.Zones) > 0 {
+		v.perZone = float64(links) / float64(seen) * float64(len(o.Stores)) / float64(len(o.Zones))
+	}
+	v.zonesPerStore = 1
+	if seen > 0 {
+		v.zonesPerStore = float64(links) / float64(seen)
+	}
+	return v
+}
+
+// expectedCustomers a store would add to our houses: per zone, our share of the population with it minus
+// without it, with equal ratings, counting the stores owned by anyone and the expected owners of the unsold
+// ones. A second store in a zone we already serve alone adds nothing.
+func expectedCustomers(o *core.Obs, st core.Store, av *auctionView) float64 {
 	zones := zoneMap(o)
+	stores := storeMap(o)
 	total := 0.0
 	for _, zid := range st.Zones {
 		z, ok := zones[zid]
 		if !ok {
 			continue
 		}
-		n := len(z.Stores)
-		if n == 0 {
-			n = 1
+		if av == nil {
+			n := len(z.Stores)
+			if n == 0 {
+				n = 1
+			}
+			total += float64(z.Population) / float64(n)
+			continue
 		}
-		total += float64(z.Population) / float64(n)
+		ours, others, unsold := 0.0, 0.0, 0.0
+		known := 0.0
+		for _, sid := range z.Stores {
+			if sid == st.ID {
+				continue
+			}
+			known++
+			s2 := stores[sid]
+			switch {
+			case av.ours[sid]:
+				ours++
+			case s2.Owner != "":
+				others++
+			case !av.gone[sid]:
+				unsold++
+			}
+		}
+		unseen := math.Max(0, av.perZone-1-known) // members of the zone not auctioned yet
+		n := ours + others + av.ownFrac*(unsold+unseen)
+		before := 0.0
+		if n > 0 {
+			before = ours / n
+		}
+		after := (ours + 1) / (n + 1)
+		total += float64(z.Population) * (after - before)
 	}
 	return total
 }
 
 // storeValue: estimated profit over the game at the profit-maximizing price, capped by the shelf.
 func (b *Bot) storeValue(o *core.Obs, st core.Store) float64 {
+	return b.storeValueIn(o, st, nil)
+}
+
+func (b *Bot) storeValueIn(o *core.Obs, st core.Store, av *auctionView) float64 {
+	return b.valueOf(o, st, expectedCustomers(o, st, av))
+}
+
+// remainingAvg: the mean value of the stores not sold yet. A store whose zones are not known yet (its round
+// has not opened) is a phantom: zonesPerStore zones, each zone's marginal share gain weighted by population.
+func (b *Bot) remainingAvg(o *core.Obs, av *auctionView) float64 {
+	phantom := 0.0
+	if len(o.Zones) > 0 {
+		gain := 0.0
+		for _, z := range o.Zones {
+			gain += expectedCustomers(o, core.Store{ID: -1, Zones: []int64{z.ID}}, av)
+		}
+		phantom = gain / float64(len(o.Zones)) * av.zonesPerStore
+	}
+	sum, n := 0.0, 0
+	for _, s := range o.Stores {
+		if s.Owner != "" || av.gone[s.ID] || av.ours[s.ID] {
+			continue
+		}
+		if len(s.Zones) > 0 {
+			sum += b.storeValueIn(o, s, av)
+		} else {
+			sum += b.valueOf(o, s, phantom)
+		}
+		n++
+	}
+	if n == 0 {
+		return 0
+	}
+	return sum / float64(n)
+}
+
+// valueOf: profit over the game of a store with this many customers.
+func (b *Bot) valueOf(o *core.Obs, st core.Store, cust float64) float64 {
 	avg, minP := supplierPrices(o)
 	cost := float64(minP) + float64(b.p.SupplyPremium)
 	p := float64(b.profitPrice(o, cost))
 	R := b.p.ElasticityK * avg
-	cust := expectedCustomers(o, st)
 	units := cust * b.p.DemandPerCustomer * math.Max(0, 1-p/R)
 	if st.Shelf > 0 && units > float64(st.Shelf) {
 		units = float64(st.Shelf)
@@ -321,6 +429,11 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 	if len(o.Open) == 0 {
 		return nil, 0
 	}
+	for _, r := range o.Open {
+		if r.Leader != "" && r.Leader != o.Me && r.ID > b.ledRound[r.Leader] {
+			b.ledRound[r.Leader] = r.ID
+		}
+	}
 	maxStores := o.Set.MaxStores
 	if maxStores <= 0 {
 		maxStores = 2
@@ -350,12 +463,20 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 	}
 	perSlot := budget / int64(maxStores-len(owned))
 
-	// Best store value on the map (for the quality filter), over the stores still for sale or open.
+	ownFrac := b.ownFrac(o, maxStores, maxStores-len(owned))
+	av := b.newAuctionView(o, ownFrac)
+
+	// Best store value on the map (for the quality filter), over the stores still for sale or open, and an
+	// average store (most stores' zones are not known before their round).
 	stores := storeMap(o)
-	best := 0.0
+	avgV := b.remainingAvg(o, av)
+	best := avgV
 	for _, s := range o.Stores {
 		if s.Owner == "" {
-			if v := b.storeValue(o, s); v > best {
+			if av.gone[s.ID] || av.ours[s.ID] {
+				continue
+			}
+			if v := b.storeValueIn(o, s, av); v > best {
 				best = v
 			}
 		}
@@ -375,7 +496,7 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 		if !ok {
 			continue
 		}
-		v := b.storeValue(o, st)
+		v := b.storeValueIn(o, st, av)
 		if best > 0 && v < b.p.MinQualityFrac*best {
 			continue
 		}
@@ -400,6 +521,18 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 	}
 	sort.Slice(cands, func(i, j int) bool { return cands[i].v > cands[j].v })
 
+	// Jump to our cap only in the last window of a round. With short rounds a fixed 1.5 s would mean "at
+	// once", paying the cap when the only rival bid was small.
+	snipe := b.p.SnipeMs
+	if o.Set.RoundSeconds > 0 {
+		if w := int64(o.Set.RoundSeconds) * 1000 * 2 / 5; w < snipe {
+			snipe = w
+		}
+	}
+	if min := b.bidCooldown + 100; snipe < min {
+		snipe = min
+	}
+
 	var acts []core.Action
 	wake := int64(0)
 	ready := o.NowMs-b.lastBidMs >= b.bidCooldown
@@ -423,7 +556,7 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 			amt = o.Set.MinBid
 		}
 		// Late in the round jump straight to our cap: no time left for a bidding war.
-		if c.r.EndsAtMs > 0 && c.r.EndsAtMs-o.NowMs <= b.p.SnipeMs {
+		if c.r.EndsAtMs > 0 && c.r.EndsAtMs-o.NowMs <= snipe {
 			amt = c.cap
 		}
 		if amt > c.cap {
@@ -438,7 +571,7 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 		slots--
 		ready = false // one admitted attempt per cooldown
 		if c.r.EndsAtMs > 0 {
-			w := c.r.EndsAtMs - b.p.SnipeMs
+			w := c.r.EndsAtMs - snipe
 			if w > o.NowMs && (wake == 0 || w < wake) {
 				wake = w
 			}
@@ -451,6 +584,55 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 		}
 	}
 	return acts, wake
+}
+
+// ownFrac: the share of the unsold stores expected to find an owner, from the demand still visible: rivals
+// seen leading a round with no win since (a house that won and stopped bidding is done; one that has not won
+// yet counts for one store), plus our own slots. Leaders are sampled from round snapshots, so this is a lower
+// bound; it only feeds the store values, never a decision to skip a store.
+func (b *Bot) ownFrac(o *core.Obs, maxStores, ourSlots int) float64 {
+	if len(o.Closed) < 2 {
+		return 1 // no evidence yet of who is still buying: assume every store finds an owner
+	}
+	lastWin := map[string]int64{}
+	wins := map[string]int{}
+	closed := map[int64]bool{}
+	for _, r := range o.Closed {
+		closed[r.StoreID] = true
+		if r.Winner != "" {
+			wins[r.Winner]++
+			if r.ID > lastWin[r.Winner] {
+				lastWin[r.Winner] = r.ID
+			}
+		}
+		if r.Leader != "" && r.Leader != o.Me && r.ID > b.ledRound[r.Leader] {
+			b.ledRound[r.Leader] = r.ID
+		}
+	}
+	demand := ourSlots
+	for team, led := range b.ledRound {
+		if wins[team] >= maxStores {
+			continue
+		}
+		if w, ok := lastWin[team]; ok && led <= w {
+			continue
+		}
+		if wins[team] == 0 {
+			demand++
+		} else {
+			demand += maxStores - wins[team]
+		}
+	}
+	left := 0
+	for _, s := range o.Stores {
+		if s.Owner == "" && !closed[s.ID] {
+			left++
+		}
+	}
+	if left <= demand || left == 0 {
+		return 1
+	}
+	return math.Max(0.25, float64(demand)/float64(left))
 }
 
 // auctionPricing: a store won during the auction has no stock until PLAYING, so it gets the closed price

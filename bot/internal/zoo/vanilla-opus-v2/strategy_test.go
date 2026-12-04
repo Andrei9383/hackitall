@@ -161,3 +161,20 @@ func TestUnknownParam(t *testing.T) {
 		t.Fatal("unknown field must be an error")
 	}
 }
+
+func TestSecondStoreInOurZoneIsWorthLess(t *testing.T) {
+	s, _ := New(nil, 1)
+	o := world()
+	o.Phase = core.Auction
+	o.Stores[0].Owner = "us" // we hold store 10, alone in zone A
+	av := s.newAuctionView(&o, 1)
+	same := s.storeValueIn(&o, o.Stores[1], av)  // 11: zone A (ours) + zone B
+	other := s.storeValueIn(&o, o.Stores[2], av) // 12: zone B only
+	if same >= s.storeValue(&o, o.Stores[1]) {
+		t.Fatalf("a store in a zone we serve should be worth less than v1's estimate: %v", same)
+	}
+	o.Zones[0].Population = 100_000 // zone A is huge, yet store 11 adds little there
+	if v := s.storeValueIn(&o, o.Stores[1], av); v > 2*other+1 {
+		t.Fatalf("store 11 should mostly be valued for zone B: %v vs %v", v, other)
+	}
+}
