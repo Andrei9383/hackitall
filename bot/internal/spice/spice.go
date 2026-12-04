@@ -43,6 +43,7 @@ type Spice struct {
 	supplyDone    bool            // supply was decided for the current tick
 	supplyRuns    int
 	redo          bool // a refusal taught us something: decide supply again this tick
+	sx            supplyX // card #21: penalty calibration, offer escalation, diagnostics (supply.go)
 
 	decTick   int64 // the tick the last PLAYING decision was made for; -1 = none
 	spendSeen bool
@@ -144,12 +145,16 @@ func (s *Spice) observeTick(o *core.Obs, ix *index) {
 			s.rep["units_delivered"] += float64(delivered - destroyed)
 			if out {
 				s.rep["stockout_ticks"]++
+				s.rep[s.stockoutCause(o, id)]++
 			}
 		}
 	}
 	for i := range o.Contracts {
 		if o.Contracts[i].Status == core.Queued && o.Tick > o.Contracts[i].EndTick-int64(o.Contracts[i].Duration) {
 			s.rep["queued_ticks"]++
+			if o.Contracts[i].EndTick == int64(o.Contracts[i].Duration) {
+				s.rep["queued_ticks_t0"]++
+			}
 		}
 	}
 }
@@ -179,6 +184,9 @@ func (s *Spice) results(o *core.Obs) {
 			s.m.learnedMaxDur = r.Limit
 		}
 		a := r.Action
+		if a.Kind == core.Sign || a.Kind == core.Cancel {
+			s.supplyResult(r)
+		}
 		switch a.Kind {
 		case core.Bid:
 			s.bidResult(o, r)
@@ -203,6 +211,9 @@ func (s *Spice) results(o *core.Obs) {
 				continue
 			}
 			s.rep["sign_refused"]++
+			if r.Code == "INSUFFICIENT_FUNDS" {
+				s.rep["sign_nofunds"]++
+			}
 			for i := range s.sent {
 				if s.sent[i].Tag == a.Tag {
 					s.sent = append(s.sent[:i], s.sent[i+1:]...)
@@ -217,7 +228,8 @@ func (s *Spice) results(o *core.Obs) {
 				s.rep["cancels"]++
 				s.rep["cancel_penalty"] += s.cancelPenalty[a.Contract]
 			} else {
-				delete(s.cancelSent, a.Contract) // cancelTries stops a third attempt
+				s.rep["cancel_refused"]++
+				delete(s.cancelSent, a.Contract) // cancelTries: a refused cancel is never sent again
 			}
 			delete(s.cancelPenalty, a.Contract)
 		}

@@ -33,7 +33,17 @@
   "durCap": 0,
   "fallbackDur": 5,
   "cashReserve": 200,
-  "queueValueFactor": 1,
   "avoidTicks": 3,
-  "blindAfterTicks": 2
+  "blindAfterTicks": 2,
+
+  "penaltyPrior": 20,
+  "tick0Premium": 2,
+  "uncontestedPremium": 0,
+  "maxPremium": 6,
+  "premDecayTicks": 10,
+  "roomDemandFrac": 0.5,
+  "freeSlack": 0.1,
+  "trancheQty": 80,
+  "maxQueueCancels": 2,
+  "endOverrun": true
 }

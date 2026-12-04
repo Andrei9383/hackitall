@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+
+	"hackitall/bot/internal/core"
 )
 
 // Params are every tunable number of the strategy, in one JSON object (bot/params/*.json).
@@ -87,12 +89,37 @@ type Params struct {
 	FallbackDur int `json:"fallbackDur"`
 	// Cash never spent on contracts.
 	CashReserve int64 `json:"cashReserve"`
-	// A queued contract is cancelled when (deliveries left if it activated next tick) x this < 0.8 x duration.
-	QueueValueFactor float64 `json:"queueValueFactor"`
-	// A drill that left us queued is avoided for this many ticks.
+	// A drill that left us queued is avoided for this many ticks (doubled at each repeat, at most 16x).
 	AvoidTicks int `json:"avoidTicks"`
 	// After this many ticks with no stock, no incoming contract and no visible free capacity, queue anyway.
 	BlindAfterTicks int `json:"blindAfterTicks"`
+
+	// ---- supply tactics (card #21) ----
+
+	// Cancel penalty (percent) assumed until our own cancels measured it (it is not readable). Only one small
+	// "probe" cancel is ever decided on it; every later cancel uses the measured value.
+	PenaltyPrior int `json:"penaltyPrior"`
+	// Premium over the listed price at tick 0 on drills cheaper than the estimated clearing price (everyone
+	// signs at once there). Elsewhere OfferPremium applies to contested drills and UncontestedPremium to the rest.
+	Tick0Premium       int64 `json:"tick0Premium"`
+	UncontestedPremium int64 `json:"uncontestedPremium"`
+	// Highest premium over the listed price ever offered (learned escalation after being queued).
+	MaxPremium int64 `json:"maxPremium"`
+	// A learned premium falls back by one after this many ticks without being queued at that drill.
+	PremDecayTicks int `json:"premDecayTicks"`
+	// Share of the population's demand pool the whole room buys: sets the clearing drill price
+	// (drills cheaper than it are contested).
+	RoomDemandFrac float64 `json:"roomDemandFrac"`
+	// Never take more than (1 - FreeSlack) of a drill's visible free capacity in one contract (a "pebble"
+	// signed ahead of us would make an exact fit queue, all or nothing); contracts are split above TrancheQty.
+	FreeSlack  float64 `json:"freeSlack"`
+	TrancheQty int     `json:"trancheQty"`
+	// A queued contract that missed its activation is no longer counted as supply (a replacement is signed);
+	// it is kept as an option and cancelled only when it can no longer deliver (or cash is needed), at most
+	// MaxQueueCancels such early cancels per store in 10 ticks.
+	MaxQueueCancels int `json:"maxQueueCancels"`
+	// Last contracts of the game end at T+1 (refund value counted in the score) when the penalty is below 50%.
+	EndOverrun bool `json:"endOverrun"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -135,9 +162,19 @@ func DefaultParams() Params {
 		DurCap:            0,
 		FallbackDur:       5,
 		CashReserve:       200,
-		QueueValueFactor:  1,
 		AvoidTicks:        3,
 		BlindAfterTicks:   2,
+
+		PenaltyPrior:       core.DefCancelPenaltyPct,
+		Tick0Premium:       2,
+		UncontestedPremium: 0,
+		MaxPremium:         6,
+		PremDecayTicks:     10,
+		RoomDemandFrac:     0.5,
+		FreeSlack:          0.1,
+		TrancheQty:         80,
+		MaxQueueCancels:    2,
+		EndOverrun:         true,
 	}
 }
 
@@ -161,7 +198,9 @@ func (p Params) validate() error {
 		p.AvgSmooth < 0, p.AvgSmooth > 1, p.ShieldFactor < 1, p.BufferAdjustTicks <= 0, p.MaxTranches < 1,
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
-		p.FirstStoreBudgetFrac > 1:
+		p.FirstStoreBudgetFrac > 1, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
+		p.UncontestedPremium < 0, p.MaxPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
+		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil
