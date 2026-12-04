@@ -37,7 +37,7 @@ func (g *mini) obs(why core.Why, res []core.Result) *core.Obs {
 		Zones: []core.Zone{{ID: 1, Population: 480, Stores: []int64{1, 2, 3, 4}}},
 		Suppliers: []core.Supplier{{ID: 1, Price: 18, Capacity: 600, Used: g.used[1], Queued: -1},
 			{ID: 2, Price: 22, Capacity: 700, Used: g.used[2], Queued: -1}, {ID: 3, Price: 26, Capacity: 700, Used: g.used[3], Queued: -1}},
-		Teams: []core.Team{{Name: "us", Balance: g.balance, Stores: 1}, {Name: "r", Stores: 2, Balance: 50_000}},
+		Teams: []core.Team{{Name: "us", Balance: g.balance, Revenue: g.revenue, Stores: 1}, {Name: "r", Stores: 2, Balance: 50_000}},
 		Mine:  []core.MyStore{{ID: 1, Stock: g.stock, Shelf: 300, Rating: g.rating, Price: g.price}},
 	}
 	if g.hint {
@@ -70,7 +70,7 @@ func (g *mini) apply(a core.Action) core.Result {
 		g.contracts = append(g.contracts, core.Contract{ID: g.nextID, SupplierID: a.Supplier, StoreID: a.Store,
 			Qty: a.Qty, Price: a.Price, Duration: a.Dur, StartTick: -1, EndTick: g.tick + int64(a.Dur),
 			Status: core.Queued, Tag: a.Tag})
-		if g.tick+int64(a.Dur) > int64(g.ticks) {
+		if g.tick+int64(a.Dur) > int64(g.ticks)+1 { // T+1 is the end-of-game overrun
 			g.pastEnd++
 		}
 		r.ContractID = g.nextID
@@ -243,7 +243,8 @@ func TestMiniGameClosedLoop(t *testing.T) {
 		if rep["panics"] != 0 {
 			t.Errorf("%s: panics", tc.name)
 		}
-		if tc.calibrates && (math.Abs(rep["dpc"]-tc.g.dpc) > 0.1 || math.Abs(rep["reservation"]-tc.g.k*22) > 4) {
+		if tc.calibrates && (math.Abs(rep["dpc"]-tc.g.dpc) > 0.15 || math.Abs(rep["reservation"]-tc.g.k*22) > 4) {
+			// dpc within 0.15: the exact price search visits fewer distinct prices, so the fit is a little looser.
 			t.Errorf("%s: calibration dpc %.2f reservation %.1f", tc.name, rep["dpc"], rep["reservation"])
 		}
 	}

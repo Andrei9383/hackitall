@@ -111,10 +111,12 @@ type model struct {
 
 	learnedMaxDur int // from a DURATION_LIMIT refusal
 	tracks        map[int64]*track
+
+	penPct int // cancel penalty (percent) used for planning: the prior until calibrated (supply.go)
 }
 
 func newModel(p *Params) *model {
-	return &model{p: p, dpc: core.DefDemandPerCustomer, tracks: map[int64]*track{}}
+	return &model{p: p, dpc: core.DefDemandPerCustomer, tracks: map[int64]*track{}, penPct: p.PenaltyPrior}
 }
 
 func (m *model) track(id int64) *track {
@@ -180,15 +182,22 @@ func (m *model) planDur(o *core.Obs) int {
 	return d
 }
 
-// costFactor: credits paid per delivered unit, per credit of offered price (rules R1, R2).
+// costFactor: credits paid per delivered unit, per credit of offered price (rules R1, R2), with the
+// endTick-1 cancel only when it pays at the cancel penalty we believe in.
 func (m *model) costFactor(d int) float64 {
 	switch {
-	case d >= 3 && m.p.CancelLast:
-		return (float64(d) - 2*(1-float64(core.DefCancelPenaltyPct)/100)) / float64(d-2)
+	case d >= 3 && m.p.CancelLast && cancelLastPays(d, m.penPct):
+		return (float64(d) - 2*(1-float64(m.penPct)/100)) / float64(d-2)
 	case d >= 2:
 		return float64(d) / float64(d-1)
 	}
 	return 2
+}
+
+// cancelLastPays: cancelling after endTick-1 returns 2 x (1 - pen) ticks of price for one delivery; the
+// delivery costs d/(d-1) ticks of price when bought without the trick. Worth it when 2(1-pen)(d-1) > d.
+func cancelLastPays(d, penPct int) bool {
+	return d >= 3 && 2*float64(100-penPct)*float64(d-1) > 100*float64(d)
 }
 
 // offerFor is what we offer a supplier.
