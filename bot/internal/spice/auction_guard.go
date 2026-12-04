@@ -2,6 +2,7 @@ package spice
 
 import (
 	"math"
+	"sort"
 
 	"hackitall/bot/internal/core"
 )
@@ -26,12 +27,17 @@ import (
 //     (guardBudget), and the decisive bid is at least that much when the cap allows. The rise ignores
 //     BargainFactor and CollapseFactor: when prices collapse, rule 2 makes us picky; it is not a reason to halve
 //     the best store's cap.
+//  Rules 2 and 3 judge "wanted" against what we can hope to win (GuardReach): a store to come that a rival with
+//  a free slot has shown it would outbid us on is left out of "the best still for sale" (guardReach).
 
 type guard struct {
 	q      map[int64]float64          // store -> expected customers when its round was last seen open
 	done   map[int64]bool             // closed rounds already digested
 	shown  map[string]map[int64]int64 // rival -> store -> highest bid it led or won at
 	events map[string]map[int64]bool  // report: rounds where a rule acted
+
+	reach    []float64 // V of the stores for sale we can hope to win, descending (guardReach)
+	reachKey [3]int64  // the call it was computed for: clock, closed rounds, first open round
 }
 
 func (s *Spice) guardState() *guard {
@@ -55,6 +61,17 @@ func (g *guard) show(o *core.Obs, name string, store, bid int64) {
 	if bid > m[store] {
 		m[store] = bid
 	}
+}
+
+// comparable: the highest bid a rival showed on a store whose expected customers are within [lo, hi].
+func (g *guard) comparable(name string, lo, hi float64) int64 {
+	top := int64(0)
+	for sid, bid := range g.shown[name] {
+		if qs := g.q[sid]; qs >= lo && qs <= hi && bid > top {
+			top = bid
+		}
+	}
+	return top
 }
 
 // guardMark counts a rule's action once per round in the report (aguard_<what>).
@@ -138,16 +155,96 @@ func (s *Spice) guardFailsafe(o *core.Obs, v *auctionView, r *core.Round) bool {
 
 // ---- rule 2 ----
 
-// guardWanted: the store is among the best (free slots) of what is still for sale, within GuardWantTol.
+// guardWanted: the store is among the best (free slots) of what is still for sale, within GuardWantTol; with
+// GuardReach, among the best of what we can hope to win.
 func (s *Spice) guardWanted(o *core.Obs, v *auctionView, val float64) bool {
 	k := maxStores(o) - v.holding
 	if k <= 0 {
 		return false
 	}
-	if len(v.values) <= k {
+	values := v.values
+	if g := s.gd; g != nil && g.reach != nil && g.reachKey == reachKey(o) {
+		values = g.reach
+	}
+	if len(values) <= k {
 		return true
 	}
-	return val >= (1-s.p.GuardWantTol)*v.values[k-1]
+	return val >= (1-s.p.GuardWantTol)*values[k-1]
+}
+
+func reachKey(o *core.Obs) [3]int64 { return [3]int64{o.NowMs, int64(len(o.Closed)), firstOpen(o)} }
+
+// guardReach: the values of the stores for sale that we can hope to win, descending. A store still to come is
+// out of reach when a rival with a free slot has shown, on a store of comparable quality, a bid (bounded by
+// its cash) above the most we would pay for it; that rival then has one slot and that much cash less, so
+// four rivals ready to pay 88k take the best eight stores, not every good store. The rounds on sale now are
+// always in: rule 3 judges them on the bids standing on them.
+func (s *Spice) guardReach(o *core.Obs, ix *index, v *auctionView) []float64 {
+	g := s.gd
+	open := map[int64]bool{}
+	for i := range o.Open {
+		open[o.Open[i].StoreID] = true
+	}
+	type cand struct {
+		val, q float64
+		open   bool
+	}
+	var cs []cand
+	for i := range o.Stores {
+		st := &o.Stores[i]
+		if st.Owner != "" || v.closed[st.ID] {
+			continue
+		}
+		cs = append(cs, cand{s.m.storeValue(ix, st, v.closed), s.m.expectedCustomers(ix, st, v.closed), open[st.ID]})
+	}
+	sort.SliceStable(cs, func(a, b int) bool { return cs[a].val > cs[b].val })
+	type riv struct {
+		name  string
+		slots int
+		cash  float64
+	}
+	var rs []riv
+	maxS := maxStores(o)
+	for i := range o.Teams {
+		t := &o.Teams[i]
+		if !bidder(o, t) || maxS-t.Stores <= 0 || len(g.shown[t.Name]) == 0 {
+			continue
+		}
+		cash := math.Inf(1)
+		if v.ri.known {
+			cash = float64(t.Balance)
+		}
+		rs = append(rs, riv{t.Name, maxS - t.Stores, cash})
+	}
+	alpha := s.p.Alpha
+	if s.p.GuardRoomPrice && s.p.GuardAlphaMax > alpha {
+		alpha = s.p.GuardAlphaMax
+	}
+	out := make([]float64, 0, len(cs))
+	for _, c := range cs {
+		if c.open || c.q <= 0 {
+			out = append(out, c.val)
+			continue
+		}
+		ceil := math.Min(alpha*c.val, s.guardBudget(o, v, c.val))
+		lo, hi := c.q/(1+s.p.GuardCompTol), c.q*(1+s.p.GuardCompTol)
+		bi, bb := -1, 0.0
+		for i := range rs {
+			if rs[i].slots <= 0 {
+				continue
+			}
+			if b := math.Min(rs[i].cash, float64(g.comparable(rs[i].name, lo, hi))); b > ceil && b > bb {
+				bi, bb = i, b
+			}
+		}
+		if bi < 0 {
+			out = append(out, c.val)
+			continue
+		}
+		rs[bi].slots--
+		rs[bi].cash -= bb
+	}
+	return out
 }
 
 // guardVeto is the hook in the candidate loop: true = do not bid on this round.
@@ -187,10 +284,15 @@ func (s *Spice) guardVeto(o *core.Obs, v *auctionView, r *core.Round, val float6
 // guardObserve is the hook at the start of each auction call: it records the customers of the store on sale
 // and who leads at what, and digests the rounds that closed since the previous call.
 func (s *Spice) guardObserve(o *core.Obs, ix *index, v *auctionView) {
-	if !s.p.GuardRoomPrice {
+	if !s.p.GuardRoomPrice && !s.p.GuardDiscipline {
 		return
 	}
 	g := s.guardState()
+	defer func() {
+		if s.p.GuardReach {
+			g.reach, g.reachKey = s.guardReach(o, ix, v), reachKey(o)
+		}
+	}()
 	for i := range o.Open {
 		r := &o.Open[i]
 		if st := ix.store[r.StoreID]; st != nil {
@@ -243,13 +345,7 @@ func (s *Spice) guardPredict(o *core.Obs, ix *index, v *auctionView, r *core.Rou
 		if !bidder(o, t) || maxS-t.Stores <= 0 {
 			continue
 		}
-		top := int64(0)
-		for sid, bid := range g.shown[t.Name] {
-			if qs := g.q[sid]; qs >= lo && qs <= hi && bid > top {
-				top = bid
-			}
-		}
-		b := float64(top)
+		b := float64(g.comparable(t.Name, lo, hi))
 		if v.ri.known && b > float64(t.Balance) {
 			b = float64(t.Balance)
 		}

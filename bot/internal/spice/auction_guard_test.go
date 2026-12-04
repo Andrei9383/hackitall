@@ -430,3 +430,44 @@ func TestGuardWholeSaleHiddenZones(t *testing.T) {
 		t.Fatalf("no store: %v", g.rep)
 	}
 }
+
+// allin room: rivals that showed 88k on a two-zone store, with free slots and the cash, take the two-zone
+// stores still to come; with GuardReach the best store we can hope to win is wanted, not vetoed while we wait
+// for stores we would lose.
+func TestGuardReachLeavesOutStoresRivalsWillOutbid(t *testing.T) {
+	setup := func() *core.Obs {
+		o := saleWorld(3) // a one-zone store on sale; stores 1 and 2 (two zones) to come
+		o.NowMs = o.Open[0].EndsAtMs - 100
+		sold(o, 7, "r1", 20_000)
+		sold(o, 9, "r2", 20_000)
+		sold(o, 8, "", 0)
+		sold(o, 10, "", 0)
+		return o
+	}
+	slack := `{"guardDiscipline": true, "guardDisciplineSlack": 1`
+	g := mustNew(t, slack+`}`)
+	if acts, _ := g.Act(setup()); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("without reach: veto while the two-zone stores are to come: %v", acts)
+	}
+	g = mustNew(t, slack+`, "guardReach": true}`)
+	o := setup()
+	// r1 and r3 showed 88k on the two-zone stores (comparable quality) and can pay it again.
+	gd, ix := g.guardState(), newIndex(o)
+	gd.q[1], gd.q[2] = g.m.expectedCustomers(ix, &o.Stores[0], nil), g.m.expectedCustomers(ix, &o.Stores[1], nil)
+	gd.show(o, "r1", 1, 88_000)
+	gd.show(o, "r3", 2, 88_000)
+	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 1 {
+		t.Fatalf("with reach: both two-zone stores go to rivals ready to pay 88k: bid on the best we can win: %v %v", acts, gd.reach)
+	}
+	// One rival only, and one slot left: the rival takes one two-zone store, the other is the best in reach:
+	// veto the one-zone store.
+	g = mustNew(t, slack+`, "guardReach": true}`)
+	o = setup()
+	sold(o, 4, "us", 5_000)
+	gd = g.guardState()
+	gd.q[1], gd.q[2] = g.m.expectedCustomers(ix, &o.Stores[0], nil), g.m.expectedCustomers(ix, &o.Stores[1], nil)
+	gd.show(o, "r3", 2, 88_000)
+	if acts, _ := g.Act(o); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("one 88k rival takes one two-zone store, the other is in reach: veto: %v %v", acts, gd.reach)
+	}
+}

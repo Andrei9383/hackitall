@@ -24,6 +24,7 @@
   "guardMu": 0.1,
   "guardAlphaMax": 0.8,
   "guardCompTol": 0.25,
+  "guardReach": false,
   "repWeight": 1,
   "repHorizonCap": 100,
   "maxUndercut": 0.15,

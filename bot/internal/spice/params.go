@@ -72,6 +72,9 @@ type Params struct {
 	GuardAlphaMax  float64 `json:"guardAlphaMax"`
 	// Rule 3: a store is comparable when its expected customers are within this factor (1+x) of the store's.
 	GuardCompTol float64 `json:"guardCompTol"`
+	// Rules 2 and 3: "the best still for sale" leaves out the stores to come that a rival with a free slot has
+	// shown (on comparable stores, within its cash) it would outbid us on.
+	GuardReach bool `json:"guardReach"`
 
 	// ---- pricing ----
 
@@ -184,6 +187,7 @@ func DefaultParams() Params {
 		GuardMu:              0.1,
 		GuardAlphaMax:        0.8,
 		GuardCompTol:         0.25,
+		GuardReach:           false,
 
 		RepWeight:       1,
 		RepHorizonCap:   100,
