@@ -60,8 +60,11 @@ type Params struct {
 	// Shield price = ceil(ShieldFactor x estimated reservation price) + ShieldMargin (covers a wrong k).
 	ShieldFactor float64 `json:"shieldFactor"`
 	ShieldMargin int64   `json:"shieldMargin"`
-	// With short stock, raise the price to clear the shelf, but not beyond zone average x (1 + this).
+	// Unused since the exact price search (#20) weighs short stock itself; kept so older files still load.
 	ClearMaxOverAvg float64 `json:"clearMaxOverAvg"`
+	// Rivals' units sold in a zone = this x their customers' willing demand at their average price
+	// (below 1 when rivals often run out of stock).
+	RivalVolFactor float64 `json:"rivalVolFactor"`
 	// Selling ticks per store used to probe the demand line, alternating price x (1 -/+ ProbeSpread).
 	ProbeTicks  int     `json:"probeTicks"`
 	ProbeSpread float64 `json:"probeSpread"`
@@ -122,6 +125,7 @@ func DefaultParams() Params {
 		ShieldFactor:    2,
 		ShieldMargin:    1,
 		ClearMaxOverAvg: 0.3,
+		RivalVolFactor:  1,
 		ProbeTicks:      2,
 		ProbeSpread:     0.08,
 
@@ -161,7 +165,7 @@ func (p Params) validate() error {
 		p.AvgSmooth < 0, p.AvgSmooth > 1, p.ShieldFactor < 1, p.BufferAdjustTicks <= 0, p.MaxTranches < 1,
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
-		p.FirstStoreBudgetFrac > 1:
+		p.FirstStoreBudgetFrac > 1, p.RivalVolFactor < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

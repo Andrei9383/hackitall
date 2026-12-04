@@ -2,11 +2,15 @@ package spice
 
 import (
 	"math"
+	"sort"
 
 	"hackitall/bot/internal/core"
 )
 
-// Pricing policy (team/strategy.md 4.3): this tick's profit plus the value of the rating change it causes.
+// Pricing policy (team/strategy.md 4.3, card #20): per store and per tick, the integer price that maximizes
+// this tick's profit plus the value of the rating change it causes, both computed as the engine computes them
+// (willing demand per zone with its rounding, the shelf split over zones, fulfillment and price terms, the
+// rating clamped to its limits). The shield (nobody willing, stock carried) is one more candidate.
 
 // plan is what we expect of one of our stores at the next shopping, before stock limits.
 type plan struct {
@@ -15,13 +19,14 @@ type plan struct {
 	rivals int     // other owned stores in our zones
 	rating float64 // our rating
 	dCdr   float64 // customers gained per rating point
-	avg    float64 // zone average price we assume
-	model  float64 // the price the formula gives
+	avg    float64 // the rivals' average price we assume
+	model  float64 // the price the search gives without stock limits
 	price  int64   // the same, as the integer we would send
 	sales  int     // willing demand at that price
 	stock  int     // on the shelf now
 	shelf  int
-	known  bool // private store state is available (stock is real)
+	known  bool    // private store state is available (stock is real)
+	vRate  float64 // value of one rating point held for one tick, credits (0 = rating does not pay)
 }
 
 // shieldPrice is at or above the reservation price with room for a wrong k: nobody is willing, so an empty
@@ -72,53 +77,304 @@ func (s *Spice) plans(o *core.Obs, ix *index) map[int64]*plan {
 			pl.per = []zc{{-1, int(math.Round(s.m.neutralCustomers(ix)))}}
 		}
 		pl.pool = s.m.pool(pl.per)
-		s.modelPrice(o, ix, s.m.track(id), pl)
+		s.planPrice(o, ix, id, pl)
 		out[id] = pl
 	}
 	return out
 }
 
-// modelPrice fills the plan's price: p = (R + c)/2 - W x scale x R / (2 x pool x zone average).
-func (s *Spice) modelPrice(o *core.Obs, ix *index, t *track, pl *plan) {
+// zview is one zone of a store as the price search sees it.
+type zview struct {
+	zone     int64
+	pool     int     // our customers' demand at price 0
+	rivalVol float64 // units the zone's other stores sell at the rivals' average price; 0 = no price term
+}
+
+// search is what stays fixed while the candidate prices of one store are compared.
+type search struct {
+	r        float64 // reservation price
+	carry    float64 // value of a unit kept on the shelf: the cost of replacing it (cheapest drill on the last tick)
+	cost     float64 // unit cost of the stock we will sell later (margin of the customers a rating point brings)
+	dpc      float64
+	rating   float64
+	h        float64 // ticks a rating change lasts; 0 = rating does not matter
+	vPerM    float64 // customers gained per rating point x RepWeight
+	vRate    float64 // value of one rating point for one tick = vPerM x margin per customer at the reference price
+	rivalAvg float64
+	zones    []zview
+	avail    int // units on the shelf at the next shopping
+	due2     int // units arriving at the shopping after it (beyond the shelf they are destroyed)
+	shelf    int
+	lo, hi   int64 // candidate prices
+	shield   bool  // the shield is a candidate (not on the last tick)
+	w, take  []int
+}
+
+// newSearch prepares the search for one store; avail < 0 = no stock limit (the plan).
+func (s *Spice) newSearch(o *core.Obs, ix *index, id int64, pl *plan) *search {
+	t := s.m.track(id)
 	r, c := s.m.reservation(ix), s.m.unitCost(ix)
+	left := s.m.ticksLeft(o)
+	sr := &search{r: r, carry: c, cost: c, dpc: s.m.dpc, rating: pl.rating, avail: -1, shelf: pl.shelf}
+	last := left <= 1
+	if last && ix.minPrice > 0 {
+		sr.carry = float64(ix.minPrice) // what a unit left on the shelf adds to the score at the end
+	}
+	sr.shield = !last
+	h := left - 1
+	if h > s.p.RepHorizonCap {
+		h = s.p.RepHorizonCap
+	}
+	if h > 0 {
+		sr.h = float64(h)
+	}
+	sr.vPerM = s.p.RepWeight * pl.dCdr
+
+	sr.rivalAvg = t.rivalAvg
+	if sr.rivalAvg <= 0 {
+		sr.rivalAvg = s.p.PriorAvgFrac * r
+	}
+	pl.avg = sr.rivalAvg
+	contested := pl.rivals > 0 && !t.noComp
+	st := ix.store[id]
+	for _, z := range pl.per {
+		v := zview{zone: z.zone, pool: core.JavaRound(float64(z.cust) * s.m.dpc)}
+		if zn := ix.zone[z.zone]; contested && zn != nil && st != nil && r > 0 {
+			others := false
+			for _, sid := range zn.Stores {
+				if o2 := ix.store[sid]; sid != id && o2 != nil && o2.Owner != "" {
+					others = true
+					break
+				}
+			}
+			if nr := zn.Population - z.cust; others && nr > 0 {
+				v.rivalVol = s.p.RivalVolFactor * float64(nr) * s.m.dpc * math.Max(0.02, 1-sr.rivalAvg/r)
+			}
+		}
+		sr.zones = append(sr.zones, v)
+	}
+	sort.Slice(sr.zones, func(a, b int) bool { return sr.zones[a].zone < sr.zones[b].zone })
+	sr.w, sr.take = make([]int, len(sr.zones)), make([]int, len(sr.zones))
+
+	sr.hi = int64(math.Ceil(r)) - 1
+	sr.lo = 1
+	if contested {
+		// Guards against a wrong model: not below cost plus a margin, not deeper than MaxUndercut under the
+		// rivals' average (unless units would otherwise be destroyed: see best).
+		floor := math.Max(sr.carry*(1+s.p.MinMargin), sr.rivalAvg*(1-s.p.MaxUndercut))
+		sr.lo = int64(math.Ceil(floor))
+	}
+	if sr.lo < 1 {
+		sr.lo = 1
+	}
+	if sr.lo > sr.hi {
+		sr.lo = sr.hi
+	}
+	return sr
+}
+
+// margin per customer per tick at price p.
+func (sr *search) margin(p float64) float64 {
+	if sr.r <= 0 {
+		return 0
+	}
+	return math.Max(0, sr.dpc*math.Max(0, 1-p/sr.r)*(p-sr.cost))
+}
+
+// eval scores one candidate price (shield = nobody willing): this tick's profit, minus the units destroyed
+// at the next delivery, plus the value of the rating change. It returns the score, willing demand and sales.
+func (sr *search) eval(p int64, shield bool) (score float64, willing, sold int) {
+	if !shield {
+		frac := 1.0
+		if sr.r > 0 {
+			frac = math.Max(0, 1-float64(p)/sr.r)
+		}
+		for i, z := range sr.zones {
+			w := core.JavaRound(float64(z.pool) * frac)
+			if w > z.pool {
+				w = z.pool
+			}
+			sr.w[i] = w
+			willing += w
+		}
+		stock := willing
+		if sr.avail >= 0 && sr.avail < stock {
+			stock = sr.avail
+		}
+		allocUnits(stock, sr.w, sr.take)
+		for _, q := range sr.take {
+			sold += q
+		}
+	}
+	score = float64(sold) * (float64(p) - sr.carry)
+	if sr.avail >= 0 && sr.shelf > 0 {
+		if lost := sr.avail - sold + sr.due2 - sr.shelf; lost > 0 {
+			score -= float64(lost) * sr.carry
+		}
+	}
+	if sr.h <= 0 || sr.vRate <= 0 || willing == 0 {
+		return score, willing, sold
+	}
+	d := core.FulfillmentDelta(willing, sold, core.DefFulfillmentTarget, core.DefFulfillReward, core.DefStockoutPenalty)
+	if sold > 0 {
+		for i, z := range sr.zones {
+			q := float64(sr.take[i])
+			if q == 0 || z.rivalVol <= 0 {
+				continue
+			}
+			// The zone's sales-weighted average includes our own units at p.
+			avg := (z.rivalVol*sr.rivalAvg + q*float64(p)) / (z.rivalVol + q)
+			if avg > 0 {
+				d += q / float64(sold) * (avg - float64(p)) / avg * core.DefRatingDeltaScale
+			}
+		}
+	}
+	gain := math.Min(core.DefMaxRating, math.Max(core.DefMinRating, sr.rating+d)) - sr.rating
+	if gain > 0 {
+		// A gain lasts the horizon, or until the rating would have reached its cap anyway.
+		score += sr.vRate * math.Min(gain*sr.h, core.DefMaxRating-sr.rating)
+	} else {
+		score += sr.vRate * gain * sr.h
+	}
+	return score, willing, sold
+}
+
+// best is the candidate with the highest score; shield = the shield wins. A price nobody is willing to pay
+// is never chosen as such: the shield price does that with room for a wrong reservation price.
+func (sr *search) best() (price int64, shield bool) {
+	bestScore := math.Inf(-1)
+	price = -1
+	try := func(p int64) {
+		if sc, w, _ := sr.eval(p, false); w > 0 && sc > bestScore {
+			bestScore, price = sc, p
+		}
+	}
+	scan := func(lo, hi, step int64) {
+		for p := lo; p <= hi; p += step {
+			try(p)
+		}
+	}
+	lo := sr.lo
+	if sr.avail >= 0 && sr.shelf > 0 && lo > 1 {
+		// Units that would be destroyed at the next delivery are worth selling below the guards.
+		if _, _, sold := sr.eval(lo, false); sr.avail-sold+sr.due2 > sr.shelf {
+			lo = 1
+		}
+	}
+	if n := sr.hi - lo + 1; n > 240 {
+		// A wide price range (expensive goods): coarse grid, then every price around the best.
+		step := n/120 + 1
+		scan(lo, sr.hi, step)
+		if price > 0 {
+			c := price
+			scan(maxI64(lo, c-step), minI64(sr.hi, c+step), 1)
+		}
+	} else {
+		scan(lo, sr.hi, 1)
+	}
+	if sr.shield || price < 0 {
+		if sc, _, _ := sr.eval(0, true); price < 0 || sc > bestScore {
+			return 0, true
+		}
+	}
+	return price, false
+}
+
+func maxI64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func minI64(a, b int64) int64 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// allocUnits splits stock over the zones' demand as the engine does: proportional whole units, the rest to
+// the largest remainders (ties to the first zone).
+func allocUnits(stock int, demand, out []int) {
+	var total int64
+	for i, d := range demand {
+		total += int64(d)
+		out[i] = 0
+	}
+	if total == 0 || stock <= 0 {
+		return
+	}
+	avail := int64(stock)
+	if avail > total {
+		avail = total
+	}
+	if avail == total {
+		copy(out, demand)
+		return
+	}
+	left := avail
+	var rem [8]int64
+	rems := rem[:0]
+	for i, d := range demand {
+		num := avail * int64(d)
+		out[i] = int(num / total)
+		left -= int64(out[i])
+		rems = append(rems, num%total)
+	}
+	for ; left > 0; left-- {
+		bi := -1
+		for i, r := range rems {
+			if r >= 0 && (bi < 0 || r > rems[bi]) {
+				bi = i
+			}
+		}
+		if bi < 0 {
+			break
+		}
+		out[bi]++
+		rems[bi] = -1
+	}
+}
+
+// planPrice fills the plan's price: the search without stock limits. The value of a rating point uses the
+// margin at the price we will actually charge, found as a fixed point from last tick's.
+func (s *Spice) planPrice(o *core.Obs, ix *index, id int64, pl *plan) {
+	r := s.m.reservation(ix)
 	if r <= 0 {
 		pl.model, pl.price = 0, s.shieldPrice(ix)
 		return
 	}
-	pStar := (r + c) / 2
-	pl.avg = t.avg
-	if pl.avg <= 0 {
-		pl.avg = s.p.PriorAvgFrac * r
+	t := s.m.track(id)
+	if t.refTick != o.Tick {
+		t.refTick, t.refStart = o.Tick, t.ref
 	}
-	p := pStar
-	if pl.rivals > 0 && !t.noComp && pl.pool > 0 {
-		// W = value of one rating point: profit per customer x customers gained per point x ticks it lasts.
-		h := s.m.ticksLeft(o) - 1
-		if h > s.p.RepHorizonCap {
-			h = s.p.RepHorizonCap
-		}
-		if h < 0 {
-			h = 0
-		}
-		w := s.m.profitPerCustomer(ix, pStar) * pl.dCdr * float64(h)
-		p = pStar - s.p.RepWeight*w*core.DefRatingDeltaScale*r/(2*float64(pl.pool)*pl.avg)
-		// Guards: not below cost plus a margin, not deeper than MaxUndercut under the zone average.
-		floor := math.Max(c*(1+s.p.MinMargin), pl.avg*(1-s.p.MaxUndercut))
-		if p < floor {
-			p = floor
-		}
-		// At the rating cap a lower price buys nothing: take the highest price that still holds the rating
-		// (the fulfillment bonus pays for a price a little above the zone average).
-		if pl.rating >= core.DefMaxRating-1e-9 {
-			hold := pl.avg * (1 + (1-core.DefFulfillmentTarget)*core.DefFulfillReward/core.DefRatingDeltaScale)
-			p = math.Max(p, hold)
-		}
-		if p > pStar {
-			p = pStar
-		}
+	sr := s.newSearch(o, ix, id, pl)
+	sr.shield = false
+	ref := t.refStart
+	if ref <= 0 {
+		ref = s.m.monopolyPrice(ix)
 	}
-	pl.model = p
-	pl.price = clampPrice(int64(math.Round(p)), r)
+	price := int64(-1)
+	for i := 0; i < 4; i++ {
+		sr.vRate = sr.vPerM * sr.margin(ref)
+		p, _ := sr.best()
+		if p < 0 {
+			break
+		}
+		if p == price {
+			break
+		}
+		price = p
+		ref = (ref + float64(p)) / 2
+	}
+	if price < 0 {
+		price = clampPrice(int64(math.Round(s.m.monopolyPrice(ix))), r)
+	}
+	t.ref = ref
+	pl.vRate = sr.vRate
+	pl.model = float64(price)
+	pl.price = clampPrice(price, r)
 	pl.sales = s.m.willing(ix, pl.per, pl.price)
 }
 
@@ -145,6 +401,32 @@ func (s *Spice) dueNext(o *core.Obs, store int64) int {
 	return n
 }
 
+// dueAfter is what arrives at a store the tick after the next one: ACTIVE contracts still delivering then
+// (not the last delivery we cancel at endTick-1) and the contracts signed this tick.
+func (s *Spice) dueAfter(o *core.Obs, store int64) int {
+	n := 0
+	t2 := o.Tick + 2
+	for i := range o.Contracts {
+		c := &o.Contracts[i]
+		if c.StoreID != store || c.Status != core.Active || s.cancelSent[c.ID] {
+			continue
+		}
+		last := c.EndTick
+		if s.p.CancelLast && c.Duration >= 3 {
+			last--
+		}
+		if last >= t2 {
+			n += c.Qty
+		}
+	}
+	for i := range s.sent {
+		if a := &s.sent[i]; a.Kind == core.Sign && a.Store == store && a.Dur >= 2 {
+			n += a.Qty
+		}
+	}
+	return n
+}
+
 // finalPrice is the price for the next shopping given what will be on the shelf.
 func (s *Spice) finalPrice(o *core.Obs, ix *index, id int64, pl *plan) int64 {
 	r := s.m.reservation(ix)
@@ -155,7 +437,12 @@ func (s *Spice) finalPrice(o *core.Obs, ix *index, id int64, pl *plan) int64 {
 	if avail <= 0 || r <= 0 {
 		return s.shieldPrice(ix)
 	}
-	price := pl.price
+	sr := s.newSearch(o, ix, id, pl)
+	sr.avail, sr.due2, sr.vRate = avail, s.dueAfter(o, id), pl.vRate
+	price, shield := sr.best()
+	if shield {
+		return s.shieldPrice(ix)
+	}
 	t := s.m.track(id)
 
 	// Two probe prices early, to measure the demand line (only useful while stock is not the limit).
@@ -167,43 +454,11 @@ func (s *Spice) finalPrice(o *core.Obs, ix *index, id int64, pl *plan) int64 {
 			if t.probes%2 == 1 {
 				f = 1 + s.p.ProbeSpread
 			}
-			if cand := clampPrice(int64(math.Round(pl.model*f)), r); s.m.willing(ix, pl.per, cand) < avail {
+			if cand := clampPrice(int64(math.Round(float64(price)*f)), r); s.m.willing(ix, pl.per, cand) < avail {
 				price = cand
 				t.probes++
 				t.probeTick, t.probePrice = o.Tick, cand
 			}
-		}
-	}
-
-	// Too much stock: if the delivery after this shopping would not fit on the shelf, sell enough to make
-	// room. Units sold cheap still pay; units destroyed pay nothing.
-	if due := s.dueNext(o, id); pl.shelf > 0 && pl.pool > 0 && due > 0 {
-		if must := avail + due - pl.shelf; must > 0 && s.m.willing(ix, pl.per, price) < must {
-			room := int64(math.Floor(r * (1 - float64(must)/float64(pl.pool))))
-			if room < price {
-				price = room
-			}
-			for price > 1 && s.m.willing(ix, pl.per, price) < must {
-				price--
-			}
-			if price < 1 {
-				price = 1
-			}
-		}
-	}
-
-	// Short stock: the lowest price that clears the shelf, but not far above the zone average
-	// (a few units sold far above it cost the full price penalty).
-	if pl.pool > 0 && s.m.willing(ix, pl.per, price) > avail {
-		clear := int64(math.Ceil(r * (1 - float64(avail)/float64(pl.pool))))
-		for clear < int64(r) && s.m.willing(ix, pl.per, clear) > avail {
-			clear++
-		}
-		if most := int64(pl.avg * (1 + s.p.ClearMaxOverAvg)); clear > most {
-			clear = most
-		}
-		if clear > price {
-			price = clear
 		}
 	}
 	return clampPrice(price, r)

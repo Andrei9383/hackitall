@@ -87,10 +87,14 @@ type track struct {
 	custNext   []zc    // customers expected at the next shopping
 	rivalsNext int     // other owned stores in our zones at the next shopping
 
-	avg     float64 // sales-weighted zone average price as our rating change implies it; 0 = not measured
-	noComp  bool    // last tick our price had no effect on the rating (no second seller)
-	probes  int     // probe prices used so far
-	starved int     // consecutive ticks without stock, incoming supply or visible capacity
+	avg      float64 // sales-weighted zone average price as our rating change implies it; 0 = not measured
+	rivalAvg float64 // the other stores' average price: avg with our own units backed out; 0 = not measured
+	ref      float64 // the price a rating point is valued at (fixed point of the plan price)
+	refStart float64 // ref as it was when the current tick began
+	refTick  int64
+	noComp   bool // last tick our price had no effect on the rating (no second seller)
+	probes   int  // probe prices used so far
+	starved  int  // consecutive ticks without stock, incoming supply or visible capacity
 
 	probeTick   int64 // the tick the current probe price was chosen for
 	probePrice  int64
@@ -116,7 +120,7 @@ func newModel(p *Params) *model {
 func (m *model) track(id int64) *track {
 	t := m.tracks[id]
 	if t == nil {
-		t = &track{priceNext: -1, probeTick: -1, starvedTick: -1}
+		t = &track{priceNext: -1, probeTick: -1, starvedTick: -1, refTick: -1}
 		m.tracks[id] = t
 	}
 	return t
@@ -443,6 +447,13 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 			} else {
 				t.avg += m.p.AvgSmooth * (est - t.avg)
 			}
+			if ra := m.rivalAverage(ix, id, t, price, sold, x); ra > 0 {
+				if t.rivalAvg <= 0 {
+					t.rivalAvg = ra
+				} else {
+					t.rivalAvg += m.p.AvgSmooth * (ra - t.rivalAvg)
+				}
+			}
 		}
 	}
 	return sold, destroyed, stockedOut
@@ -479,4 +490,80 @@ func (m *model) addSample(ix *index, price, perCustomer float64) {
 		return
 	}
 	m.dpc, m.resv, m.calibrated = a, r, true
+}
+
+// rivalAverage is the other stores' average price that explains a measured price term x (rating units /
+// scale) for our price p and sales: per zone the engine averages over every unit sold there, ours included,
+// so x = sum over zones of (our units there / our units) x (1 - p / average), with
+// average = (rival units x rival price + our units x p) / (rival units + our units). Rival units come from
+// their share of the zone's customers at their price. 0 = no solution (no contested zone, or x out of reach).
+func (m *model) rivalAverage(ix *index, id int64, t *track, price int64, sold int, x float64) float64 {
+	r := m.reservation(ix)
+	if sold <= 0 || r <= 0 || price <= 0 {
+		return 0
+	}
+	type zq struct{ q, nr float64 }
+	var zs []zq
+	total := 0.0
+	for _, c := range t.custNext {
+		q := float64(core.WillingDemand(c.cust, m.dpc, price, r))
+		nr := 0.0
+		if z := ix.zone[c.zone]; z != nil {
+			for _, sid := range z.Stores {
+				if st := ix.store[sid]; sid != id && st != nil && st.Owner != "" {
+					nr = math.Max(0, float64(z.Population-c.cust))
+					break
+				}
+			}
+		}
+		zs = append(zs, zq{q, nr})
+		total += q
+	}
+	if total <= 0 {
+		return 0
+	}
+	p := float64(price)
+	a := t.rivalAvg
+	if a <= 0 {
+		a = float64(price) / math.Max(0.1, 1-x)
+	}
+	vol := make([]float64, len(zs))
+	for iter := 0; iter < 3; iter++ {
+		reach := 0.0
+		for i, z := range zs {
+			vol[i] = m.p.RivalVolFactor * z.nr * m.dpc * math.Max(0.02, 1-a/r)
+			if vol[i] > 0 && z.q > 0 {
+				reach += z.q / total
+			}
+		}
+		if reach == 0 || x >= reach-1e-9 {
+			return 0
+		}
+		f := func(a float64) float64 {
+			sum := 0.0
+			for i, z := range zs {
+				if vol[i] <= 0 || z.q <= 0 {
+					continue
+				}
+				avg := (vol[i]*a + z.q*p) / (vol[i] + z.q)
+				sum += z.q / total * (1 - p/avg)
+			}
+			return sum
+		}
+		lo, hi := 0.01, 50*r
+		if f(lo) > x {
+			a = lo
+			continue
+		}
+		for k := 0; k < 50; k++ {
+			mid := (lo + hi) / 2
+			if f(mid) < x {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		a = (lo + hi) / 2
+	}
+	return a
 }

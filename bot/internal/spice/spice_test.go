@@ -722,7 +722,18 @@ func TestShieldOnEmptyShelfAndPriceWhenStockArrives(t *testing.T) {
 	}
 }
 
-func TestPriceFormula(t *testing.T) {
+// bestAlone is the integer price that maximizes willing demand x (price - carry) for a store's customers.
+func bestAlone(s *Spice, ix *index, per []zc, carry float64) int64 {
+	best, bestV := int64(1), math.Inf(-1)
+	for p := int64(1); p < 66; p++ {
+		if v := float64(s.m.willing(ix, per, p)) * (float64(p) - carry); v > bestV {
+			best, bestV = p, v
+		}
+	}
+	return best
+}
+
+func TestPriceSearch(t *testing.T) {
 	base := func(ticks int, tick int64, rivals ...int64) (*Spice, *core.Obs) {
 		s := mustNew(t, `{"probeTicks": 0}`)
 		o := world()
@@ -731,57 +742,145 @@ func TestPriceFormula(t *testing.T) {
 		o.Mine[0].Shelf = 1000
 		return s, o
 	}
-	// Alone in the zone: the monopoly price (R + c) / 2.
+	// Alone in the zone: the exact integer monopoly price (the engine's rounding included).
 	s, o := base(300, 10)
 	ix := newIndex(o)
-	pStar := int64(math.Round(s.m.monopolyPrice(ix)))
+	per, _, _, _ := s.m.customers(ix, &o.Stores[0], 3)
+	pStar := bestAlone(s, ix, per, s.m.unitCost(ix))
 	if p := priceOf(t, s, o, 1); p != pStar {
-		t.Fatalf("no rival: price %d, want p* %d", p, pStar)
+		t.Fatalf("no rival: price %d, want %d", p, pStar)
 	}
-	// Rivals and a long game ahead: below p*, but never deeper than MaxUndercut under the zone average.
+	// Rivals and a long game ahead: below p*, but never deeper than MaxUndercut under the rivals' average.
 	s, o = base(300, 10, 2, 3, 4)
 	p := priceOf(t, s, o, 1)
 	avg := s.p.PriorAvgFrac * 66
 	if p >= pStar || float64(p) < math.Floor(avg*(1-s.p.MaxUndercut)) {
-		t.Fatalf("rivals, long horizon: price %d (p* %d, zone average %.1f)", p, pStar, avg)
+		t.Fatalf("rivals, long horizon: price %d (p* %d, rivals' average %.1f)", p, pStar, avg)
 	}
-	// The discount shrinks with the horizon and is gone on the last tick.
+	// The discount shrinks with the horizon and is gone on the last tick, where a unit left on the shelf
+	// is worth the cheapest drill's price (net worth), not the cost of replacing it.
 	s, o = base(300, 290, 2, 3, 4)
 	pLate := priceOf(t, s, o, 1)
 	s, o = base(300, 299, 2, 3, 4)
 	pLast := priceOf(t, s, o, 1)
-	if !(p <= pLate && pLate <= pLast) || pLast != pStar {
-		t.Fatalf("horizon: early %d, late %d, last %d, p* %d", p, pLate, pLast, pStar)
+	ix = newIndex(o)
+	per, _, _, _ = s.m.customers(ix, &o.Stores[0], 3)
+	if want := bestAlone(s, ix, per, 18); !(p <= pLate && pLate <= pStar) || pLast != want {
+		t.Fatalf("horizon: early %d, late %d, last %d (want %d), p* %d", p, pLate, pLast, want, pStar)
 	}
 	// Reputation weight 0 = monopoly price.
 	s = mustNew(t, `{"probeTicks": 0, "repWeight": 0}`)
 	_, o = base(300, 10, 2, 3, 4)
-	if p := priceOf(t, s, o, 1); p != pStar {
-		t.Fatalf("repWeight 0: %d, want %d", p, pStar)
+	ix = newIndex(o)
+	per, _, _, _ = s.m.customers(ix, &o.Stores[0], 3)
+	if p, want := priceOf(t, s, o, 1), bestAlone(s, ix, per, s.m.unitCost(ix)); p != want {
+		t.Fatalf("repWeight 0: %d, want %d", p, want)
 	}
-	// At the rating cap: the highest price that holds the rating (zone average + 8 %), not lower.
-	s = mustNew(t, `{"probeTicks": 0, "repWeight": 5}`)
-	_, o = base(300, 10, 2, 3, 4)
-	o.Mine[0].Rating, o.Stores[0].Rating = 5, 5
-	s.m.track(1).avg = 30
-	if p := priceOf(t, s, o, 1); p != int64(math.Round(30*1.08)) {
-		t.Fatalf("at the rating cap with zone average 30: price %d", p)
+}
+
+// At the rating cap a lower price buys nothing: the highest price that holds the rating. Our own units
+// raise the zone average, so that is above rivals' average x 1.08 (here about 33.7 for 30). Just below the
+// cap the price must not collapse (the old formula fell off a cliff at 4.98).
+func TestPriceAtTheRatingCap(t *testing.T) {
+	at := func(rating float64) int64 {
+		s := mustNew(t, `{"probeTicks": 0, "repWeight": 5}`)
+		o := world()
+		o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 10, 30, 300
+		own(o, 1, 500, 1, 2, 3, 4)
+		o.Mine[0].Shelf = 1000
+		o.Mine[0].Rating, o.Stores[0].Rating = rating, rating
+		s.m.track(1).rivalAvg = 30
+		return priceOf(t, s, o, 1)
+	}
+	p5 := at(5)
+	if p5 < 33 || p5 > 34 {
+		t.Fatalf("at the rating cap with rivals at 30: price %d, want 33-34", p5)
+	}
+	if p := at(4.98); p < p5-2 || p > p5 {
+		t.Fatalf("rating 4.98: price %d, at the cap %d", p, p5)
 	}
 }
 
 func TestClearingPriceWhenStockIsShort(t *testing.T) {
-	s := mustNew(t, `{"probeTicks": 0, "clearMaxOverAvg": 1}`)
+	// Last tick, alone: the highest price that still sells all 20 units (no rating to protect).
+	s := mustNew(t, `{"probeTicks": 0}`)
 	o := world()
 	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 49, 5, 50
 	own(o, 1, 20, 1) // alone: 400 customers, pool 600; only 20 units
 	p := priceOf(t, s, o, 1)
 	ix := newIndex(o)
 	per, _, _, _ := s.m.customers(ix, &o.Stores[0], 3)
-	if w := s.m.willing(ix, per, p); w > 20 || p >= 66 {
+	if w := s.m.willing(ix, per, p); w < 20 || p >= 66 {
 		t.Fatalf("price %d leaves a willing demand of %d for 20 units", p, w)
 	}
-	if w := s.m.willing(ix, per, p-1); w <= 20 {
-		t.Fatalf("price %d is not the lowest clearing price", p)
+	if w := s.m.willing(ix, per, p+1); w >= 20 {
+		t.Fatalf("price %d is not the highest price that sells out", p)
+	}
+	// Mid-game with rivals and a long horizon, 5 units for a willing demand of ~100: selling them would cost
+	// a stockout or a far-above-average price; the shield keeps them for the next tick.
+	s = mustNew(t, `{"probeTicks": 0}`)
+	o = world()
+	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 10, 30, 300
+	own(o, 1, 5, 40, 2, 3, 4)
+	if p := priceOf(t, s, o, 1); p < 66 {
+		t.Fatalf("5 units mid-game: price %d, want the shield", p)
+	}
+}
+
+// Too much stock: the delivery after the next shopping would not fit, so the price drops until the overflow
+// is gone or no longer worth avoiding.
+func TestOverflowSellOff(t *testing.T) {
+	s := mustNew(t, `{"probeTicks": 0}`)
+	o := world()
+	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 10, 30, 300
+	own(o, 1, 300, 40) // alone, a full shelf of 300
+	o.Contracts = []core.Contract{contractOf(7, 1, 280, 30, 1, 31)}
+	ix := newIndex(o)
+	per, _, _, _ := s.m.customers(ix, &o.Stores[0], 3)
+	pStar := bestAlone(s, ix, per, s.m.unitCost(ix))
+	p := priceOf(t, s, o, 1)
+	if p >= pStar || s.m.willing(ix, per, p) < s.m.willing(ix, per, pStar)+50 {
+		t.Fatalf("overflow ahead: price %d (p* %d) sells %d", p, pStar, s.m.willing(ix, per, p))
+	}
+}
+
+func TestAllocUnitsLikeTheEngine(t *testing.T) {
+	out := make([]int, 3)
+	allocUnits(10, []int{5, 5, 5}, out)
+	if !reflect.DeepEqual(out, []int{4, 3, 3}) {
+		t.Fatalf("%v", out)
+	}
+	allocUnits(7, []int{1, 10, 3}, out)
+	if !reflect.DeepEqual(out, []int{1, 5, 1}) && !reflect.DeepEqual(out, []int{0, 5, 2}) {
+		t.Fatalf("%v", out)
+	}
+	allocUnits(100, []int{1, 10, 3}, out)
+	if !reflect.DeepEqual(out, []int{1, 10, 3}) {
+		t.Fatalf("%v", out)
+	}
+}
+
+// The rivals' average comes out of our rating change with our own units backed out of the zone average.
+func TestRivalAverageWithSelfDilution(t *testing.T) {
+	s := mustNew(t, "")
+	o := world()
+	own(o, 1, 500, 40, 2, 3, 4)
+	ix := newIndex(o)
+	tr := s.m.track(1)
+	const rivalPrice = 36.0
+	for i := 0; i < 3; i++ {
+		price := int64(40 + 2*i)
+		tr.havePrev, tr.prevStock, tr.dueNext, tr.priceNext, tr.prevRating = true, 500, 0, price, 3
+		tr.custNext, tr.rivalsNext = []zc{{1, 100}}, 3
+		sold := s.m.willing(ix, tr.custNext, price)
+		// The engine's average over every unit sold in the zone: 300 rival customers at 36, our units at price.
+		rv := 300 * 1.5 * (1 - rivalPrice/66)
+		avg := (rv*rivalPrice + float64(sold)*float64(price)) / (rv + float64(sold))
+		rating := 3 + 0.004 + 0.05*(avg-float64(price))/avg
+		s.m.observe(ix, 1, 500-sold, 1000, rating, 1000)
+	}
+	if math.Abs(tr.rivalAvg-rivalPrice) > 0.3 {
+		t.Fatalf("rivals' average = %.2f, want %.0f (zone average incl. us %.2f)", tr.rivalAvg, rivalPrice, tr.avg)
 	}
 }
 

@@ -21,6 +21,7 @@
   "shieldFactor": 2,
   "shieldMargin": 1,
   "clearMaxOverAvg": 0.3,
+  "rivalVolFactor": 1,
   "probeTicks": 2,
   "probeSpread": 0.08,
   "cancelLast": true,
