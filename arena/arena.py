@@ -186,7 +186,7 @@ def make_field(spec: str, n: int, rng: random.Random, ticks: int) -> list[tuple[
 
 def scenario_files(seed: int, out: Path) -> tuple[Path, dict]:
     """Generate a scenario with bot/cmd/mapgen: the upload ZIP and its game settings."""
-    exe = toolchain.build_go(REPO / "bot", "./cmd/mapgen", toolchain.tools_dir() / "bin" / f"{os.getpid()}" / "mapgen")
+    exe = toolchain.build_go(REPO / "bot", "./cmd/mapgen", out / "mapgen-bin")
     base = out / f"scenario-{seed}"
     subprocess.run([str(exe), "--scenario", str(seed), "--out", str(base)], check=True, stdout=subprocess.DEVNULL)
     return base.with_suffix(".zip"), json.loads(Path(str(base) + ".config.json").read_text())
@@ -256,7 +256,7 @@ def main() -> int:
             game_settings[field_name] = json.loads(v) if v not in ("true", "false") else v == "true"
 
     t0 = time.time()
-    bin_dir = toolchain.tools_dir() / "bin" / f"{os.getpid()}"
+    bin_dir = toolchain.private_bin_dir()
     our_bot = toolchain.build_go(REPO / "bot", "./cmd/bot", bin_dir / "bot")
     ref_bot = toolchain.build_go(REPO / "spicerush" / "playbot", "./cmd/bot", bin_dir / "playbot")
     atexit.register(lambda: shutil.rmtree(bin_dir, ignore_errors=True))

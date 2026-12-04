@@ -9,6 +9,7 @@ On the lab every --grid parameter becomes a flag: --grid games=500 -> --games 50
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -22,12 +23,15 @@ def main() -> int:
         print(__doc__)
         return 2
     name, args = sys.argv[1], sys.argv[2:]
-    exe = toolchain.build_go(toolchain.REPO / "bot", f"./cmd/{name}", toolchain.tools_dir() / "bin" / f"{os.getpid()}" / name)
+    exe = toolchain.build_go(toolchain.REPO / "bot", f"./cmd/{name}", toolchain.private_bin_dir() / name)
     for k, v in sorted(os.environ.items()):
         if k.startswith("LAB_PARAM_"):
             args += [f"--{k[10:].lower().replace('_', '-')}", v]
     print(f"[gorun] {name} {' '.join(args)}", flush=True)
-    return subprocess.call([str(exe), *args], cwd=toolchain.REPO / "bot")
+    try:
+        return subprocess.call([str(exe), *args], cwd=toolchain.REPO / "bot")
+    finally:
+        shutil.rmtree(exe.parent, ignore_errors=True)
 
 
 if __name__ == "__main__":

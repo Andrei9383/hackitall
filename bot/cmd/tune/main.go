@@ -225,6 +225,8 @@ func main() {
 			sigma[i] = math.Max(0.02, 0.7*sigma[i]+0.3*math.Sqrt(v))
 		}
 		fmt.Printf("gen %2d  top   %s  best %.4f  (%.0fs)\n", g, fmtRes(res[order[0]]), bestRes.Objective, time.Since(start).Seconds())
+		// A run cut short by its time limit still leaves the best so far (training score, not held-out).
+		fmt.Printf("BEST_SO_FAR %s\n", raw(merge(base, space, bestX)))
 	}
 
 	// Judge on held-out episodes: the starting file, the best candidate, the final mean.

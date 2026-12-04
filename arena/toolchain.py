@@ -39,6 +39,15 @@ PATCHES = [
 PATCH_VERSION = "1"
 
 
+def private_bin_dir() -> Path:
+    """A bin directory no other process uses. Lab sandboxes share /cache and all run as the same pid, so a
+    directory named after the pid is shared and gets deleted under a run that is still starting."""
+    import uuid
+    d = tools_dir() / "bin" / f"{os.getpid()}-{uuid.uuid4().hex[:12]}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def tools_dir() -> Path:
     if os.environ.get("SPICERUSH_TOOLS"):
         d = Path(os.environ["SPICERUSH_TOOLS"])

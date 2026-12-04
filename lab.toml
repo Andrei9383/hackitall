@@ -64,8 +64,8 @@ cmd     = "python3 arena/gorun.py tune --out $LAB_OUTPUT_DIR/tuned.json"
 needs   = "cpu"
 cpus    = 16
 mem     = "8G"
-timeout = "1h"
-#   lab submit <card> --run tune --grid generations=30 --grid episodes=96 --grid seed=1,2
+timeout = "4h"
+#   lab submit <card> --run tune --grid generations=12 --grid episodes=64 --grid seed=1,2   (~1 h on 16 cores at max-ticks 600)
 
 [leaderboard]
 metric = "net_worth"             # our house's final score in the match (arena.py also reports rank, lead, profit, …)
