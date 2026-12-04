@@ -135,9 +135,10 @@ type StateStore struct {
 }
 
 type StateZone struct {
-	Id         int64  `json:"id"`
-	Name       string `json:"name"`
-	Population int    `json:"population"`
+	Id         int64   `json:"id"`
+	Name       string  `json:"name"`
+	Population int     `json:"population"`
+	StoreIds   []int64 `json:"storeIds"` // organizer API change (#88): nil = older server without the field
 }
 
 // StoreDetail is GET /stores/{id}.
