@@ -40,26 +40,22 @@ var presets = map[string]map[string]any{
 		"auctionMaxStoresPerTeam": 2, "startingBalance": 100000},
 }
 
-// mixed15 is card #33's benchmark field (20 houses) with 1 spice seat (us) + 19 rivals (includes vanilla-opus-v3).
-const mixed15 = "vanilla-gemini-v2:2+vanilla-opus-v3:1+vanilla-opus-v2:2+vanilla-gemini:2+vanilla-opus:2+" +
+// mixed15 is card #33's benchmark field (bench.py MIXED15: 20 houses, spice:2) with one spice seat taken by us.
+const mixed15 = "spice:1+vanilla-gemini-v2:2+vanilla-opus-v2:2+vanilla-gemini:2+vanilla-opus:2+" +
 	"sniper:1+whale:1+dumper:1+follower:1+halfres:1+bargain:1+flipper:1+filler:1+baseline:1+ref:1"
 
-// strong1 is a realistic 1-seat finals room: us vs strong vanilla bots (v3/v2/v1) + simple archetypes.
-const strong1 = "vanilla-gemini-v2:4+vanilla-opus-v3:3+vanilla-opus-v2:3+vanilla-gemini:3+vanilla-opus:2+" +
-	"scavenger:1+slotcount:1+monopolist:1+profitmax:1"
-
-// finalsRooms: the finals as we believe them. finals40 maps (40 stores, 20 houses) × 1-seat opponent mixes ×
-// settings presets × game lengths; map visible (zones[].storeIds, #41); game length hidden.
+// finalsRooms: the finals as we believe them. finals40 maps (40 stores, 20 houses) × opponent mixes ×
+// settings presets × game lengths; the game length is never told (as in the finals).
 func finalsRooms() []*Room {
 	mixes := []struct {
 		name, lineup string
 		w            float64
 	}{
-		{"strong1", strong1, 4},                                              // 1 spice vs strong realistic finals room
-		{"mixed15", mixed15, 3},                                              // 1 spice vs broad mixed field
-		{"shark", "whale:5+sniper:5+filler:5+vanilla-gemini:4", 1.5},         // 1 spice vs aggressive bidders
-		{"h2h-top", "vanilla-gemini-v2:7+vanilla-opus-v3:6+vanilla-opus-v2:6", 1.5}, // 1 spice vs top vanilla bots
-		{"selfplay", "spice:19", 0.5},                                        // equilibrium / anti-fragility check
+		{"mixed15", mixed15, 3},
+		{"shark", "whale:5+sniper:5+filler:5+vanilla-gemini:4", 1.5}, // aggressive bidders
+		{"h2h-gemini2", "spice:9+vanilla-gemini-v2:10", 1.5},         // 10 v 10, us among the 10 spice
+		{"h2h-opus2", "spice:9+vanilla-opus-v2:10", 1.5},
+		{"selfplay", "spice:19", 1},
 	}
 	pres := []struct {
 		name string
@@ -74,7 +70,7 @@ func finalsRooms() []*Room {
 		for _, p := range pres {
 			for _, l := range lengths {
 				out = append(out, &Room{Name: fmt.Sprintf("%s/%s/T%d", m.name, p.name, l.t), Lineup: m.lineup,
-					Weight: m.w * p.w * l.w, Preset: p.name, Suite: "finals40", Ticks: []int{l.t}, Visible: true})
+					Weight: m.w * p.w * l.w, Preset: p.name, Suite: "finals40", Ticks: []int{l.t}})
 			}
 		}
 	}

@@ -2,9 +2,6 @@
   "note": "Search space of bot/cmd/tune for spice (fields of spice.Params, JSON names; see bot/internal/spice/params.go). kind: float | int | bool. A new Params field (#19/#21) is tuned by adding a dim here; a name spice does not know, or a box spice refuses, stops the tuner before the search starts.",
   "dims": [
     {"name": "alpha",                "min": 0.1, "max": 1.5, "kind": "float", "why": "bid cap = alpha x store value"},
-    {"name": "cashCapScale",         "min": 0.3, "max": 1.8, "kind": "float", "why": "T-invariant cash-ratio bid cap scale"},
-    {"name": "overlapDiscount",      "min": 0.5, "max": 1.0, "kind": "float", "why": "marginal customer discount in contested overlap zones"},
-    {"name": "monopolyBonus",        "min": 0.0, "max": 0.3, "kind": "float", "why": "marginal customer bonus for completing a zone monopoly"},
     {"name": "greed",                "min": 1,   "max": 6,   "kind": "float", "why": "how many of the stores left count as wanted"},
     {"name": "bargainFactor",        "min": 0,   "max": 1,   "kind": "float", "why": "cap multiplier for unwanted stores"},
     {"name": "firstStoreBudgetFrac", "min": 0.3, "max": 1,   "kind": "float", "why": "budget share of the first store"},

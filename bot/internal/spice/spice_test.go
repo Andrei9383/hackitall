@@ -428,15 +428,16 @@ func TestAuctionTInvariantCapAndMarginalValue(t *testing.T) {
 		t.Fatalf("cap not T-invariant for long games: T=500 (%d,%d) vs T=5000 (%d,%d)", cap2Zone, cap1Zone, cap2Zone5k, cap1Zone5k)
 	}
 
-	// Marginal zone diversification: once we own store 1 (in zone 1), a fresh store in zone 2
-	// has higher marginal value than an overlapping store in zone 1 (equal zone pops).
+	// Marginal zone diversification: with overlapDiscount < 1, once we own store 1 (in zone 1),
+	// a fresh store in zone 2 has higher marginal value than an overlapping store in zone 1 (equal zone pops).
+	s3 := mustNew(t, `{"overlapDiscount": 0.9}`)
 	o3 := auctionWorld()
 	own(o3, 1, 0, 200) // zone 1
 	o3.Zones[0].Population, o3.Zones[1].Population = 1000, 1000
 	ix3 := newIndex(o3)
-	v3 := s.auctionView(o3, ix3)
-	mcOverlap := s.marginalCustomers(ix3, &v3, ix3.store[2]) // zone 1 (overlaps our store 1)
-	mcFresh := s.marginalCustomers(ix3, &v3, ix3.store[5])   // zone 2 (fresh)
+	v3 := s3.auctionView(o3, ix3)
+	mcOverlap := s3.marginalCustomers(ix3, &v3, ix3.store[2]) // zone 1 (overlaps our store 1)
+	mcFresh := s3.marginalCustomers(ix3, &v3, ix3.store[5])   // zone 2 (fresh)
 	if mcOverlap >= mcFresh {
 		t.Fatalf("overlap store should have lower marginal customers than fresh zone: overlap=%.1f fresh=%.1f", mcOverlap, mcFresh)
 	}

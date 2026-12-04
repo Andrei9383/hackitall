@@ -89,7 +89,6 @@ type auctionView struct {
 	desperate    bool
 	wc           int64
 	neutralCust  float64 // map-wide average expected customers per owned store
-	slotBudget   float64 // per-slot starting cash budget net of working capital (T-invariant anchor)
 	ri           rivalInfo
 	values       []float64 // marginal V of everything still for sale, descending
 }
@@ -155,11 +154,19 @@ func (s *Spice) marginalCustomers(ix *index, v *auctionView, st *core.Store) flo
 
 func (s *Spice) auctionStoreValueFromCust(ix *index, cust float64) float64 {
 	t, _ := s.m.totalTicks(ix.o)
+	if s.p.AuctionRefTicks > 0 && t > s.p.AuctionRefTicks {
+		t = s.p.AuctionRefTicks
+	}
 	sell := t - 2 // nothing can be on the shelf before tick 2
 	if sell < 1 {
 		sell = 1
 	}
-	return float64(sell) * cust * s.m.profitPerCustomer(ix, s.m.monopolyPrice(ix)) * s.p.ValueRealization
+	val := float64(sell) * cust * s.m.profitPerCustomer(ix, s.m.monopolyPrice(ix)) * s.p.ValueRealization
+	if s.p.AuctionRefTicks > 0 && ix.o.Set.StartingBalance > 0 && ix.o.Set.StartingBalance != 100_000 {
+		// Scale the reference-tick cap proportionally if starting cash differs from 100k.
+		val *= float64(ix.o.Set.StartingBalance) / 100_000.0
+	}
+	return val
 }
 
 func (s *Spice) auctionStoreValue(ix *index, v *auctionView, st *core.Store) float64 {
@@ -226,14 +233,6 @@ func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
 	sort.Sort(sort.Reverse(sort.Float64Slice(v.values)))
 	v.holding = len(ix.owned) + leading
 	v.need = maxStores(o) - len(ix.owned)
-	maxS := maxStores(o)
-	baseCash := o.Set.StartingBalance
-	if baseCash <= 0 {
-		baseCash = o.Balance + v.committed
-	}
-	if avail := baseCash - int64(maxS)*v.wc; avail > 0 && maxS > 0 {
-		v.slotBudget = float64(avail) / float64(maxS)
-	}
 	// Chances left besides the round at hand: stores to come plus the other rounds open now.
 	v.desperate = v.holding == 0 && v.toCome+len(o.Open)-1 <= s.p.DNQSafetyRounds
 	return v
@@ -253,17 +252,9 @@ func (s *Spice) bidCap(o *core.Obs, ix *index, v *auctionView, r *core.Round) in
 	} else {
 		mc := s.marginalCustomers(ix, v, st)
 		val := s.auctionStoreValueFromCust(ix, mc)
-		// Profitability cap (binds in short games so we never overpay for an unprofitable store).
+		// T-invariant cap (uses min(T, AuctionRefTicks)): binds on V(T) in short games and preserves
+		// store-quality discrimination when T is large (e.g. --ticks 500).
 		cap = s.p.Alpha * val
-		// T-invariant cash-anchored relative-quality cap: when V(T) >> cash (e.g. --ticks 500),
-		// scales cap linearly with store quality relative to the map mean so mediocre stores never
-		// saturate the flat first-store budget ceiling.
-		if s.p.CashCapScale > 0 && v.neutralCust > 0 && v.slotBudget > 0 {
-			cashCap := s.p.CashCapScale * (mc / v.neutralCust) * v.slotBudget
-			if cashCap < cap {
-				cap = cashCap
-			}
-		}
 		// Wanted = among the best of what is still for sale, more easily as chances run out.
 		if n := len(v.values); n > 0 {
 			top := int(math.Ceil(float64(v.need) * s.p.Greed))

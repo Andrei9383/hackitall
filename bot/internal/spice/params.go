@@ -48,9 +48,9 @@ type Params struct {
 	DNQSafetyRounds int `json:"dnqSafetyRounds"`
 	// Cash kept per store for its first contracts: this many ticks of expected purchases.
 	WorkingCapitalTicks int `json:"workingCapitalTicks"`
-	// Cash-anchored relative-quality bid cap scale: cashCap = CashCapScale x (marginalCust / neutralCust) x slotBudget.
-	// Keeps store quality discrimination intact when V(T) >> cash (e.g. --ticks 500); 0 disables the cash-ratio cap.
-	CashCapScale float64 `json:"cashCapScale"`
+	// Cap the game length used for auction bid caps at this many ticks (T-invariant once T >= AuctionRefTicks;
+	// preserves short-T protection while preventing --ticks 500 from flattening caps to the budget ceiling). 0 = off.
+	AuctionRefTicks int `json:"auctionRefTicks"`
 	// Discount applied to marginal customers when overlapping a contested zone we already serve (rating concavity).
 	OverlapDiscount float64 `json:"overlapDiscount"`
 	// Bonus applied to marginal customers when buying a store completes a 100% zone monopoly.
@@ -160,9 +160,9 @@ func DefaultParams() Params {
 		EarlyBidFrac:         0,
 		DNQSafetyRounds:      3,
 		WorkingCapitalTicks:  3,
-		CashCapScale:         1.0,
-		OverlapDiscount:      0.9,
-		MonopolyBonus:        0.1,
+		AuctionRefTicks:      50,
+		OverlapDiscount:      1.0,
+		MonopolyBonus:        0.0,
 		SnipeRTTMult:         1.5,
 		SnipeFailsafeN:       2,
 
@@ -230,7 +230,7 @@ func (p Params) validate() error {
 		p.UncontestedPremium < 0, p.MaxPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
 		p.FreeCancelPct < 0, p.FreeCancelPct > 100,
-		p.CashCapScale < 0, p.OverlapDiscount < 0, p.OverlapDiscount > 1.5,
+		p.AuctionRefTicks < 0, p.OverlapDiscount < 0, p.OverlapDiscount > 1.5,
 		p.MonopolyBonus < 0, p.MonopolyBonus > 1, p.SnipeRTTMult < 0, p.SnipeFailsafeN < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
