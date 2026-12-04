@@ -99,6 +99,9 @@ def rounds(bots: Path) -> str:
     first_call: dict[str, dict] = {}
     by_kind = collections.Counter()
     letters: dict[str, str] = {}
+    round_ms = 0
+    first_seen: dict[tuple, int] = {}  # (house, round) -> ms after the round's start of its first event
+    phase = collections.Counter()  # later OPEN events: ms after the start, mod the 250 ms poll (10 ms buckets)
     for f in sorted(bots.glob("*/*.jsonl")):
         house = f.parent.name
         k = _kind(house)
@@ -110,7 +113,16 @@ def rounds(bots: Path) -> str:
             except json.JSONDecodeError:
                 continue
             kind, name, data = rec.get("kind"), rec.get("name"), rec.get("data") or {}
+            if kind == "rest" and name == "game/state" and isinstance(data, dict) and data.get("auctionSettings"):
+                round_ms = round_ms or 1000 * (data["auctionSettings"].get("roundDurationSeconds") or 0)
             if kind == "event" and name == "auction" and isinstance(data, dict) and data.get("roundId"):
+                if round_ms and data.get("endsAtEpochMs") and data.get("status") == "OPEN":
+                    after = rec.get("t", 0) - (data["endsAtEpochMs"] - round_ms)
+                    key = (house, data["roundId"])
+                    if key not in first_seen:
+                        first_seen[key] = after
+                    else:
+                        phase[(after % 250) // 10 * 10] += 1
                 r = info.setdefault(data["roundId"], {})
                 r["store"] = data.get("storeName")
                 if data.get("zoneNames"):
@@ -140,6 +152,13 @@ def rounds(bots: Path) -> str:
             by_kind[(k, code, bucket)] += 1
         out.append(f"  r{rid} {r.get('store')} z{r.get('zones')}: -> {leader} {high} {outcome} | " + ", ".join(parts))
     out.append("bid results by kind, code, ms left: " + ", ".join(f"{k}:{c}@{b}={n}" for (k, c, b), n in sorted(by_kind.items())))
+    if first_seen:
+        fs = sorted(first_seen.values())
+        out.append(f"first OPEN event of a round, ms after its start (= deadline - round): min {fs[0]} median {fs[len(fs) // 2]} "
+                   f"max {fs[-1]}")
+    if phase:
+        out.append("later OPEN events, ms after the round start mod 250: " +
+                   " ".join(f"{k}:{v}" for k, v in sorted(phase.items())))
     seen = set()
     for house, d in sorted(first_call.items()):
         k = _kind(house)
