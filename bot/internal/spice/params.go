@@ -65,6 +65,9 @@ type Params struct {
 	// stalls it when the rating change is overestimated. false (default since #21): gain x horizon, the cap
 	// clamping this tick's rating only (league: +60-90k at 500-1000 ticks on finals40, equal below 300).
 	RepTimeToCap bool `json:"repTimeToCap"`
+	// After this many ticks with stock left, a selling price and no sale, the demand line and the rivals'
+	// average are relearned and the price is capped at the monopoly price of the default demand line (0 = off).
+	NoSaleRescue int `json:"noSaleRescue"`
 	// Never price more than this fraction below the zone average.
 	MaxUndercut float64 `json:"maxUndercut"`
 	// Never price below unit cost x (1 + MinMargin).
@@ -167,6 +170,7 @@ func DefaultParams() Params {
 		RepHorizonCap:   200,
 		RepHorizonGame:  0.5,
 		RepTimeToCap:    false,
+		NoSaleRescue:    3,
 		MaxUndercut:     0.15,
 		MinMargin:       0.05,
 		ShieldFactor:    2,
@@ -226,7 +230,7 @@ func (p Params) validate() error {
 		p.AvgSmooth < 0, p.AvgSmooth > 1, p.ShieldFactor < 1, p.BufferAdjustTicks <= 0, p.MaxTranches < 1,
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
-		p.FirstStoreBudgetFrac > 1, p.RivalVolFactor < 0, p.RepHorizonGame < 0, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
+		p.FirstStoreBudgetFrac > 1, p.RivalVolFactor < 0, p.RepHorizonGame < 0, p.NoSaleRescue < 0, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
 		p.UncontestedPremium < 0, p.MaxPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
 		p.FreeCancelPct < 0, p.FreeCancelPct > 100:

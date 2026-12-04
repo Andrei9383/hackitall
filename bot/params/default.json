@@ -18,6 +18,7 @@
   "repHorizonCap": 200,
   "repHorizonGame": 0.5,
   "repTimeToCap": false,
+  "noSaleRescue": 3,
   "maxUndercut": 0.15,
   "minMargin": 0.05,
   "shieldFactor": 2,

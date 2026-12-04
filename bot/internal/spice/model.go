@@ -93,6 +93,7 @@ type track struct {
 	refStart float64 // ref as it was when the current tick began
 	refTick  int64
 	noComp   bool // last tick our price had no effect on the rating (no second seller)
+	noSale   int  // consecutive ticks with stock left, a selling price and nothing sold
 	probes   int  // probe prices used so far
 	starved  int  // consecutive ticks without stock, incoming supply or visible capacity
 
@@ -418,6 +419,20 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 	}
 	limited := stock == 0 // the shelf ran dry: demand was at least what we sold
 	stockedOut = limited && m.willing(ix, t.custNext, price) > sold
+	// Nothing sold at a price the model calls a selling price, stock left over: the model is wrong (engine
+	// #20: a demand line fitted too steep put the reservation price above the real one, and zero-sale samples
+	// cannot correct a fit that rejects flat data; a rivals' average estimated below our cost made every
+	// selling price look worse than not selling, and without sales it is never measured again). After
+	// NoSaleRescue such ticks both are relearned from the defaults (finalPrice also caps the price).
+	if !limited && sold == 0 && stock == avail && custTotal > 0 {
+		t.noSale++
+		if n := m.p.NoSaleRescue; n > 0 && t.noSale%n == 0 {
+			m.resv, m.samples = 0, nil
+			t.rivalAvg, t.avg = 0, 0
+		}
+	} else if sold > 0 {
+		t.noSale = 0
+	}
 	if !limited && custTotal > 0 {
 		m.addSample(ix, float64(price), float64(sold)/float64(custTotal))
 	}

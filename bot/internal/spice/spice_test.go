@@ -861,6 +861,43 @@ func TestNeverShieldWithStockToSpare(t *testing.T) {
 	}
 }
 
+func TestNoSaleRescue(t *testing.T) {
+	// Engine #20, seed 12, 200 ticks: a demand line fitted too steep (reservation ~85 for a real 66) kept the
+	// price at 70-82 for 140 ticks with no sale; zero-sale samples could not correct it. After NoSaleRescue
+	// such ticks the line and the rivals' average restart from the defaults and the price is capped.
+	s := mustNew(t, `{"probeTicks": 0}`)
+	o := world()
+	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 50, 20, 200
+	own(o, 1, 250, 70, 2, 3)
+	ix := newIndex(o)
+	s.m.resv, s.m.calibrated = 85, true
+	tr := s.m.track(1)
+	tr.rivalAvg = 8
+	per, _, _, _ := s.m.customers(ix, &o.Stores[0], 3)
+	for i := 1; i <= 3; i++ {
+		tr.havePrev, tr.prevStock, tr.dueNext, tr.priceNext, tr.prevRating = true, 250, 0, 70, 3
+		tr.custNext = append(tr.custNext[:0], per...)
+		s.m.observe(ix, 1, 250, 300, 3, s.shieldFrom(ix))
+		if i < 3 && s.m.resv != 85 {
+			t.Fatalf("after %d no-sale ticks the demand line was already reset", i)
+		}
+	}
+	if s.m.resv != 0 || tr.rivalAvg != 0 || tr.noSale != 3 {
+		t.Fatalf("after 3 no-sale ticks: reservation %.0f, rivals' average %.0f, noSale %d", s.m.resv, tr.rivalAvg, tr.noSale)
+	}
+	safe := int64(math.Round(s.m.monopolyPrice(ix)))
+	if p := s.finalPrice(o, ix, 1, s.plans(o, ix)[1]); p > safe {
+		t.Fatalf("rescue price %d above the default monopoly price %d", p, safe)
+	}
+	// One sale ends it.
+	tr.havePrev, tr.prevStock, tr.priceNext = true, 250, 40
+	tr.custNext = append(tr.custNext[:0], per...)
+	s.m.observe(ix, 1, 200, 300, 3, s.shieldFrom(ix))
+	if tr.noSale != 0 {
+		t.Fatalf("a sale left noSale at %d", tr.noSale)
+	}
+}
+
 func TestClearingPriceWhenStockIsShort(t *testing.T) {
 	// Last tick, alone: the highest price that still sells all 20 units (no rating to protect).
 	s := mustNew(t, `{"probeTicks": 0}`)

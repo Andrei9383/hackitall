@@ -452,10 +452,16 @@ func (s *Spice) finalPrice(o *core.Obs, ix *index, id int64, pl *plan) int64 {
 	sr := s.newSearch(o, ix, id, pl)
 	sr.avail, sr.due2, sr.vRate = avail, s.dueAfter(o, id), pl.vRate
 	price, shield := sr.best()
+	t := s.m.track(id)
+	if n := s.p.NoSaleRescue; n > 0 && t.noSale >= n {
+		// Ticks of stock and no sale: sell at the default line's monopoly price at most until a sale resets it.
+		if safe := clampPrice(int64(math.Round(s.m.monopolyPrice(ix))), r); shield || price > safe {
+			price, shield = safe, false
+		}
+	}
 	if shield {
 		return s.shieldPrice(ix)
 	}
-	t := s.m.track(id)
 
 	// Two probe prices early, to measure the demand line (only useful while stock is not the limit).
 	if !s.m.calibrated && s.p.ProbeTicks > 0 && s.p.ProbeSpread > 0 {
