@@ -183,6 +183,10 @@ func main() {
 				}
 				var houses []sim.House
 				var labels []string
+				// House names number the copies of a strategy across the whole lineup, so a strategy listed in
+				// two entries (us and a rival copy) never gives two houses the same name: a house that sees its
+				// own name as the leader of a round believes it leads and never bids.
+				named := map[string]int{}
 				for _, en := range entries {
 					for k := 0; k < en.count; k++ {
 						s, e := core.New(en.name, en.params, rng.Int63())
@@ -192,7 +196,8 @@ func main() {
 							mu.Unlock()
 							break
 						}
-						h := sim.House{Name: fmt.Sprintf("%s-%d", en.name, k+1), Strategy: s,
+						named[en.name]++
+						h := sim.House{Name: fmt.Sprintf("%s-%d", en.name, named[en.name]), Strategy: s,
 							LatencyMs: latMin + rng.Int63n(latMax-latMin+1)}
 						if *skew > 0 {
 							h.ClockSkewMs = rng.Int63n(2**skew+1) - *skew
