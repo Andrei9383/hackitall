@@ -338,24 +338,33 @@ func TestAuctionNeverDNQ(t *testing.T) {
 		o.Closed = append(o.Closed, core.Round{ID: id, StoreID: id, Winner: o.Teams[1+i].Name})
 	}
 	o.Open[0].HighBid, o.Open[0].Leader = 30_000, "r1"
-	acts, _ := s.Act(o) // long before the deadline
+	acts, _ := s.Act(o) // long before the deadline: rival already bid, must go full cap immediately (no half-cap sniper trap)
 	b := kinds(acts, core.Bid)
-	if len(b) != 1 || b[0].Amount <= 30_000 {
-		t.Fatalf("desperate: must bid at once above the high bid: %v", acts)
-	}
-	// Accepted, then outbid: everything we can afford.
-	o.Why, o.NowMs = core.WhyResults, o.NowMs+600
-	o.Results = []core.Result{{Action: b[0], OK: true}}
-	o.Open[0].HighBid, o.Open[0].Leader = b[0].Amount+5_000, "r2"
-	acts, _ = s.Act(o)
-	b2 := kinds(acts, core.Bid)
 	wc := s.m.workingCapital(newIndex(o))
-	if len(b2) != 1 || b2[0].Amount != o.Balance-wc {
-		t.Fatalf("outbid at the last chances: want all-in %d, got %v", o.Balance-wc, acts)
+	wantCap := o.Balance - wc
+	if len(b) != 1 || b[0].Amount != wantCap {
+		t.Fatalf("desperate with rival bid: want immediate all-in %d, got %v", wantCap, acts)
+	}
+	// If uncontested early in a desperate round with stores still to come, wait for retry-safe window then bid full cap.
+	s2 := mustNew(t, "")
+	o2 := auctionWorld()
+	for i, id := range []int64{1, 2, 3} {
+		o2.Stores[id-1].Owner = o2.Teams[1+i].Name
+		o2.Teams[1+i].Stores = 1
+		o2.Closed = append(o2.Closed, core.Round{ID: id, StoreID: id, Winner: o2.Teams[1+i].Name})
+	}
+	acts2, wake2 := s2.Act(o2)
+	if len(kinds(acts2, core.Bid)) != 0 || wake2 <= o2.NowMs {
+		t.Fatalf("desperate uncontested with stores left: want wait for retry-safe window, got acts=%v wake=%d", acts2, wake2)
+	}
+	o2.Why, o2.NowMs = core.WhyTimer, wake2
+	acts2, _ = s2.Act(o2)
+	if b2 := kinds(acts2, core.Bid); len(b2) != 1 || b2[0].Amount != wantCap {
+		t.Fatalf("desperate at retry-safe window: want all-in %d, got %v", wantCap, acts2)
 	}
 }
 
-func TestAuctionRefusedBidIsNotResentUnchanged(t *testing.T) {
+func TestAuctionRefusedBidRecoversHigherAndStopsAtCap(t *testing.T) {
 	s := mustNew(t, "")
 	o := auctionWorld()
 	o.NowMs = o.Open[0].EndsAtMs - 300
@@ -364,27 +373,122 @@ func TestAuctionRefusedBidIsNotResentUnchanged(t *testing.T) {
 	if len(b) != 1 {
 		t.Fatalf("%v", acts)
 	}
+	// BID_TOO_LOW below cap: recovers strictly higher after cooldown WITHOUT needing a broadcast.
 	o.Why, o.NowMs = core.WhyResults, o.NowMs+600
 	o.Open[0].EndsAtMs += 5_000 // keep the round open for the test
 	o.Results = []core.Result{{Action: b[0], OK: false, Code: "BID_TOO_LOW"}}
-	for i := 0; i < 5; i++ {
-		if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
-			t.Fatalf("resent a refused bid on the same information: %v", acts)
-		}
-		o.Results = nil
-		o.NowMs += 600
-	}
-	// A broadcast with the real high bid: bid again if the cap allows, above it.
-	o.Open[0].HighBid, o.Open[0].Leader = b[0].Amount+10, "r1"
 	acts, _ = s.Act(o)
-	if nb := kinds(acts, core.Bid); len(nb) == 1 && nb[0].Amount <= b[0].Amount+10 {
-		t.Fatalf("bid not above the new high bid: %v", acts)
+	b2 := kinds(acts, core.Bid)
+	if len(b2) != 1 || b2[0].Amount <= b[0].Amount {
+		t.Fatalf("BID_TOO_LOW must recover strictly higher without waiting for broadcast: first=%d second=%v", b[0].Amount, b2)
+	}
+	// Repeated BID_TOO_LOW up to cap -> stops cleanly, never resends unchanged or past cap.
+	o.NowMs += 600
+	o.Results = []core.Result{{Action: b2[0], OK: false, Code: "BID_TOO_LOW"}}
+	acts, _ = s.Act(o)
+	b3 := kinds(acts, core.Bid)
+	if len(b3) == 1 {
+		if b3[0].Amount <= b2[0].Amount {
+			t.Fatalf("second recovery not strictly higher: %d vs %d", b3[0].Amount, b2[0].Amount)
+		}
+		o.NowMs += 600
+		o.Results = []core.Result{{Action: b3[0], OK: false, Code: "BID_TOO_LOW"}}
+		if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
+			t.Fatalf("kept bidding after cap/3rd BID_TOO_LOW: %v", acts)
+		}
 	}
 	// A dead round stays dead.
 	o.Results = []core.Result{{Action: core.Action{Kind: core.Bid, Round: 10}, OK: false, Code: "ROUND_EXPIRED"}}
 	o.Open[0].HighBid++
 	if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
 		t.Fatalf("bid on an expired round: %v", acts)
+	}
+}
+
+func TestAuctionTInvariantCapAndMarginalValue(t *testing.T) {
+	// With T=500 told, a weak single-zone store must keep a strictly lower cap than a 2-zone store
+	// (no saturation to the flat firstStoreBudgetFrac ceiling).
+	s := mustNew(t, "")
+	o := auctionWorld()
+	o.Set.PlayingTicks = 500
+	o.Set.StartingBalance = 100_000
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	cap2Zone := s.bidCap(o, ix, &v, &core.Round{ID: 10, StoreID: 4, Open: true}) // 2-zone store
+	cap1Zone := s.bidCap(o, ix, &v, &core.Round{ID: 11, StoreID: 5, Open: true}) // 1-zone store
+	if cap1Zone >= cap2Zone {
+		t.Fatalf("T=500 cap failed to discriminate store quality: 1-zone=%d 2-zone=%d", cap1Zone, cap2Zone)
+	}
+	// T=500 and T=5000 must give identical caps once V >> cash.
+	o.Set.PlayingTicks = 5000
+	ix2 := newIndex(o)
+	v2 := s.auctionView(o, ix2)
+	cap2Zone5k := s.bidCap(o, ix2, &v2, &core.Round{ID: 10, StoreID: 4, Open: true})
+	cap1Zone5k := s.bidCap(o, ix2, &v2, &core.Round{ID: 11, StoreID: 5, Open: true})
+	if cap2Zone != cap2Zone5k || cap1Zone != cap1Zone5k {
+		t.Fatalf("cap not T-invariant for long games: T=500 (%d,%d) vs T=5000 (%d,%d)", cap2Zone, cap1Zone, cap2Zone5k, cap1Zone5k)
+	}
+
+	// Marginal zone diversification: with overlapDiscount < 1, once we own store 1 (in zone 1),
+	// a fresh store in zone 2 has higher marginal value than an overlapping store in zone 1 (equal zone pops).
+	s3 := mustNew(t, `{"overlapDiscount": 0.9}`)
+	o3 := auctionWorld()
+	own(o3, 1, 0, 200) // zone 1
+	o3.Zones[0].Population, o3.Zones[1].Population = 1000, 1000
+	ix3 := newIndex(o3)
+	v3 := s3.auctionView(o3, ix3)
+	mcOverlap := s3.marginalCustomers(ix3, &v3, ix3.store[2]) // zone 1 (overlaps our store 1)
+	mcFresh := s3.marginalCustomers(ix3, &v3, ix3.store[5])   // zone 2 (fresh)
+	if mcOverlap >= mcFresh {
+		t.Fatalf("overlap store should have lower marginal customers than fresh zone: overlap=%.1f fresh=%.1f", mcOverlap, mcFresh)
+	}
+}
+
+func TestAuctionRTTAndSnipeFailsafe(t *testing.T) {
+	s := mustNew(t, "")
+	o := auctionWorld()
+	o.Set.RoundSeconds = 10
+	baseLead := s.effectiveSnipeLead(o, 500)
+	if baseLead != s.p.SnipeLeadMs {
+		t.Fatalf("initial lead %d != %d", baseLead, s.p.SnipeLeadMs)
+	}
+	// Normal 150ms RTT stays inside base SnipeLeadMs (does not expose snipes to the 250ms poll).
+	s.bids[9] = &bidState{sentAtMs: 1000, endsAtMs: 10_000, pending: true, amount: 500}
+	o.NowMs = 1150
+	s.bidResult(o, core.Result{Action: core.Action{Kind: core.Bid, Round: 9}, OK: true})
+	if got := s.effectiveSnipeLead(o, 500); got != baseLead {
+		t.Fatalf("normal 150ms RTT should not widen lead: got %d want %d", got, baseLead)
+	}
+	// High 500ms RTT widens lead (0.5*500*1.5 + 150 = 525ms > 350ms).
+	s.rttMs = 0
+	s.bids[10] = &bidState{sentAtMs: 1000, endsAtMs: 10_000, pending: true, amount: 500}
+	o.NowMs = 1500
+	s.bidResult(o, core.Result{Action: core.Action{Kind: core.Bid, Round: 10}, OK: false, Code: "ROUND_EXPIRED"})
+	rttLead := s.effectiveSnipeLead(o, 500)
+	if rttLead <= baseLead {
+		t.Fatalf("high 500ms RTT did not widen snipe lead: %d vs %d", rttLead, baseLead)
+	}
+	// BID_TOO_LOW arrived on time and must NOT trigger snipeMisses failsafe.
+	s.bids[101] = &bidState{sentAtMs: 1600, endsAtMs: 1700, pending: true, amount: 500}
+	o.NowMs = 1650
+	s.bidResult(o, core.Result{Action: core.Action{Kind: core.Bid, Round: 101}, OK: false, Code: "BID_TOO_LOW"})
+	if s.snipeMisses != 1 {
+		t.Fatalf("BID_TOO_LOW should not increment snipeMisses: got %d", s.snipeMisses)
+	}
+	// Second consecutive ROUND_EXPIRED triggers SnipeFailsafeN=2 -> widens further.
+	s.bids[11] = &bidState{sentAtMs: 2000, endsAtMs: 2200, pending: true, amount: 500}
+	o.NowMs = 2500
+	s.bidResult(o, core.Result{Action: core.Action{Kind: core.Bid, Round: 11}, OK: false, Code: "ROUND_EXPIRED"})
+	failLead := s.effectiveSnipeLead(o, 500)
+	if failLead <= rttLead {
+		t.Fatalf("2 consecutive ROUND_EXPIRED did not trigger failsafe widening: %d vs %d", failLead, rttLead)
+	}
+	// An accepted bid resets consecutive misses.
+	s.bids[12] = &bidState{sentAtMs: 3000, endsAtMs: 4000, pending: true, amount: 500}
+	o.NowMs = 3200
+	s.bidResult(o, core.Result{Action: core.Action{Kind: core.Bid, Round: 12}, OK: true})
+	if s.snipeMisses != 0 || s.effectiveSnipeLead(o, 500) >= failLead {
+		t.Fatalf("accepted bid did not reset failsafe: misses=%d lead=%d", s.snipeMisses, s.effectiveSnipeLead(o, 500))
 	}
 }
 

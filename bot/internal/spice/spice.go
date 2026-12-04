@@ -24,8 +24,10 @@ type Spice struct {
 	rep map[string]float64
 
 	// auction
-	bids      map[int64]*bidState
-	nextBidMs int64
+	bids        map[int64]*bidState
+	nextBidMs   int64
+	rttMs       float64 // EWMA of bid round-trip time in ms (from o.NowMs)
+	snipeMisses int     // consecutive late snipe misses (ROUND_EXPIRED / unrecoverable BID_TOO_LOW)
 
 	// pricing
 	pendPrice  map[int64]int64 // SetPrice sent, result not seen
