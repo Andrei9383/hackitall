@@ -19,7 +19,7 @@ cmd     = "if [ -f package.json ]; then npm test; fi; if [ -d tests ]; then .ven
 timeout = "15m"
 
 [runs.preview]                      # viz/: the team's visual app (leaderboards, wall of games, replays, tuner); see viz/README.md
-setup   = "set -e; cd viz && npm ci --no-audit --no-fund && npm run build"
+setup   = "set -e; (cd viz && npm ci --no-audit --no-fund && npm run build)"
 cmd     = "cd viz && npm start"     # listens on $HOST:$PORT (both set by the lab); builds bot/cmd/league with the arena toolchain
 keep    = true
 
