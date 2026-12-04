@@ -50,6 +50,7 @@ def synthetic_log(path: Path, dpc=1.2, k=2.5):
     contract = {"contractId": 11, "supplierId": 7, "supplierName": "Drill", "storeId": 1, "quantityPerTick": 100,
                 "offeredPrice": 20, "durationTicks": 30, "startTick": 0, "endTick": 30, "status": "ACTIVE"}
     stock, prices = 400, [20, 25, 30, 35, 40, 28, 33, 22, 38, 26]
+    p_prev = prices[0]
     rev = {"us": 0, "whale": 0, "rival": 0}
     for tick in range(0, 31):
         p = prices[tick % len(prices)]

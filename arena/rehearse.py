@@ -1,9 +1,10 @@
 """Sunday rehearsal: our bot at the real server speed, with the faults a real round can throw at it.
 
-    python3 arena/rehearse.py --seed 1                  ~10 min: two matches at once, same seed
-    lab submit <card> --run sim --cmd "python3 arena/rehearse.py --seed {seed}" --grid seed=1..3 --cpus 4 --mem 4G --time 30m
+    python3 arena/rehearse.py --seed 1                  ~10 min: three matches at once, same seed
+    lab submit <card> --run sim --cmd "python3 arena/rehearse.py --seed {seed}" --grid seed=1..3 --cpus 6 --mem 6G --time 30m
 
-Two matches run side by side on two servers with the same seed, map and field: "faults" and "calm". 20 houses:
+Three matches run side by side on three servers with the same seed, map and field: "faults", "calm" and "calm-b"
+(the second undisturbed one measures how far two identical real matches drift apart). 20 houses:
 ours (spice) + 19 of our binary running zoo strategies (--opponents), on a 40-store map (--map, like the finals),
 2,000 ms ticks, 10 s auction rounds, SEQUENTIAL, 40 PLAYING ticks (--ticks; our bot is not told the length).
 In both matches our bot talks to the server through a proxy that adds 25-75 ms each way (50-150 ms round trip,
@@ -23,7 +24,8 @@ Checks (the faults match; the calm match is the reference):
   no_blind_queue  no contract still QUEUED after the bot had a tick to cancel it (dead ticks do not count)
   clean_exit      our bot exits with status 0 within 30 s of FINISHED
   recovered       after every fault the bot acts again (seconds to its next strategy call are printed)
-  score_gap       |faults - calm| / calm <= --gap-tol (default 3 %)
+  score_gap       faults >= mean(calm, calm-b) x (1 - max(--gap-tol 3 %, |calm - calm-b| / mean)): only a loss
+                  counts, and timing alone moves an identical match by tens of % in 40 ticks
   room_for_tune   arena/roundlog.py turns the faults log into room.json and a tiny `tune --room` run accepts it
 Metrics: rehearsal_pass (1 = every check passed), score_gap, net_worth (faults), net_worth_calm, rank, rank_calm,
 recover_* (seconds), roundlog_s / tune_*_s (between-rounds timings). Files: $LAB_OUTPUT_DIR/{faults,calm}/...
@@ -303,6 +305,7 @@ class Match:
         self.error = None
         self.results = None
         self.us = "us-1"
+        self.n_matches = 1
 
     def note(self, name: str, **kw) -> None:
         ev = {"name": name, "t": int(time.time() * 1000), **kw}
@@ -313,7 +316,7 @@ class Match:
     def setup(self, field: list[tuple[str, list[str]]], houses_order: list[int]) -> None:
         a, out = self.a, self.out
         (out / "bots").mkdir(parents=True, exist_ok=True)
-        self.srv = arena.start_server(out, max(1, int(os.environ.get("LAB_CPUS", "4")) // 2))
+        self.srv = arena.start_server(out, max(1, int(os.environ.get("LAB_CPUS", "6")) // self.n_matches))
         houses = [(self.us, "us", list(a.bot_flag_list))] + [(f"{k}-{i + 1}", k, f) for i, (k, f) in enumerate(field)]
         houses = [houses[i] for i in houses_order]
         self.houses = houses
@@ -326,7 +329,7 @@ class Match:
             "mapId": arena.upload_map(self.srv, REPO / a.map) if a.map else None})
         self.gid = game["gameId"]
         self.srv.call("POST", f"/admin/game/{self.gid}/publish")
-        self.proxy = Proxy(int(self.srv.base.rsplit(":", 1)[1]), a.seed * 31 + (7 if self.faults else 3))
+        self.proxy = Proxy(int(self.srv.base.rsplit(":", 1)[1]), a.seed * 31 + {"faults": 7, "calm": 3}.get(self.label, 5))
         self.procs: dict[str, subprocess.Popen] = {}
         for name, kind, flags in houses:
             if kind == "us":
@@ -412,8 +415,8 @@ class Match:
         playing_at = None
         limit = n_stores * (a.round_s + 2) + a.ticks * a.tick_ms / 1000 * 2 + 300
         while time.time() - self.t_auction < limit:
-            st = self.srv.call("GET", f"/admin/game/{self.gid}/status")
-            status, tick = st["status"], st["currentTick"]
+            status = self.srv.call("GET", f"/admin/game/{self.gid}/status")["status"]
+            tick = self.srv.call("GET", "/game/state")["tick"]  # the admin status' currentTick is stale while PLAYING
             now = time.time()
             if status == "AUCTION" and self.faults and "kill-auction" not in done and now - self.t_auction > kill_auction_at:
                 done.add("kill-auction")
@@ -682,6 +685,7 @@ def main() -> int:
     ap.add_argument("--queue-ticks", type=int, default=1, help="a contract may stay QUEUED this many ticks")
     ap.add_argument("--map", default=env("map", DEFAULT_MAP), help="map ZIP (server upload format; '' = the server's Default)")
     ap.add_argument("--no-calm", action="store_true", help="skip the undisturbed reference match")
+    ap.add_argument("--no-noise", action="store_true", help="skip the second undisturbed match (noise floor)")
     ap.add_argument("--no-room", action="store_true", help="skip roundlog.py + the tiny tune run on the faults log")
     ap.add_argument("--dump-log", action="store_true", help="print our faults-match log and results gzip+base64 (LOGB64 lines)")
     ap.add_argument("--bot-flag", action="append", default=[], metavar="NAME=VALUE", help="extra flag for our bot")
@@ -708,6 +712,10 @@ def main() -> int:
     matches = [Match("faults", a, out / "faults", True, our_bot)]
     if not a.no_calm:
         matches.append(Match("calm", a, out / "calm", False, our_bot))
+        if not a.no_noise:  # a second undisturbed match: how far two identical real matches drift apart
+            matches.append(Match("calm-b", a, out / "calm-b", False, our_bot))
+    for m in matches:
+        m.n_matches = len(matches)
     t0 = time.time()
     setups = [threading.Thread(target=m.setup, args=(field, order)) for m in matches]
     for t in setups:
@@ -727,10 +735,11 @@ def main() -> int:
 
     fm = matches[0]
     calm = matches[1] if len(matches) > 1 else None
+    calm_b = matches[2] if len(matches) > 2 else None
     for m in matches:
         if m.error:
             print(f"{m.label}: {m.error}")
-    if fm.error or (calm and calm.error):
+    if any(m.error for m in matches):
         print("LAB_METRIC rehearsal_pass=0")
         return 1
 
@@ -752,13 +761,20 @@ def main() -> int:
     worst = max([r[2] for r in rows if r[2] is not None] or [0])
     checks.append(("recovered", all(r[2] is not None for r in rows) and len(rows) == 5,
                    f"{len(rows)}/5 faults, slowest {worst:.1f}s"))
-    gap = None
+    gap, noise = None, None
     if calm:
-        cs = calm.standing()
-        gap = (me["finalScore"] - cs["finalScore"]) / max(1, cs["finalScore"])
-        checks.append(("score_gap", abs(gap) <= a.gap_tol,
-                       f"faults {me['finalScore']} vs calm {cs['finalScore']}: {gap:+.1%} (tol {a.gap_tol:.0%}); "
-                       f"stores {me['ownedStores']} vs {cs['ownedStores']}"))
+        # Only a loss counts, and two undisturbed matches of the same seed already differ (timing decides auction
+        # ties, queue order and who sells first): the faults match fails when it is below the undisturbed
+        # reference by more than max(--gap-tol, the drift between the two undisturbed matches).
+        calm_scores = [m.standing()["finalScore"] for m in (calm, calm_b) if m]
+        ref = sum(calm_scores) / len(calm_scores)
+        gap = (me["finalScore"] - ref) / max(1, ref)
+        noise = abs(calm_scores[0] - calm_scores[-1]) / max(1, ref)
+        tol = max(a.gap_tol, noise)
+        checks.append(("score_gap", gap >= -tol,
+                       f"faults {me['finalScore']} vs undisturbed {'/'.join(map(str, calm_scores))}: {gap:+.1%} "
+                       f"(fail below -{tol:.1%} = max(tol {a.gap_tol:.0%}, drift between undisturbed {noise:.1%})); "
+                       f"stores {me['ownedStores']} vs {calm.standing()['ownedStores']}"))
         cq = queue_violations(load_log(calm.out / "bots" / calm.us), a.queue_ticks)
         if cq or calm.violations:
             print(f"note: the calm match too has {len(cq)} queue and {len(calm.violations)} price violations (strategy, not faults)")
@@ -788,7 +804,10 @@ def main() -> int:
     metrics = {"rehearsal_pass": int(passed), "net_worth": me.get("finalScore", 0), "rank": me.get("rank", 0),
                "stores": me.get("ownedStores", 0), "auction_s": round(next((e["auction_s"] for e in fm.events if e["name"] == "playing"), 0), 1)}
     if calm:
-        metrics.update({"score_gap": round(gap, 4), "net_worth_calm": calm.standing()["finalScore"], "rank_calm": calm.standing()["rank"]})
+        metrics.update({"score_gap": round(gap, 4), "score_noise": round(noise, 4),
+                        "net_worth_calm": calm.standing()["finalScore"], "rank_calm": calm.standing()["rank"]})
+        if calm_b:
+            metrics["net_worth_calm_b"] = calm_b.standing()["finalScore"]
     metrics.update(timings)
     for name, _, secs, _ in rows:
         if secs is not None:

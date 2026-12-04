@@ -392,34 +392,47 @@ def rd_len(R: Round) -> float:
     return a.get("roundDurationSeconds") or 10
 
 
+# What each auction behaviour is played as in the room (rivals' prices are hidden, so the PLAYING half of a
+# rival is a guess: houses we cannot tell apart are spread over the strategies of their group).
+GROUPS = {
+    "english": {"vanilla-opus-v2": 1.0},                 # many small raises, as soon as outbid
+    "sniper": {"sniper": 1.0},                           # leads only in the last 1.5 s, pays above the median
+    "late": {"vanilla-gemini-v2": 1.0},                  # late, pays the median or less
+    "bargain": {"bargain": 1.0},                         # late and cheap
+    "whale": {"whale": 1.0},                             # early, few bids, pays well above the median
+    "share": {"halfres": 1 / 3, "filler": 1 / 3, "baseline": 1 / 3},  # one early bid, a share of its cash
+    "quiet": {"baseline": 1.0},                          # never led a round
+    "mixed": {v: 1 / len(VANILLA) for v in VANILLA},
+}
+
+
 def classify(R: Round, A: dict, houses: list[str]) -> tuple[dict[str, float], dict[str, str]]:
-    """Rivals -> zoo strategies from auction behaviour; the rest split between the vanilla strategies."""
+    """Rivals -> behaviour groups (auction only) -> a strategy mix for the tuner's room. Checked on a zoo room
+    (rehearsal, seed 1): english = vanilla-opus*, share = halfres/filler/baseline, sniper and whale exact."""
     med = A["median"] or 1
     cls: dict[str, str] = {}
     for h in houses:
         if h == R.me:
             continue
         s = A["houses"].get(h, collections.Counter())
-        avg_paid = s["paid"] / s["won"] if s["won"] else 0
-        if s["jumps"] >= 1 and avg_paid >= 1.5 * med:
-            cls[h] = "whale"
-        elif s["raises"] >= 2 and s["late"] >= 0.7 * s["raises"]:
-            cls[h] = "sniper"
-        elif s["small"] >= 4 and s["small"] >= 0.5 * s["raises"]:
-            cls[h] = "flipper"
-        elif s["won"] and avg_paid <= 0.4 * med and s["late"] >= 0.5 * max(1, s["raises"]):
-            cls[h] = "bargain"
+        rel = (s["paid"] / s["won"]) / med if s["won"] else 0
+        n = s["raises"]
+        if s["small"] >= 5:
+            cls[h] = "english"
+        elif n == 0:
+            cls[h] = "quiet"
+        elif s["late"] >= 0.7 * n:
+            cls[h] = "sniper" if rel >= 1.1 else "bargain" if s["won"] and rel <= 0.6 else "late"
+        elif s["early"] >= 0.7 * n:
+            cls[h] = "whale" if rel >= 1.15 or s["jumps"] else "share"
         else:
-            cls[h] = "vanilla"
+            cls[h] = "mixed"
     mix = collections.Counter()
     for c in cls.values():
-        if c == "vanilla":
-            for v in VANILLA:
-                mix[v] += 1 / len(VANILLA)
-        else:
-            mix[c] += 1
+        for strat, w in GROUPS[c].items():
+            mix[strat] += w
     if not mix:
-        mix = collections.Counter({v: 1.0 for v in VANILLA})
+        mix = collections.Counter(GROUPS["mixed"])
     return {k: round(v, 3) for k, v in sorted(mix.items())}, cls
 
 
@@ -590,10 +603,10 @@ def main(argv: list[str] | None = None) -> int:
           [e.get("teamName") for e in sorted(last_board, key=lambda e: -(e.get("score") or 0))][:6]
     curves = revenue_curves(R, top + ([R.me] if R.me not in top else []))
     if curves:
-        p("\nTOP HOUSES  revenue at ticks " + " ".join(str(k) for k, _ in next(iter(curves.values()))))
+        p("\nTOP HOUSES  (auction behaviour)  revenue at ticks " + " ".join(str(k) for k, _ in next(iter(curves.values()))))
         won = {h: s["won"] for h, s in A["houses"].items()}
         for h, row in curves.items():
-            p(f"  {str(h)[:20]:<20} {cls.get(h, 'us' if h == R.me else ''):<10} stores {won.get(h, 0)}  " +
+            p(f"  {str(h)[:26]:<26} {cls.get(h, 'us' if h == R.me else ''):<8} stores {won.get(h, 0)}  " +
               " ".join(f"{v:>8}" for _, v in row))
     p(f"\nROOM  {out / 'room.json'}: mix {mix}, houses {room['houses']}, ticks {room.get('ticks')}, config {config}")
     text = "\n".join(L)
