@@ -25,6 +25,8 @@ def summarize(path: Path) -> str:
     tick = 0
     first_sign_tick = None
     wins = []
+    ends: dict[int, int] = {}  # round id -> deadline (server epoch ms)
+    bid_timing = collections.Counter()  # (result, ms-before-deadline bucket) for every bid result
     for line in path.read_text().splitlines():
         try:
             rec = json.loads(line)
@@ -39,6 +41,10 @@ def summarize(path: Path) -> str:
         elif kind == "action":
             a = data.get("Action") or {}
             acts[name] += 1
+            if name == "bid" and a.get("Round") in ends:
+                left = ends[a["Round"]] - rec.get("t", 0)
+                bucket = "<0" if left < 0 else "0-250" if left < 250 else "250-500" if left < 500 else "500-1000" if left < 1000 else ">1000"
+                bid_timing[(data.get("Code") or "OK") if not data.get("OK") else "OK", bucket] += 1
             if not data.get("OK"):
                 refused[f"{name}:{data.get('Code') or data.get('Msg', '')[:40]}"] += 1
                 continue
@@ -52,12 +58,17 @@ def summarize(path: Path) -> str:
                     first_sign_tick = tick
             elif name == "cancel":
                 cancels += 1
-        elif kind == "event" and name == "auction" and isinstance(data, dict) and data.get("status") == "CLOSED":
+        if kind == "event" and name == "auction" and isinstance(data, dict) and data.get("roundId") and data.get("endsAtEpochMs"):
+            ends[data["roundId"]] = data["endsAtEpochMs"]
+        if kind == "event" and name == "auction" and isinstance(data, dict) and data.get("status") == "CLOSED":
             wins.append((data.get("storeName"), data.get("currentLeader"), data.get("currentHighBid"), data.get("winOutcome")))
     out = [f"{path.name}: actions {dict(acts)}"]
     if refused:
         out.append("  refused: " + ", ".join(f"{k} x{v}" for k, v in refused.most_common(8)))
     out.append(f"  accepted bids: {len(bids_ok)} (max {max(bids_ok) if bids_ok else 0})")
+    if bid_timing:
+        out.append("  bid results by ms before deadline (at result): " +
+                   ", ".join(f"{r}@{b}:{n}" for (r, b), n in sorted(bid_timing.items())))
     out.append(f"  contracts signed: cost {sign_cost}, units {sign_units} (avg {sign_cost / max(1, sign_units):.1f}/unit), "
                f"first at tick {first_sign_tick}, cancels {cancels}")
     if balances:
