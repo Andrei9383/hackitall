@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 
+	_ "hackitall/bot/internal/all" // every strategy, by name
 	"hackitall/bot/internal/core"
 	"hackitall/bot/internal/live"
 )
