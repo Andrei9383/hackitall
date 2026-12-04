@@ -46,6 +46,34 @@ type HouseResult struct {
 	Customers   int                `json:"customers"` // population of its zones / stores of the zone, at the start
 	Tel         Telemetry          `json:"telemetry"`
 	Report      map[string]float64 `json:"report,omitempty"`
+	StoreList   []StoreResult      `json:"storeResults,omitempty"`
+}
+
+// StoreResult is one owned store's whole game: what it cost, earned and left behind (the leak report's input).
+// Profit = Revenue - Paid - Supply + EndRefund + StockValue: its share of the house's score minus the starting balance.
+type StoreResult struct {
+	Name          string  `json:"name"`
+	Zones         int     `json:"zones"`
+	Shelf         int     `json:"shelf"`
+	Customers     int     `json:"customers"` // population of its zones / stores of the zone
+	Paid          int64   `json:"paid"`      // auction price
+	Supply        int64   `json:"supply"`    // contracts signed for it, net of refunds received
+	Revenue       int64   `json:"revenue"`
+	EndRefund     int64   `json:"endRefund"`  // refund value of its live contracts at the end (counted in the score)
+	StockValue    int64   `json:"stockValue"` // leftover units at the cheapest listed price (counted in the score)
+	EndStock      int     `json:"endStock"`
+	Profit        int64   `json:"profit"`
+	Sold          int64   `json:"sold"`
+	Willing       int64   `json:"willing"`       // units wanted at its prices
+	Pool          int64   `json:"pool"`          // units wanted at price 0 (its customers' whole demand)
+	Delivered     int64   `json:"delivered"`     // units that reached its shelf
+	Overflow      int64   `json:"overflow"`      // units paid for and destroyed (shelf full)
+	DeliveryValue int64   `json:"deliveryValue"` // contract price of its deliveries (overflow included): Supply - EndRefund - this = paid for nothing
+	StockoutTicks int64   `json:"stockoutTicks"`
+	ZeroTicks     int64   `json:"zeroDemandTicks"`
+	SoldTicks     int64   `json:"soldTicks"`
+	Rating        float64 `json:"rating"`       // final
+	LeaderRating  float64 `json:"leaderRating"` // best final rating of another house's store sharing one of its zones (0: none)
 }
 
 // RoundResult is one auction round.
@@ -72,6 +100,11 @@ type Result struct {
 	Rounds []RoundResult `json:"rounds,omitempty"`
 	Ticks  int64         `json:"ticks"`
 	Trace  []TickTrace   `json:"trace,omitempty"`
+	// Prices of the game: the average listed supplier price, the cheapest one (the value of stock in the score)
+	// and the reservation price k × wholesale above which nobody buys.
+	Wholesale   float64 `json:"wholesale"`
+	MinPrice    int64   `json:"minPrice"`
+	Reservation float64 `json:"reservation"`
 }
 
 // pub is what every house may see, as of one broadcast (an auction poll or a tick).
@@ -263,6 +296,7 @@ func (rn *runner) award(aw []Award) error {
 		}
 		h := g.houses[hi]
 		g.stores[si].owner = hi
+		g.stores[si].acc.paid = a.Price
 		h.owned = append(h.owned, si)
 		h.balance -= a.Price
 		h.tel.AuctionSpend += a.Price
@@ -483,7 +517,8 @@ func (rn *runner) record() {
 
 func (rn *runner) result(m core.MapDef) *Result {
 	g := rn.g
-	res := &Result{Ticks: g.tick, Trace: rn.trace}
+	res := &Result{Ticks: g.tick, Trace: rn.trace, Wholesale: g.wholesale, MinPrice: g.minPrice,
+		Reservation: g.cfg.DemandElasticityK * g.wholesale}
 	for _, h := range g.houses {
 		p := g.score(h)
 		hr := HouseResult{Name: h.name, Strategy: h.strat.Name(), Score: p.score, Balance: h.balance, Revenue: h.revenue,
@@ -494,6 +529,7 @@ func (rn *runner) result(m core.MapDef) *Result {
 		var rating float64
 		for _, si := range h.owned {
 			s := &g.stores[si]
+			hr.StoreList = append(hr.StoreList, g.storeResult(si))
 			rating += s.rating
 			for _, zi := range s.zones {
 				hr.Customers += g.zones[zi].pop / len(g.zones[zi].stores)
@@ -589,4 +625,30 @@ func less(a, b *event) bool {
 		return a.at < b.at
 	}
 	return a.seq < b.seq
+}
+
+// storeResult is the whole-game accounting of one owned store.
+func (g *game) storeResult(si int) StoreResult {
+	s := &g.stores[si]
+	a := s.acc
+	sr := StoreResult{Name: s.name, Zones: len(s.zones), Shelf: s.shelf, Paid: a.paid, Supply: a.supply,
+		Revenue: a.revenue, EndStock: s.stock, StockValue: int64(s.stock) * g.minPrice, Sold: a.sold,
+		Willing: a.willing, Pool: a.pool, Delivered: a.delivered, Overflow: a.overflow, DeliveryValue: a.deliveryValue,
+		StockoutTicks: a.stockoutTicks, ZeroTicks: a.zeroTicks, SoldTicks: a.soldTicks, Rating: s.rating}
+	for _, c := range g.contracts {
+		if c.store == si && c.status != cDone {
+			sr.EndRefund += g.refund(c)
+		}
+	}
+	sr.Profit = sr.Revenue - sr.Paid - sr.Supply + sr.EndRefund + sr.StockValue
+	for _, zi := range s.zones {
+		sr.Customers += g.zones[zi].pop / len(g.zones[zi].stores)
+		for _, oi := range g.zones[zi].stores {
+			o := &g.stores[oi]
+			if o.owner >= 0 && o.owner != s.owner && o.rating > sr.LeaderRating {
+				sr.LeaderRating = o.rating
+			}
+		}
+	}
+	return sr
 }
