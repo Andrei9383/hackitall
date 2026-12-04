@@ -47,30 +47,33 @@ const mixed15 = "spice:1+vanilla-gemini-v2:2+vanilla-opus-v2:2+vanilla-gemini:2+
 // finalsRooms: the finals as we believe them. finals40 maps (40 stores, 20 houses) × opponent mixes ×
 // settings presets × game lengths; the game length is never told (as in the finals).
 func finalsRooms() []*Room {
+	// One seat for us (Sunday): every lineup has 19 other houses and at most a little spice self-play.
 	mixes := []struct {
 		name, lineup string
 		w            float64
 	}{
-		{"mixed15", mixed15, 3},
+		{"mixed", "vanilla-gemini-v2:2+vanilla-opus-v2:2+vanilla-opus-v3:2+vanilla-gemini:2+vanilla-opus:1+" +
+			"sniper:1+whale:1+dumper:1+follower:1+halfres:1+bargain:1+flipper:1+filler:1+baseline:1+ref:1", 3},
+		{"strong", "vanilla-gemini-v2:5+vanilla-opus-v2:5+vanilla-opus-v3:4+vanilla-gemini:3+vanilla-opus:2", 3},
 		{"shark", "whale:5+sniper:5+filler:5+vanilla-gemini:4", 1.5}, // aggressive bidders
-		{"h2h-gemini2", "spice:9+vanilla-gemini-v2:10", 1.5},         // 10 v 10, us among the 10 spice
-		{"h2h-opus2", "spice:9+vanilla-opus-v2:10", 1.5},
-		{"selfplay", "spice:19", 1},
+		{"adversarial", "kamikaze:2+blitz:2+pebble:2+cornerer:2+unpriced:2+vanilla-gemini-v2:5+vanilla-opus-v2:4", 1},
+		{"selfplay", "spice:19", 0.5},
 	}
 	pres := []struct {
 		name string
 		w    float64
-	}{{"finals", 2}, {"arena", 1}}
+	}{{"finals", 3}, {"arena", 1}}
 	lengths := []struct {
 		t int
 		w float64
-	}{{50, 1}, {200, 1}, {500, 2}}
+	}{{50, 1}, {200, 1}, {500, 3}} // organizers: probably ~500 ticks
 	var out []*Room
 	for _, m := range mixes {
 		for _, p := range pres {
 			for _, l := range lengths {
 				out = append(out, &Room{Name: fmt.Sprintf("%s/%s/T%d", m.name, p.name, l.t), Lineup: m.lineup,
-					Weight: m.w * p.w * l.w, Preset: p.name, Suite: "finals40", Ticks: []int{l.t}})
+					Weight: m.w * p.w * l.w, Preset: p.name, Suite: "finals40", Ticks: []int{l.t},
+					Visible: true}) // the engine sends zones[].storeIds (#41): every store's zones are known
 			}
 		}
 	}

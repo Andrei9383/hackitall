@@ -1,7 +1,8 @@
 {
   "note": "Search space of bot/cmd/tune for spice (fields of spice.Params, JSON names; see bot/internal/spice/params.go). kind: float | int | bool. A new Params field (#19/#21) is tuned by adding a dim here; a name spice does not know, or a box spice refuses, stops the tuner before the search starts.",
   "dims": [
-    {"name": "alpha",                "min": 0.1, "max": 1.5, "kind": "float", "why": "bid cap = alpha x store value"},
+    {"name": "defaultTicks",         "min": 25,  "max": 500, "kind": "int",   "why": "game length believed during the auction (hidden on Sunday); only alpha x this matters (#19 note 122)"},
+    {"name": "alpha",                "min": 0.05,"max": 1.5, "kind": "float", "why": "bid cap = alpha x store value"},
     {"name": "greed",                "min": 1,   "max": 6,   "kind": "float", "why": "how many of the stores left count as wanted"},
     {"name": "bargainFactor",        "min": 0,   "max": 1,   "kind": "float", "why": "cap multiplier for unwanted stores"},
     {"name": "firstStoreBudgetFrac", "min": 0.3, "max": 1,   "kind": "float", "why": "budget share of the first store"},
