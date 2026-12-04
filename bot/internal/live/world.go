@@ -91,10 +91,33 @@ func (w *World) ApplyGameState(g *client.GameState) {
 		w.Set.MaxStores = a.MaxStoresPerTeam
 		w.Set.MinBid, w.Set.MaxBid = a.MinBid, a.MaxBid
 	}
+	members, haveIDs := map[int64][]int64{}, false // store -> zones, from zones[].storeIds
 	for _, z := range g.Zones {
 		zz := w.zone(z.Id)
 		zz.Name, zz.Population = z.Name, z.Population
 		w.zoneByName[z.Name] = z.Id
+		if z.StoreIds == nil {
+			continue
+		}
+		haveIDs = true
+		zz.Stores = append(zz.Stores[:0], z.StoreIds...)
+		sort.Slice(zz.Stores, func(i, j int) bool { return zz.Stores[i] < zz.Stores[j] })
+		for _, sid := range z.StoreIds {
+			members[sid] = append(members[sid], z.Id)
+		}
+	}
+	if haveIDs {
+		// The server lists every zone with its stores: a store in none of them has no zones.
+		for _, s := range g.Stores {
+			if _, ok := members[s.Id]; !ok {
+				members[s.Id] = []int64{}
+			}
+		}
+		for sid, zs := range members {
+			st := w.store(sid)
+			sort.Slice(zs, func(i, j int) bool { return zs[i] < zs[j] })
+			st.Zones, st.ZonesKnown = zs, true
+		}
 	}
 	for _, s := range g.Stores {
 		st := w.store(s.Id)
