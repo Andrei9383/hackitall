@@ -10,6 +10,16 @@ bot as its own process, starts the auction, waits for FINISHED and reads the off
 On the lab:  lab submit <card> --run sim --grid seed=1..16      (lab.toml runs this file)
 Any other --grid parameter that is not a match setting (see MATCH_PARAMS) is passed to OUR bot as a flag:
     lab submit <card> --run sim --grid seed=1..16 --grid price_margin=1.2,1.5   ->  bot --price-margin 1.5
+    a parameter named set_<name> becomes --set <camelName>=<value> (a field of our strategy's parameters):
+    --grid set_reputation_weight=0,1   ->  bot --set reputationWeight=1
+
+Maps and settings (also as --grid names):
+    --scenario 7          a generated map + game settings (bot/cmd/mapgen; the house count too, unless --teams is given)
+    --map path.zip        any map in the server's upload format
+    --demand-per-customer 1.2 --auction-max-stores-per-team 3 …   every other game setting (GAME_SETTINGS below)
+Opponents:
+    --opponents ref                  reference bots with randomized settings (default)
+    --opponents zoo:whale,filler     our bot binary running those strategies (--strategy), dealt in turn
 
 Metrics (LAB_METRIC lines + $LAB_METRICS JSON): net_worth (the score), profit, rank, stores, field_mean,
 field_best, lead (net_worth - field_best). Files in $LAB_OUTPUT_DIR (else arena-out/): results.json,
@@ -42,7 +52,20 @@ REPO = toolchain.REPO
 ADMIN_SECRET = "changeme-local"
 SPECTATOR_KEY = "spectator00000000000000000000000"  # seeded by the local profile
 # --grid / LAB_PARAM_* names that configure the match; every other parameter is a flag for our bot.
-MATCH_PARAMS = {"seed", "teams", "us", "ticks", "tick_ms", "round_s", "balance", "auction", "opponents"}
+# Game settings without a short name above: grid/flag name -> POST /admin/game/init field.
+GAME_SETTINGS = {
+    "auction_poll_interval_ms": "auctionPollIntervalMs", "auction_bid_cooldown_ms": "auctionBidCooldownMs",
+    "auction_max_stores_per_team": "auctionMaxStoresPerTeam", "auction_min_bid": "auctionMinBid",
+    "auction_max_bid": "auctionMaxBid", "contract_cancel_penalty_percent": "contractCancelPenaltyPercent",
+    "max_contract_duration_fraction": "maxContractDurationFraction", "initial_rating": "initialRating",
+    "min_rating": "minRating", "max_rating": "maxRating", "demand_per_customer": "demandPerCustomer",
+    "fulfillment_target": "fulfillmentTarget", "fulfillment_reward_scale": "fulfillmentRewardScale",
+    "stockout_penalty_scale": "stockoutPenaltyScale", "rating_delta_scale": "ratingDeltaScale",
+    "demand_elasticity_k": "demandElasticityK", "public_store_visibility": "publicStoreVisibility",
+    "expose_queued_demand": "exposeQueuedDemand",
+}
+MATCH_PARAMS = {"seed", "teams", "us", "ticks", "tick_ms", "round_s", "balance", "auction", "opponents",
+                "scenario", "map"} | set(GAME_SETTINGS)
 PROCS: list[subprocess.Popen] = []
 
 
@@ -114,12 +137,19 @@ def start_server(out: Path, cpus: int) -> Server:
 
 def bot_flags_from_env_and_args(extra: list[str]) -> list[str]:
     flags: list[str] = []
+    def add(name: str, v: str) -> None:
+        name = name.lstrip("-").replace("-", "_")
+        if name.startswith("set_"):
+            parts = name[4:].split("_")
+            flags.extend(["--set", parts[0] + "".join(p.title() for p in parts[1:]) + "=" + v])
+        else:
+            flags.extend([f"--{name.replace('_', '-')}", v])
     for k, v in sorted(os.environ.items()):
         if k.startswith("LAB_PARAM_") and k[10:].lower() not in MATCH_PARAMS:
-            flags += [f"--{k[10:].lower().replace('_', '-')}", v]
+            add(k[10:].lower(), v)
     for kv in extra:
         k, _, v = kv.partition("=")
-        flags += [f"--{k.lstrip('-')}", v]
+        add(k, v)
     return flags
 
 
@@ -135,24 +165,63 @@ def reference_flags(rng: random.Random, ticks: int) -> list[str]:
 
 
 OPPONENTS = {
-    # name -> how to build the field. Add new kinds here (e.g. snapshots of our own earlier bots).
+    # name -> how to build the field. "zoo:a,b,…" (strategies of our bot binary) is handled in field().
     "ref": lambda rng, ticks: ("ref", reference_flags(rng, ticks)),
     "ref-default": lambda rng, ticks: ("ref", []),
 }
+
+
+def field(spec: str, n: int, rng: random.Random, ticks: int) -> list[tuple[str, list[str]]]:
+    """(kind, flags) for each of the n opponents. Kind "ref" runs the organizers' playbot; "zoo-<name>" runs
+    our bot binary with --strategy <name>."""
+    if spec.startswith("zoo:"):
+        names = [x.strip() for x in spec[4:].split(",") if x.strip()]
+        if not names:
+            raise SystemExit("--opponents zoo: needs at least one strategy name")
+        return [(f"zoo-{names[i % len(names)]}", ["--strategy", names[i % len(names)]]) for i in range(n)]
+    if spec not in OPPONENTS:
+        raise SystemExit(f"unknown --opponents {spec!r} (have {sorted(OPPONENTS)} or zoo:<name>,…)")
+    return [OPPONENTS[spec](rng, ticks) for _ in range(n)]
+
+
+def scenario_files(seed: int, out: Path) -> tuple[Path, dict]:
+    """Generate a scenario with bot/cmd/mapgen: the upload ZIP and its game settings."""
+    exe = toolchain.build_go(REPO / "bot", "./cmd/mapgen", toolchain.tools_dir() / "bin" / f"{os.getpid()}" / "mapgen")
+    base = out / f"scenario-{seed}"
+    subprocess.run([str(exe), "--scenario", str(seed), "--out", str(base)], check=True, stdout=subprocess.DEVNULL)
+    return base.with_suffix(".zip"), json.loads(Path(str(base) + ".config.json").read_text())
+
+
+def upload_map(srv: "Server", path: Path) -> int:
+    """POST /admin/map/upload (multipart, field "file") → map id."""
+    boundary = f"----arena{random.getrandbits(64):x}"
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{path.name}\"\r\n"
+            f"Content-Type: application/zip\r\n\r\n").encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(srv.base + "/admin/map/upload", data=body, method="POST",
+                                 headers={"X-Admin-Secret": ADMIN_SECRET, "Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return int(json.loads(r.read())["mapId"])
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"map upload: HTTP {e.code} {e.read().decode(errors='replace')[:500]}") from None
 
 
 def main() -> int:
     env = lambda k, d: os.environ.get(f"LAB_PARAM_{k.upper()}", d)  # noqa: E731
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seed", type=int, default=int(env("seed", 1)), help="opponent settings and team order")
-    ap.add_argument("--teams", type=int, default=int(env("teams", 20)), help="houses in the match (slides: ~20)")
+    ap.add_argument("--teams", type=int, default=int(env("teams", 0)), help="houses in the match (default 20, or the scenario's)")
     ap.add_argument("--us", type=int, default=int(env("us", 1)), help="copies of our bot among them")
     ap.add_argument("--ticks", type=int, default=int(env("ticks", 50)), help="playingTicks (local default 50)")
     ap.add_argument("--tick-ms", type=int, default=int(env("tick_ms", 200)), help="tick interval (competition: 500+; faster here)")
     ap.add_argument("--round-s", type=int, default=int(env("round_s", 2)), help="auction round seconds (local default 10)")
     ap.add_argument("--balance", type=int, default=int(env("balance", 100000)))
     ap.add_argument("--auction", default=env("auction", "SEQUENTIAL"), choices=["SEQUENTIAL", "ZONE_PARALLEL"])
-    ap.add_argument("--opponents", default=env("opponents", "ref"), choices=sorted(OPPONENTS))
+    ap.add_argument("--opponents", default=env("opponents", "ref"), help="ref | ref-default | zoo:<strategy>,<strategy>,…")
+    ap.add_argument("--scenario", type=int, default=int(env("scenario", -1)), help="generated map + settings (bot/cmd/mapgen)")
+    ap.add_argument("--map", default=env("map", ""), help="map ZIP in the server's upload format")
+    for name in GAME_SETTINGS:
+        ap.add_argument("--" + name.replace("_", "-"), default=env(name, None), help=argparse.SUPPRESS)
     ap.add_argument("--bot-flag", action="append", default=[], metavar="NAME=VALUE", help="extra flag for our bot")
     ap.add_argument("--out", default=os.environ.get("LAB_OUTPUT_DIR") or str(REPO / "arena-out" / time.strftime("%Y%m%d-%H%M%S")))
     a = ap.parse_args()
@@ -161,6 +230,30 @@ def main() -> int:
     (out / "bots").mkdir(parents=True, exist_ok=True)
     cpus = int(os.environ.get("LAB_CPUS", "2"))
     rng = random.Random(a.seed)
+    game_settings: dict = {}
+    map_zip = Path(a.map) if a.map else None
+    explicit = {k for k in ("ticks", "tick_ms", "round_s", "balance", "auction") if f"LAB_PARAM_{k.upper()}" in os.environ
+                or any(arg.startswith(f"--{k.replace('_', '-')}") for arg in sys.argv[1:])}
+    if a.scenario >= 0:
+        map_zip, sc = scenario_files(a.scenario, out)
+        c = sc["config"]
+        if "ticks" not in explicit:
+            a.ticks = c["playingTicks"]
+        if "round_s" not in explicit:
+            a.round_s = min(a.round_s, c["auctionRoundDurationSeconds"])  # the arena keeps auctions short
+        if "balance" not in explicit:
+            a.balance = c["startingBalance"]
+        if "auction" not in explicit:
+            a.auction = c["auctionStrategy"]
+        game_settings = {v: c[v] for v in GAME_SETTINGS.values() if v in c and v not in ("auctionPollIntervalMs", "auctionBidCooldownMs")}
+        if not a.teams:
+            a.teams = sc["houses"]
+        log(f"scenario {a.scenario} ({sc['family']}): {sc['houses']} houses, {a.ticks} ticks, {a.auction}")
+    a.teams = a.teams or 20
+    for name, field_name in GAME_SETTINGS.items():
+        v = getattr(a, name)
+        if v is not None:
+            game_settings[field_name] = json.loads(v) if v not in ("true", "false") else v == "true"
 
     t0 = time.time()
     bin_dir = toolchain.tools_dir() / "bin" / f"{os.getpid()}"
@@ -170,11 +263,11 @@ def main() -> int:
     log(f"bots built in {time.time() - t0:.1f}s")
 
     srv = start_server(out, cpus)
+    map_id = upload_map(srv, map_zip) if map_zip else None
 
     # Houses: ours first in the name list, then the field; the roster order is shuffled by the seed.
     houses = [(f"us-{i + 1}", "us", bot_flags_from_env_and_args(a.bot_flag)) for i in range(a.us)]
-    for i in range(a.teams - a.us):
-        kind, flags = OPPONENTS[a.opponents](rng, a.ticks)
+    for i, (kind, flags) in enumerate(field(a.opponents, a.teams - a.us, rng, a.ticks)):
         houses.append((f"{kind}-{i + 1}", kind, flags))
     rng.shuffle(houses)
     creds = {c["name"]: c for c in srv.call("POST", "/admin/teams/named-bulk", {"names": [h[0] for h in houses]})}
@@ -182,15 +275,18 @@ def main() -> int:
     game = srv.call("POST", "/admin/game/init", {
         "name": f"arena seed {a.seed}", "tickIntervalMs": a.tick_ms, "playingTicks": a.ticks,
         "auctionRoundDurationSeconds": a.round_s, "startingBalance": a.balance,
-        "participatingTeamIds": [creds[h[0]]["id"] for h in houses], "mapId": None, "auctionStrategy": a.auction})
+        "participatingTeamIds": [creds[h[0]]["id"] for h in houses], "mapId": map_id, "auctionStrategy": a.auction,
+        **game_settings})
     gid = game["gameId"]
     srv.call("POST", f"/admin/game/{gid}/publish")
     settings = srv.call("GET", f"/admin/game/{gid}/status")
     log(f"game {gid}: {len(houses)} houses, {a.ticks} ticks x {a.tick_ms} ms, {a.round_s}s rounds, map {settings['mapName']}")
 
     for name, kind, flags in houses:
-        exe = our_bot if kind == "us" else ref_bot
+        exe = ref_bot if kind == "ref" else our_bot
         cmd = [str(exe), "--server", srv.base, "--api-key", creds[name]["apiKey"], *flags]
+        if exe == our_bot:  # the live driver's JSONL event log, kept with the match
+            cmd += ["--log-dir", str(out / "bots" / name)]
         (out / "bots" / f"{name}.cmd").write_text(" ".join(c if c != creds[name]["apiKey"] else "<key>" for c in cmd) + "\n")
         PROCS.append(subprocess.Popen(cmd, stdout=open(out / "bots" / f"{name}.log", "w"), stderr=subprocess.STDOUT))
 
@@ -246,6 +342,10 @@ def main() -> int:
         "lead": me["finalScore"] - (max(field) if field else 0),
         "auction_s": round((playing_at or time.time()) - t_auction, 1),
     }
+    for kind in sorted({k for _, k, _ in houses if k != "us"}):
+        scores = [s["finalScore"] for s in standings if kinds.get(s["teamName"]) == kind]
+        if scores:
+            metrics[f"mean_{kind.replace('-', '_')}"] = round(sum(scores) / len(scores))
     for k, v in metrics.items():
         print(f"LAB_METRIC {k}={v}")
     if os.environ.get("LAB_METRICS"):
