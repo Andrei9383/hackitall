@@ -451,21 +451,36 @@ func TestAuctionRTTAndSnipeFailsafe(t *testing.T) {
 	if baseLead != s.p.SnipeLeadMs {
 		t.Fatalf("initial lead %d != %d", baseLead, s.p.SnipeLeadMs)
 	}
-	// Simulate 200ms RTT -> lead widens.
+	// Normal 150ms RTT stays inside base SnipeLeadMs (does not expose snipes to the 250ms poll).
+	s.bids[9] = &bidState{sentAtMs: 1000, endsAtMs: 10_000, pending: true, amount: 500}
+	o.NowMs = 1150
+	s.bidResult(o, core.Result{Action: core.Action{Kind: core.Bid, Round: 9}, OK: true})
+	if got := s.effectiveSnipeLead(o, 500); got != baseLead {
+		t.Fatalf("normal 150ms RTT should not widen lead: got %d want %d", got, baseLead)
+	}
+	// High 500ms RTT widens lead (0.5*500*1.5 + 150 = 525ms > 350ms).
+	s.rttMs = 0
 	s.bids[10] = &bidState{sentAtMs: 1000, endsAtMs: 10_000, pending: true, amount: 500}
-	o.NowMs = 1200
+	o.NowMs = 1500
 	s.bidResult(o, core.Result{Action: core.Action{Kind: core.Bid, Round: 10}, OK: false, Code: "ROUND_EXPIRED"})
 	rttLead := s.effectiveSnipeLead(o, 500)
 	if rttLead <= baseLead {
-		t.Fatalf("200ms RTT did not widen snipe lead: %d vs %d", rttLead, baseLead)
+		t.Fatalf("high 500ms RTT did not widen snipe lead: %d vs %d", rttLead, baseLead)
 	}
-	// Second consecutive late miss triggers SnipeFailsafeN=2 -> widens further.
+	// BID_TOO_LOW arrived on time and must NOT trigger snipeMisses failsafe.
+	s.bids[101] = &bidState{sentAtMs: 1600, endsAtMs: 1700, pending: true, amount: 500}
+	o.NowMs = 1650
+	s.bidResult(o, core.Result{Action: core.Action{Kind: core.Bid, Round: 101}, OK: false, Code: "BID_TOO_LOW"})
+	if s.snipeMisses != 1 {
+		t.Fatalf("BID_TOO_LOW should not increment snipeMisses: got %d", s.snipeMisses)
+	}
+	// Second consecutive ROUND_EXPIRED triggers SnipeFailsafeN=2 -> widens further.
 	s.bids[11] = &bidState{sentAtMs: 2000, endsAtMs: 2200, pending: true, amount: 500}
-	o.NowMs = 2200
+	o.NowMs = 2500
 	s.bidResult(o, core.Result{Action: core.Action{Kind: core.Bid, Round: 11}, OK: false, Code: "ROUND_EXPIRED"})
 	failLead := s.effectiveSnipeLead(o, 500)
 	if failLead <= rttLead {
-		t.Fatalf("2 consecutive misses did not trigger failsafe widening: %d vs %d", failLead, rttLead)
+		t.Fatalf("2 consecutive ROUND_EXPIRED did not trigger failsafe widening: %d vs %d", failLead, rttLead)
 	}
 	// An accepted bid resets consecutive misses.
 	s.bids[12] = &bidState{sentAtMs: 3000, endsAtMs: 4000, pending: true, amount: 500}

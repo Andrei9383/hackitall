@@ -311,19 +311,23 @@ func cooldownMs(o *core.Obs) int64 {
 }
 
 // effectiveSnipeLead returns how many ms before deadline to fire the decisive bid, adapting to measured
-// RTT and widening into a retry-safe window after N consecutive late snipe misses.
+// one-way RTT only when network latency threatens the deadline, and widening after N consecutive
+// ROUND_EXPIRED misses (never widening on BID_TOO_LOW, which arrived on time).
 func (s *Spice) effectiveSnipeLead(o *core.Obs, cool int64) int64 {
 	lead := s.p.SnipeLeadMs
 	if s.rttMs > 0 && s.p.SnipeRTTMult > 0 {
-		if rttAdd := int64(math.Round(s.p.SnipeRTTMult*s.rttMs)) - 100; rttAdd > 0 {
-			lead += rttAdd
+		// One-way latency is ~0.5 * RTT; only widen past SnipeLeadMs when one-way latency + safety
+		// margin exceeds our base lead (avoids exposing normal-RTT snipes to the 250ms poll).
+		rttLead := int64(math.Round(0.5*s.rttMs*s.p.SnipeRTTMult)) + 150
+		if rttLead > lead {
+			lead = rttLead
 		}
 	}
 	if s.p.SnipeFailsafeN > 0 && s.snipeMisses >= s.p.SnipeFailsafeN {
 		steps := int64(s.snipeMisses - s.p.SnipeFailsafeN + 1)
-		lead += steps * (cool/2 + 200)
+		lead += steps * 150
 	}
-	maxLead := int64(3000)
+	maxLead := int64(2500)
 	if o.Set.RoundSeconds > 0 {
 		if half := int64(o.Set.RoundSeconds) * 500; half < maxLead {
 			maxLead = half
@@ -521,14 +525,11 @@ func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 	switch r.Code {
 	case "BID_TOO_LOW":
 		// Do not freeze waiting for a broadcast: we already know the true high bid is >= b.amount.
+		// Note: BID_TOO_LOW arrived before deadline, so it does NOT increment snipeMisses.
 		if b.amount > b.floor {
 			b.floor = b.amount
 		}
 		b.lowHits++
-		if b.endsAtMs > 0 && o.NowMs+cooldownMs(o) >= b.endsAtMs {
-			s.snipeMisses++
-			s.rep["snipe_outbid_late"]++
-		}
 		if b.lowHits >= 3 {
 			b.dead = true
 		}
