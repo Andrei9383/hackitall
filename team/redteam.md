@@ -88,3 +88,13 @@ again on a new baseline.
 Each house's store profits add up exactly to its score minus the starting balance (tested in
 `bot/internal/sim`), so the per-store lines can be trusted. `--compare` pairs games by (seed, map): run A and B
 with the same `--seed` and `--games`, and it prints B − A per metric with a 95 % interval (bold = excludes 0).
+
+## Tail risk: the adversarial gauntlet (`arena/gauntlet.py`, cards #48 and #54)
+
+The report above finds where we leak on average. The gauntlet finds who can hurt us and in how many games:
+
+    python3 arena/gauntlet.py --us spice --baseline spice@bot/params/guard-off.json --ticks 500,50 --seed 9
+    lab submit <card> --run league --cmd "python3 arena/gauntlet.py --games 32" --grid us=spice@bot/params/x.json --grid baseline=spice --grid ticks=500,50 --grid seed=9,10
+
+It plays a control room and one room per adversary (4 copies each: allin, whale, sniper, jammer, driver, filler, creeper, capholder, warrior, pulse, oscillator, unpriced, ...) on the same seeds and prints, per room, the paired change, the rank, the number of games below -25 % of the control and the cause of the worst games (stores or operations). With `--baseline` it is an A/B of two variants: read `ab_mean`, `ab_mean_min` (worst room), `ab_tail_us` against `ab_tail_base`, `ab_dnq`.
+Rules that cost us a round of work when ignored: tune on one seed and report on seeds the change never saw; look at T=50 as well as T=500 (a rule that waits for better stores wins long games and loses short ones); a mean with a +-20 % interval is not a result.
