@@ -2,6 +2,10 @@
 //
 //	mapgen --scenario 7 --out /tmp/s7          → /tmp/s7.json (core.MapDef), /tmp/s7.zip (server upload), /tmp/s7.config.json
 //	mapgen --players 20 --seed 3 --out /tmp/m  → a map with the organizers' settings for 20 players (default game settings)
+//	mapgen --suite list                         → the map suite's catalogue, with each map's numbers
+//	mapgen --suite markdown                     → the catalogue as a markdown table (team/maps.md)
+//	mapgen --suite all --dir bot/maps/suite     → every suite map (variant 1) as <name>.json + <name>.zip
+//	mapgen --suite hub,supply --variant 4 --dir /tmp/v4 → selected maps / tags, another random instance
 package main
 
 import (
@@ -22,7 +26,21 @@ func main() {
 	players := flag.Int("players", 20, "players, with the organizers' generator settings")
 	seed := flag.Int64("seed", 1, "map seed")
 	out := flag.String("out", "map", "output path without extension")
+	suite := flag.String("suite", "", "suite maps: list | all | tags and names, comma-separated")
+	variant := flag.Int64("variant", 1, "suite variant (random instance) to build")
+	dir := flag.String("dir", "maps/suite", "directory for --suite files")
 	flag.Parse()
+
+	if *suite == "markdown" {
+		for _, e := range mapgen.Suite() {
+			fmt.Printf("| `%s` | %s | %s | %s |\n", e.Name, strings.Join(e.Tags, ", "), e.Desc, e.Stresses)
+		}
+		return
+	}
+	if *suite != "" {
+		must(writeSuite(*suite, *variant, *dir))
+		return
+	}
 
 	var m core.MapDef
 	cfg := core.DefaultGameConfig()
@@ -46,6 +64,48 @@ func main() {
 	fmt.Printf("%s: %d zones, %d stores, %d suppliers, population %d, capacity %d; %d ticks, %s, max %d stores, family %s\n",
 		m.Name, len(m.Zones), len(m.Stores), len(m.Suppliers), pop, capacity, cfg.PlayingTicks, cfg.AuctionStrategy,
 		cfg.AuctionMaxStoresPerTeam, family)
+}
+
+func writeSuite(sel string, variant int64, dir string) error {
+	list := sel == "list"
+	if list {
+		sel = "all"
+	}
+	entries, err := mapgen.SelectSuite(sel)
+	if err != nil {
+		return err
+	}
+	if !list {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("%-18s %-16s %5s %6s %4s %7s %8s %5s %9s %7s %5s %5s %5s %11s\n", "map", "tags", "zones", "stores", "drl",
+		"people", "capacity", "cap/d", "price", "avg×3", "multi", "mono", "dead", "shelves")
+	for _, e := range entries {
+		m := e.Build(variant)
+		if errs := mapgen.Validate(m); len(errs) > 0 {
+			return fmt.Errorf("%s: the server would refuse it: %v", e.Name, errs)
+		}
+		p := mapgen.Describe(m)
+		fmt.Printf("%-18s %-16s %5d %6d %4d %7d %8d %5.2f %4d–%-4d %7.0f %5d %5d %5d %5d–%-5d\n", e.Name, strings.Join(e.Tags, ","),
+			p.Zones, p.Stores, p.Suppliers, p.Population, p.Capacity, p.CapacityRatio, p.MinPrice, p.MaxPrice, 3*p.AvgPrice,
+			p.MultiZoneStores, p.MonopolyZones, p.DeadStores, p.ShelfMin, p.ShelfMax)
+		if list {
+			continue
+		}
+		base := dir + "/" + e.Name
+		if variant != 1 {
+			base = fmt.Sprintf("%s/%s.v%d", dir, e.Name, variant)
+		}
+		if err := writeJSON(base+".json", m); err != nil {
+			return err
+		}
+		if err := writeZip(base+".zip", m); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func writeJSON(path string, v any) error {

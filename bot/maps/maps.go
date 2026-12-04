@@ -39,3 +39,13 @@ func Load(path string) (core.MapDef, error) {
 // Scenario, when set, makes a random map and game settings from a seed. The map generator package sets it
 // in its init (and is linked through internal/all); until then the league plays on Default.
 var Scenario func(seed int64) (core.MapDef, core.GameConfig)
+
+// SuiteEntry is one map of the map suite (bot/internal/mapgen/suite.go), as the league needs it.
+type SuiteEntry struct {
+	Name  string
+	Tags  []string
+	Build func(variant int64) core.MapDef
+}
+
+// Suite, when set (by the map generator's init), selects suite maps by "all", tags or names.
+var Suite func(sel string) ([]SuiteEntry, error)
