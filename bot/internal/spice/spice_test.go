@@ -768,6 +768,12 @@ func TestPriceSearch(t *testing.T) {
 	if want := bestAlone(s, ix, per, 18); !(p <= pLate && pLate <= pStar) || pLast != want {
 		t.Fatalf("horizon: early %d, late %d, last %d (want %d), p* %d", p, pLate, pLast, want, pStar)
 	}
+	// The horizon is capped at a fraction of the game: without that cap the rating is worth more, the price lower.
+	s = mustNew(t, `{"probeTicks": 0, "repHorizonGame": 0}`)
+	_, o = base(300, 10, 2, 3, 4)
+	if pLong := priceOf(t, s, o, 1); pLong > p {
+		t.Fatalf("horizon 289 ticks: price %d, above the price with 90 ticks %d", pLong, p)
+	}
 	// Reputation weight 0 = monopoly price.
 	s = mustNew(t, `{"probeTicks": 0, "repWeight": 0}`)
 	_, o = base(300, 10, 2, 3, 4)

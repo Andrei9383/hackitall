@@ -54,7 +54,7 @@ type Params struct {
 	// Ticks of future profit a rating point is credited with, at most (ratings saturate; keeps the discount sane).
 	RepHorizonCap int `json:"repHorizonCap"`
 	// ... and at most this fraction of the game's length (0 = no such limit): a rating lead fades as rivals
-	// climb too, more so in short games (league, card #20: 0.3 beats a fixed 100-tick cap at 50, 200 and 500 ticks).
+	// climb too (league, card #20: 0.3 with a cap of 150 beats a fixed 100 at 50, 500 and 1000 ticks, equal at 200).
 	RepHorizonGame float64 `json:"repHorizonGame"`
 	// Never price more than this fraction below the zone average.
 	MaxUndercut float64 `json:"maxUndercut"`
@@ -122,7 +122,7 @@ func DefaultParams() Params {
 		WorkingCapitalTicks:  3,
 
 		RepWeight:       1,
-		RepHorizonCap:   1000,
+		RepHorizonCap:   150,
 		RepHorizonGame:  0.3,
 		MaxUndercut:     0.15,
 		MinMargin:       0.05,

@@ -15,7 +15,7 @@
   "dnqSafetyRounds": 3,
   "workingCapitalTicks": 3,
   "repWeight": 1,
-  "repHorizonCap": 1000,
+  "repHorizonCap": 150,
   "repHorizonGame": 0.3,
   "maxUndercut": 0.15,
   "minMargin": 0.05,
