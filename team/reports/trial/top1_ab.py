@@ -64,8 +64,10 @@ def play(a, league: str, params: str, out: Path) -> None:
             args += ["--room-params", a.room_params]
         if a.suite:
             args += ["--suite", a.suite]
-    else:
+    else:  # tune's finals rooms: the finals preset, map visible, T = 500 unless --ticks says otherwise
         args += ["--preset", "finals", "--map-visible", "--suite", a.suite, "--lineup", us + ":1+" + MIXES[a.mix]]
+        if not a.ticks:
+            args += ["--ticks", "500"]
     args += a.extra.split()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LAB_PARAM_")}
     env.setdefault("GOGC", "800")
