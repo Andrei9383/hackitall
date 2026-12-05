@@ -21,9 +21,10 @@ type Profile struct {
 	MaxBids   []RoundMax
 	Won       []Win
 	// supply
-	Buys     []Spend // positive spends
-	Refunds  []Spend // negative spends
+	Buys     []Spend // buy ticks: positive net spends (not contracts: a tick can hold several)
+	Refunds  []Spend // net refund ticks: negative net spends (a refund in a buy tick hides inside it)
 	FirstBuy int64
+	Lat      *Latency // reaction latency (latency.go), nil = too few buy ticks
 	// money
 	FinalScore, FinalBal, FinalRev int64
 	Rank                           int
@@ -74,6 +75,9 @@ func (r *Room) Profiles() []*Profile {
 	}
 	var out []*Profile
 	for n := range names {
+		if r.phantom(n) {
+			continue
+		}
 		out = append(out, r.profile(n))
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -97,7 +101,7 @@ func (r *Room) lastTick() int64 {
 
 func (r *Room) profile(name string) *Profile {
 	t := r.team(name)
-	p := &Profile{Name: name, Display: t.Display, Us: r.us(name), Class: t.Class, FirstBuy: -1}
+	p := &Profile{Name: name, Display: t.Display, Us: r.us(name), Class: t.Class, FirstBuy: -1, Lat: r.Lat[name]}
 	// auction
 	for _, ro := range r.Rounds {
 		var mine []BidObs
@@ -107,7 +111,7 @@ func (r *Room) profile(name string) *Profile {
 				if o.Raise > 0 {
 					p.Raises = append(p.Raises, float64(o.Raise))
 				}
-				if o.Left < 1000 {
+				if o.Left < 1000 { // an "at close" high is within the last poll: late by definition
 					p.LateBids++
 				}
 			}
@@ -213,7 +217,7 @@ func (r *Room) flags(p *Profile, t *Team, revs []float64) []string {
 			f = append(f, fmt.Sprintf("no sales for %d ticks in a row", worst))
 		}
 		if len(p.Buys) == 0 {
-			f = append(f, "never paid for a contract (no stock, or the cash drops were hidden)")
+			f = append(f, "no buy tick seen (no stock, or the cash drops were hidden)")
 		}
 	}
 	for _, id := range p.StoresOwned {
@@ -249,6 +253,19 @@ func fms(v float64) string {
 		return "-"
 	}
 	return fmt.Sprintf("%.1fs", v/1000)
+}
+
+// latCell: the reaction latency for the summary table.
+func latCell(l *Latency) string {
+	switch {
+	case l == nil:
+		return "-"
+	case l.Below:
+		return fmt.Sprintf("<%.0f", l.Ms)
+	case l.Above:
+		return fmt.Sprintf(">%.0f", l.Ms)
+	}
+	return fmt.Sprintf("~%.0f", l.Ms)
 }
 
 func fnum(v float64) string {
@@ -305,15 +322,23 @@ func (r *Room) Render() string {
 		}(), r.Records, r.Bad, float64(r.SpanMs)/1000, r.Reconnects, len(r.Rounds), len(r.Ticks), k(r.Start), r.PollMs)
 	w("Visible to this viewer: rivals' prices **%v**, rivals' stock **%v**, store revenue **%v**, drill links **%v**, queued demand **%v**.",
 		r.Visible.Prices, r.Visible.Inventory, r.Visible.Revenue, r.Visible.Suppliers, r.Visible.Queued)
-	if r.DurCap > 0 {
-		w(" Contract duration cap %d ticks (game ≈ %d ticks).", r.DurCap, r.DurCap*10)
+	if lo, hi, ok := r.GameTicks(); ok {
+		w(" Contract duration cap **%d ticks** (our refused contract), so the game is **%d-%d PLAYING ticks** if the host kept the default duration fraction 0.1.", r.DurCap, lo, hi)
+	} else {
+		w(" Contract duration cap and game length unknown (no refused over-long contract of ours in the log).")
 	}
 	w("\n\n")
+	if len(r.Phantoms) > 0 {
+		w("In the lobby but never in the game (left out below): %s.\n\n", strings.Join(r.Phantoms, ", "))
+	}
+	if n := len(r.Replay); n > 0 {
+		w("%d tick(s) were seen only as the snapshot sent on a stream reconnect (mid-tick balances): no spend is inferred around them.\n\n", n)
+	}
 	r.renderReads(&b)
 
 	w("## Room summary\n\n")
-	w("| # | house | stores won (round/of, price) | final score | rev/tick (last ¼) | contract buys (n, median, first tick) | flags |\n")
-	w("|---|---|---|---|---|---|---|\n")
+	w("| # | house | stores won (round/of, price) | final score | rev/tick (last ¼) | buy ticks (n, median net, first tick) | reacts (ms after tick) | flags |\n")
+	w("|---|---|---|---|---|---|---|---|\n")
 	for _, p := range ps {
 		var won []string
 		for _, x := range p.Won {
@@ -331,8 +356,8 @@ func (r *Room) Render() string {
 		if len(p.Buys) > 0 {
 			buys = fmt.Sprintf("%d, %s, t%d", len(p.Buys), k(int64(median(sizes))), p.FirstBuy)
 		}
-		w("| %d | %s | %s | %s | %s (%s) | %s | %s |\n", p.Rank, label(p), strings.Join(won, "; "), k(p.FinalScore),
-			fnum(p.RevPerTick), fnum(p.RevLastQ), buys, strings.Join(p.Flags, "; "))
+		w("| %d | %s | %s | %s | %s (%s) | %s | %s | %s |\n", p.Rank, label(p), strings.Join(won, "; "), k(p.FinalScore),
+			fnum(p.RevPerTick), fnum(p.RevLastQ), buys, latCell(p.Lat), strings.Join(p.Flags, "; "))
 	}
 	w("\n")
 	r.renderAuction(&b)
@@ -354,35 +379,67 @@ func (r *Room) Render() string {
 		}
 		w("\n")
 	}
-	w("## How to read this\n\n")
-	w("- Auction bids are the stream's samples: the server sends a round's high bid and leader only when they changed since its last poll (every %d ms here), so a bid overtaken within one poll is invisible, and timings are receive times (± one poll).\n", r.PollMs)
-	w("- Contract buys are inferred: a cash drop between two ticks that revenue does not explain is prepaid contracts (a rise is a cancellation refund). Matches name drills whose used capacity rose by a quantity that divides the amount at the listed price; an offer above the listed price or two contracts in one tick leave it blank.\n")
-	w("- Ratings are from zone-stats (every tick). Prices and stock only appear when the game shows them (publicStoreVisibility, or a spectator/admin recorder).\n")
+	r.renderHowToRead(&b)
 	return b.String()
+}
+
+// renderHowToRead is the footer: what each figure means and what a player cannot see.
+func (r *Room) renderHowToRead(b *strings.Builder) {
+	w := func(format string, a ...any) { fmt.Fprintf(b, format, a...) }
+	w("## How to read this\n\n")
+	w("- **Bid ladders** are the stream's samples: the server sends a round's high bid and leader only when they changed since its last poll (every %d ms here), so a bid overtaken within one poll is invisible (5 %% of accepted bids in two scrims) and refused bids never show.\n", r.PollMs)
+	w("- **s before end** is on the server's clock, corrected per round: the round's opening event (sent as it opens, endsAt - round length) and its CLOSED event (first poll after endsAt) give the server-minus-ours clock offset at both ends, interpolated to each bid. Against two hosts' logs: mean error 0.10-0.13 s in rounds without a clock step, 0.2-0.3 s overall (0.6 s uncorrected). A round marked *clock step* had the server clock jump inside it: each time is shown as a range (the step after the bid / before it), which held the true time, ±0.25 s, for 69 of 73 bids. *at close* = first shown by the CLOSED event: placed in the last poll interval.\n")
+	w("- **Buy ticks** are ticks with a net cash drop that revenue does not explain: prepaid contracts minus refunds in that tick. One buy tick can hold several contracts (3,248 contracts in 2,043 buy ticks in one scrim), and contract size, drill, duration and premium are not visible. The net per tick is exact; the sum of buy ticks is a lower bound on gross contract spend.\n")
+	w("- **Net refunds** count only ticks where refunds exceeded buys: a cancellation in a tick with a buy hides inside it, so they are a lower bound (35-40 %% of the true refunds in two scrims).\n")
+	w("- **Reacts (ms after tick)**: how soon after a tick a house's contract payments show in GET /leaderboard (one poll per tick at a varying delay; the delay that best separates polls that already show the drop from those that do not, over at least %d buy ticks). It times the house's first payment of the tick, from our receipt of the tick event. <X: faster than our earliest tenth of polls (finer is not resolved); >X: slower than the latest tenth. Against two hosts' logs: corr 0.92-0.96 with the server's first submit per tick, resolved values 20-30 ms low. Equal values across houses hint at one code base.\n", minLatencyN)
+	if lo, hi, ok := r.GameTicks(); ok {
+		w("- **Game length** %d-%d ticks comes from the contract duration cap (floor(playing ticks x 0.1)); a host that changed maxContractDurationFraction breaks it.\n", lo, hi)
+	}
+	w("- Ratings are from zone-stats (every tick). Prices and stock only appear when the game shows them (publicStoreVisibility, or a spectator/admin recorder).\n")
+	w("- **Not visible to a player**: rivals' prices, stock and per-store sales, a 2-store house's split between its stores; each contract's quantity, duration, drill and premium; cancels (only a net refund); refused bids and bids overtaken within one poll; the server clock (except endsAt).\n")
 }
 
 func (r *Room) renderAuction(b *strings.Builder) {
 	if len(r.Rounds) == 0 {
 		return
 	}
-	fmt.Fprintf(b, "## Auction, round by round\n\n| round | store (shelf, zones) | price | winner | bid ladder (leader amount @ s before end) |\n|---|---|---|---|---|\n")
+	fmt.Fprintf(b, "## Auction, round by round\n\n| round | store (shelf, zones) | price | winner | bid ladder (leader amount @ s before end, server clock) |\n|---|---|---|---|---|\n")
+	steps, raw := 0, 0
 	for _, ro := range r.Rounds {
-		var steps []string
+		var xs []string
 		for i, o := range ro.Obs {
 			if i >= 12 {
-				steps = append(steps, fmt.Sprintf("… +%d", len(ro.Obs)-12))
+				xs = append(xs, fmt.Sprintf("… +%d", len(ro.Obs)-12))
 				break
 			}
-			steps = append(steps, fmt.Sprintf("%s %s @%.1f", o.Leader, k(o.Amount), float64(o.Left)/1000))
+			if o.AtClose {
+				xs = append(xs, fmt.Sprintf("%s %s at close", o.Leader, k(o.Amount)))
+			} else if o.Hi > o.Lo {
+				xs = append(xs, fmt.Sprintf("%s %s @%.1f-%.1f", o.Leader, k(o.Amount), float64(o.Lo)/1000, float64(o.Hi)/1000))
+			} else {
+				xs = append(xs, fmt.Sprintf("%s %s @%.1f", o.Leader, k(o.Amount), float64(o.Left)/1000))
+			}
 		}
 		win := ro.Winner
 		if win == "" {
 			win = strings.ToLower(ro.Outcome)
 		}
-		fmt.Fprintf(b, "| %d | %s (%d, %d) | %s | %s | %s |\n", ro.Index+1, ro.Store, ro.Shelf, len(ro.Zones), k(ro.Price), win,
-			strings.Join(steps, " → "))
+		note := ""
+		if ro.ClockStep != 0 && len(ro.Obs) > 0 {
+			note = fmt.Sprintf(" (clock step %+.1f s in this round: each time is a range, before and after the step)", float64(ro.ClockStep)/1000)
+			steps++
+		}
+		if ro.Timing == "none" && len(ro.Obs) > 0 {
+			note += " (uncorrected receive times)"
+			raw++
+		}
+		fmt.Fprintf(b, "| %d | %s (%d, %d) | %s | %s | %s%s |\n", ro.Index+1, ro.Store, ro.Shelf, len(ro.Zones), k(ro.Price), win,
+			strings.Join(xs, " → "), note)
 	}
 	fmt.Fprintln(b)
+	if steps > 0 {
+		fmt.Fprintf(b, "The host's clock jumped inside %d round(s) with bids: see \"How to read this\".\n\n", steps)
+	}
 }
 
 func (r *Room) renderTeam(b *strings.Builder, p *Profile) {
@@ -434,14 +491,14 @@ func (r *Room) renderTeam(b *strings.Builder, p *Profile) {
 		for _, s := range sizes {
 			total += s
 		}
-		w("**Supply (inferred prepayments).** %d buys, %s in all; median %s, largest %s; first at tick %d; median gap %s ticks.",
-			len(p.Buys), k(int64(total)), k(int64(median(sizes))), k(int64(maxf(sizes))), p.FirstBuy, fnum(median(gaps)))
+		rt := int64(0)
+		for _, s := range p.Refunds {
+			rt -= s.Amount
+		}
+		w("**Supply (inferred from cash).** Net contract spend %s (exact: prepayments minus refunds). %d buy ticks (ticks with a net cash drop; not contracts), %s in all (a lower bound on gross spend); median %s, largest %s; first at tick %d; median gap %s ticks.",
+			k(int64(total)-rt), len(p.Buys), k(int64(total)), k(int64(median(sizes))), k(int64(maxf(sizes))), p.FirstBuy, fnum(median(gaps)))
 		if len(p.Refunds) > 0 {
-			rt := int64(0)
-			for _, s := range p.Refunds {
-				rt -= s.Amount
-			}
-			w(" %d refund(s) (cancellations) worth %s.", len(p.Refunds), k(rt))
+			w(" %d net refund tick(s) worth %s (a lower bound: a refund in a buy tick hides inside it).", len(p.Refunds), k(rt))
 		}
 		w("\n")
 		var xs []string
@@ -450,19 +507,18 @@ func (r *Room) renderTeam(b *strings.Builder, p *Profile) {
 				xs = append(xs, fmt.Sprintf("… +%d", len(p.Buys)-16))
 				break
 			}
-			m := ""
-			if len(s.Matches) > 0 {
-				m = " [" + strings.Join(s.Matches, " | ") + "]"
-			}
-			xs = append(xs, fmt.Sprintf("t%d %s%s", s.Tick, k(s.Amount), m))
+			xs = append(xs, fmt.Sprintf("t%d %s", s.Tick, k(s.Amount)))
 		}
-		w("Buys: %s.\n", strings.Join(xs, "; "))
+		w("Buy ticks (net): %s.\n", strings.Join(xs, "; "))
 		if drills := r.drillsOf(p.Name); drills != "" {
 			w("Drills it holds ACTIVE contracts with (supplier visibility): %s.\n", drills)
 		}
 		w("\n")
 	} else if len(r.Ticks) > 0 {
 		w("**Supply.** No cash drop beyond revenue seen.\n\n")
+	}
+	if l := p.Lat; l != nil {
+		w("**Reaction.** Its contract payments show %s ms after the tick (%d buy ticks, threshold fits %.0f%%).\n\n", latCell(l), l.N, 100*l.Fit)
 	}
 	// stores
 	for _, id := range p.StoresOwned {
