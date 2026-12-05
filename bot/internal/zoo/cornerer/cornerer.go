@@ -5,10 +5,14 @@
 //
 // Otherwise a competent house: the brain (advkit, vanilla-opus-v2 by default) plays the whole game, with
 // its own normal supply; it does not see the corner contracts (only the cash they took).
+//
+// priceMult > 0 and != 1 scales every price the brain sets (the rumoured "buy everything, sell at double"
+// rival of card #93 is drills = all + priceMult 2; bot/params/zoo/hoarder-*.json).
 package cornerer
 
 import (
 	"encoding/json"
+	"math"
 	"math/rand"
 	"sort"
 
@@ -23,6 +27,8 @@ type Params struct {
 	Premium int64   `json:"premium"` // offered price = listed + premium; 0 = a random 2..4 per copy
 	Keep    float64 `json:"keep"`    // cash never spent on cornering, share of the starting cash
 	Chunks  int     `json:"chunks"`  // split each store's share of a drill into this many contracts
+	// PriceMult scales the brain's SetPrice actions (0 or 1 = unchanged), at least 1 credit.
+	PriceMult float64 `json:"priceMult"`
 }
 
 type bot struct {
@@ -153,6 +159,31 @@ func (b *bot) Act(o *core.Obs) ([]core.Action, int64) {
 		}
 		acts = append(acts, b.corner(o)...) // before the brain's contracts: the corner is paid first
 	}
-	a, wake := b.brain.Act(advkit.Hide(o, tag))
+	h := advkit.Hide(o, tag)
+	m := b.p.PriceMult
+	scale := m > 0 && m != 1
+	if scale { // the brain sees its own prices unscaled, so it does not compound the multiplier
+		h.Mine = append([]core.MyStore(nil), h.Mine...)
+		for i := range h.Mine {
+			if h.Mine[i].Price > 0 {
+				h.Mine[i].Price = max(1, int64(math.Round(float64(h.Mine[i].Price)/m)))
+			}
+		}
+		rs := append([]core.Result(nil), h.Results...)
+		for i := range rs {
+			if rs[i].Action.Kind == core.SetPrice {
+				rs[i].Action.Price = max(1, int64(math.Round(float64(rs[i].Action.Price)/m)))
+			}
+		}
+		h.Results = rs
+	}
+	a, wake := b.brain.Act(h)
+	if scale {
+		for i := range a {
+			if a[i].Kind == core.SetPrice {
+				a[i].Price = max(1, int64(math.Round(float64(a[i].Price)*m)))
+			}
+		}
+	}
 	return append(acts, a...), wake
 }
