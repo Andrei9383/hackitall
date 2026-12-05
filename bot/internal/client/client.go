@@ -27,8 +27,17 @@ func New(baseURL, apiKey string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
-		http:    &http.Client{Timeout: 10 * time.Second},
+		http:    &http.Client{Timeout: 10 * time.Second, Transport: transport()},
 	}
+}
+
+// transport keeps enough idle connections for the driver's parallel requests (8 at a time): with Go's
+// default of 2 per host, every parallel batch would open (and handshake) new connections.
+func transport() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConns = 64
+	t.MaxIdleConnsPerHost = 32
+	return t
 }
 
 // APIError is a refused request (HTTP status >= 400) or a transport failure (Status 0).
