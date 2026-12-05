@@ -272,6 +272,42 @@ func TestSupplyChunks(t *testing.T) {
 	}
 }
 
+// The state of the real-engine game sim#5212 after the auction (two stores, 7,479 left, D = 10 so T = 100): their
+// supply loop (spice.go:645-709) on it, worked by hand. W 21, R 63, cEff = 20 x 8.4/8 = 21, p* 42, base 39.3906,
+// store 1: 300 customers, forecast 450 x (1 - 39.3906/63) = 168.64, target 168.64 + 0.401797 x 168.64/3 = 191.
+// Each chunk may cost 0.583025 x cash; when 50 x 10 ticks does not fit the duration shrinks, below 3 ticks the
+// quantity does (spice.go:681-689): 50x4 (budget 4,360), 33x3 (2,028), 14x3 (874), 6x3 (384), 2x3 (174), 1x3 (104),
+// 1x3 (69), then 0 units. Store 2 (forecast 112) gets nothing: 59 credits left. Short, tiny contracts that expire
+// unrefunded if they queue (a 3-tick contract is never cancelled from the queue: EndTick - t > 2 fails, :558).
+func TestLowCashSupply(t *testing.T) {
+	o := playObs(5, 0, 3)
+	o.Balance = 7_479
+	o.Set.MaxContractDur, o.Set.PlayingTicks = 10, 100
+	o.Stores[2].Owner, o.Stores[3].Owner = "me", "rival"
+	o.Mine = append(o.Mine, core.MyStore{ID: 3, Stock: 0, Shelf: 300, Rating: 3, Price: -1})
+	o.Mine[0].Shelf = 300
+	acts, _ := newT(t, "").Act(o)
+	type c struct {
+		store    int64
+		qty, dur int
+	}
+	var got []c
+	for _, a := range acts {
+		if a.Kind == core.Sign {
+			got = append(got, c{a.Store, a.Qty, a.Dur})
+		}
+	}
+	want := []c{{1, 50, 4}, {1, 33, 3}, {1, 14, 3}, {1, 6, 3}, {1, 2, 3}, {1, 1, 3}, {1, 1, 3}}
+	if len(got) != len(want) {
+		t.Fatalf("signs %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("signs %v, want %v", got, want)
+		}
+	}
+}
+
 // No trade at the tick-0 call (their first OnTick is on the tick-1 event); a lineup file overrides best.json and
 // unknown keys are refused.
 func TestTickZeroAndParams(t *testing.T) {
