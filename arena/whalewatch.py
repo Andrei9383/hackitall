@@ -26,8 +26,8 @@ never touched a whale round while it had a free slot), but caps differ per store
 rule from low caps either. Calibration (report, 64 games per room): ON in 45 % / 41 % of games with 12 rule bots
 and 53 % / 41 % with their 17 opus twins (likely / finals40); OFF in every game of every realistic room (reference
 bots give one whale round per game: no evidence; persistent whales next to covaliu / gta67 / filler get sniped).
-So ON means "a 30 % flag would have stood unanswered", not "there is a whale rule". In the sim the flag cost ~0
-where it stood without a rule, so ON is a cheap bet, never a sure gain.
+So ON means "a 30 % flag would have stood unanswered", not "there is a whale rule". Without a rule the flag is not
+free (no-rule room with timing noise: -1.2..-1.7 %, report section 3.3), so ON is a gamble, never a sure gain.
 Recommendation: ON only with >= 3 whale rounds, at most 1 in 3 answered, none taken late, and >= 1 abandoner;
 OFF otherwise. Few whale rounds = no evidence = OFF (the flag is an offense bet, not a default).
 
