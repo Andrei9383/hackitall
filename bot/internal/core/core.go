@@ -35,6 +35,7 @@ type Settings struct {
 	StartingBalance int64
 	RoundSeconds    int
 	BidCooldownMs   int64
+	PollIntervalMs  int64 // the server's auction poll: rounds open and auction events leave on this grid
 	MaxStores       int
 	MinBid, MaxBid  int64
 
