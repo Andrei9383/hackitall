@@ -110,6 +110,10 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 
 	// clod (b727769 spice.go:234-244): a supplier whose utilization jumped (or holds one of our queued contracts) is
 	// "rushing": its ACTIVE contracts are kept instead of rolled. Their supplier list is fresh every tick.
+	observedSups := sups
+	if s.p.SupQueueAware { // b0f2f92 spice.go:253-255
+		sups = withQueued(sups)
+	}
 	rushing, observed := supplierRush(sups, s.supplyPrev, s.p.SupRushThreshold)
 	s.supplyPrev = observed
 	if s.p.SupRushThreshold > 0 {
@@ -119,16 +123,52 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 			}
 		}
 	}
+	if s.p.PrcRivalSheet { // b0f2f92 spice.go:267-269
+		s.rivals.observe(o, observedSups)
+	}
 
 	// Cancel first (spice.go:551-567).
 	cancelled := map[int64]bool{}
+	stuckAfter, stuckLeft := int64(2), int64(2)
+	if s.p.SupStuckAfter > 0 { // b0f2f92 spice.go:305-309
+		stuckAfter, stuckLeft = int64(s.p.SupStuckAfter), 1
+	}
 	for _, c := range o.Contracts {
 		submitted := c.EndTick - int64(c.Duration)
 		switch {
 		case c.Status == core.Active && !rushing[c.SupplierID] && s.p.CancelAndRoll && c.Duration >= 3 && t == c.EndTick-1 && c.EndTick <= T:
 			cancelled[c.ID] = true // cancel-and-roll
-		case c.Status == core.Queued && t >= submitted+2 && c.EndTick-t > 2:
+		case c.Status == core.Queued && t >= submitted+stuckAfter && c.EndTick-t > stuckLeft:
 			cancelled[c.ID] = true // stuck in the queue
+			if s.p.SupStuckMemory > 0 {
+				if s.stuckAt == nil {
+					s.stuckAt = map[int64]int64{}
+				}
+				s.stuckAt[c.SupplierID] = t
+			}
+		}
+	}
+	if s.p.SupPremiumAdapt && s.p.SupRushPremium > 0 { // b0f2f92 spice.go:327-342
+		stuck := 0
+		for _, c := range o.Contracts {
+			if cancelled[c.ID] && c.Status == core.Queued {
+				stuck++
+			}
+		}
+		s.stuckEMA = 0.8*s.stuckEMA + 0.2*float64(stuck)
+		s.subEMA = 0.8*s.subEMA + 0.2*float64(s.supplySubmitted-s.lastSubmitted)
+		s.lastSubmitted = s.supplySubmitted
+		s.premium = adaptPremium(s.premium, s.stuckEMA, s.subEMA, s.p.SupRushPremium, s.p.SupPremiumMax)
+	}
+	for sid := range recentlyStuck(s.stuckAt, t, s.p.SupStuckMemory) {
+		rushing[sid] = true
+	}
+	if s.p.SupOverflowCancel > 0 { // b0f2f92 spice.go:346-357
+		for _, st := range o.Mine {
+			if id, ok := overflowVictim(o.Contracts, st.ID, st.Stock, st.Shelf, s.p.SupOverflowCancel, t, cancelled); ok {
+				cancelled[id] = true
+				s.rep["overflow_cancels"]++
+			}
 		}
 	}
 	for _, c := range o.Contracts { // in Obs order (their map order is random)
@@ -154,7 +194,12 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 			queuedAt[c.SupplierID] = true
 		}
 	}
-	sup := &supplyTick{cash: cash, ordered: ordered, queuedAt: queuedAt, rushing: rushing,
+	premium := s.p.SupRushPremium // b0f2f92 spice.go:379-382
+	if s.p.SupPremiumAdapt && s.premium > 0 {
+		premium = s.premium
+	}
+	sup := &supplyTick{cash: cash, budget: cash * s.p.CashForStock, storesLeft: len(o.Mine), ordered: ordered,
+		queuedAt: queuedAt, rushing: rushing, premium: premium,
 		slots: contractSlots(s.p.SupContractBudget, s.supplySubmitted, live, T-t)}
 	for _, st := range o.Mine {
 		cust, shared := s.customers(o, st.ID)
@@ -193,12 +238,8 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 		s.prevInv[st.ID], s.prevDel1[st.ID], s.prevTick[st.ID] = inv, del1, t
 		avail := inv + int(math.Min(float64(del1), float64(st.Shelf-inv)))
 
-		// ---- price (spice.go:615-643)
-		p := e.pStar
-		if s.p.Style == "C" && shared {
-			p = e.pStar * (1 - s.p.Undercut)
-		}
-		p = s.readZonePrice(o, st, p, e.cEff, e.R, inv > 0, shared)
+		// ---- price (spice.go:615-643; b0f2f92 pricing.go:30-106)
+		p := s.competitivePrice(o, st, e, t, T, inv > 0, shared)
 		if s.p.PriceAtCost {
 			p = e.cEff * 1.02
 		}
@@ -238,12 +279,15 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 
 // supplyTick is what one tick's orders share across stores (b727769 supply.go:23-30).
 type supplyTick struct {
-	cash     float64
-	ordered  map[int64]int
-	queuedAt map[int64]bool
-	rushing  map[int64]bool
-	slots    int
-	nSign    int
+	cash       float64
+	budget     float64 // SupTickBudget: what is left of this tick's stock budget (b0f2f92 supply.go:23-33)
+	storesLeft int     // SupTickBudget: stores not yet ordered for this tick
+	ordered    map[int64]int
+	queuedAt   map[int64]bool
+	rushing    map[int64]bool
+	slots      int
+	nSign      int
+	premium    float64 // supplier premium where contested (SupRushPremium, or adapted)
 }
 
 // orderStock is the chunk loop of orderStock: spice.go:681-708 (a34e81f), b727769 supply.go:48-134 (clod flags;
@@ -251,17 +295,35 @@ type supplyTick struct {
 // deliveryHeadroom with SupProtectShelf.
 func (s *Strategy) orderStock(store int64, need, dur int, room int64, t int64, sups []core.Supplier, sup *supplyTick) []core.Action {
 	var acts []core.Action
+	storeBudget := math.Inf(1)
+	if s.p.SupTickBudget { // b0f2f92 supply.go:52-56
+		storeBudget = tickAllowance(sup.budget, sup.storesLeft)
+		sup.storesLeft--
+	}
+	pick := cheapestFree
+	if s.p.SupEffectivePick && s.p.SupRushPremium > 0 { // supply.go:67-79
+		contested := map[int64]bool{}
+		for id, v := range sup.rushing {
+			contested[id] = contested[id] || v
+		}
+		for id, v := range sup.queuedAt {
+			contested[id] = contested[id] || v
+		}
+		pick = func(sups []core.Supplier, ordered map[int64]int, want int) *core.Supplier {
+			return cheapestEffective(sups, ordered, want, contested, sup.premium)
+		}
+	}
 	for need > 0 && sup.slots > 0 {
 		qty := min(need, s.p.ChunkQty)
 		want := qty
 		if s.p.SupSplitOrders {
 			want = 1
 		}
-		sp := cheapestFree(sups, sup.ordered, want)
+		sp := pick(sups, sup.ordered, want)
 		if s.p.SupContractBudget > 0 {
 			if s.p.SupSplitOrders {
 				qty = need
-			} else if whole := cheapestFree(sups, sup.ordered, need); whole != nil {
+			} else if whole := pick(sups, sup.ordered, need); whole != nil {
 				qty, sp = need, whole
 			}
 		}
@@ -279,12 +341,12 @@ func (s *Strategy) orderStock(store int64, need, dur int, room int64, t int64, s
 			}
 			chunkDur = qd
 		} else {
-			qty = min(qty, sp.Capacity-sp.Used-sup.ordered[sp.ID])
+			qty = min(qty, shareOfFree(sp.Capacity-sp.Used-sup.ordered[sp.ID], s.p.SupFreeShare))
 		}
 		contested := sup.rushing[sp.ID] || sup.queuedAt[sp.ID]
 		offer := offerPrice(sp.Price, full, sup.queuedAt[sp.ID], s.p)
 		if s.p.SupRushPremium > 0 {
-			offer = rushOffer(sp.Price, s.lastPrice[store], contested, s.p.SupRushPremium)
+			offer = rushOffer(sp.Price, s.lastPrice[store], contested, sup.premium)
 			if full && offer == sp.Price && s.p.QueueOverbid <= 0 {
 				break
 			}
@@ -292,6 +354,9 @@ func (s *Strategy) orderStock(store int64, need, dur int, room int64, t int64, s
 		d := chunkDur
 		if !contested && s.p.SupQuietDuration > 0 {
 			d = max(3, int(math.Ceil(float64(chunkDur)*s.p.SupQuietDuration)))
+		}
+		if contested && s.p.SupContestedDuration > 0 && chunkDur > 3 { // 7817d47 supply.go:119-121
+			d = max(3, int(math.Ceil(float64(chunkDur)*s.p.SupContestedDuration)))
 		}
 		if s.p.SupProtectShelf {
 			qty = min(qty, int(room/2))
@@ -301,6 +366,9 @@ func (s *Strategy) orderStock(store int64, need, dur int, room int64, t int64, s
 			d = min(d, int(room/int64(qty))+1)
 		}
 		budget := sup.cash * s.p.CashForStock
+		if s.p.SupTickBudget {
+			budget = math.Min(storeBudget, sup.budget)
+		}
 		if cost := float64(offer) * float64(qty) * float64(d); cost > budget {
 			d = int(budget / (float64(offer) * float64(qty)))
 			if d < 3 {
@@ -327,7 +395,10 @@ func (s *Strategy) orderStock(store int64, need, dur int, room int64, t int64, s
 			sup.queuedAt[sp.ID] = true
 		}
 		s.pending = append(s.pending, sub{store: store, qty: qty, dur: d, tick: t, tag: tag})
-		sup.cash -= float64(offer) * float64(qty) * float64(d)
+		cost := float64(offer) * float64(qty) * float64(d)
+		sup.cash -= cost
+		sup.budget -= cost
+		storeBudget -= cost
 		room -= int64(qty) * int64(d-1)
 		s.supplySubmitted++
 		need -= qty
@@ -429,6 +500,12 @@ func priceMult(m, prevRating, rating float64, inStock, shared bool, p Params) fl
 	if !inStock {
 		return m
 	}
+	if p.PrcDamped { // b0f2f92 pricing.go:137-142 (5 = their maximum rating)
+		if math.Abs(rating-prevRating) <= prevRating*p.PrcNoiseRatio || (rating < prevRating && rating >= 5*p.PrcHighRatingRatio) {
+			return m
+		}
+		p.PriceStep *= p.PrcStepScale
+	}
 	if rating == prevRating {
 		return math.Min(1, m*(1+p.PriceStep/2))
 	}
@@ -443,7 +520,11 @@ func priceMult(m, prevRating, rating float64, inStock, shared bool, p Params) fl
 // readZonePrice is spice.go:907-930: real rival prices when the game shows them, else the rating reader.
 func (s *Strategy) readZonePrice(o *core.Obs, st core.MyStore, baseP, cEff, maxValid float64, inStock, shared bool) float64 {
 	if shared && s.visible {
-		if avg, ok := rivalZoneAvgPrice(o, st.ID, maxValid); ok {
+		var skip map[string]bool
+		if s.p.PrcRivalSheet {
+			skip = s.rivals.waiting()
+		}
+		if avg, ok := rivalZoneAvgPrice(o, st.ID, maxValid, skip); ok {
 			s.prevRating[st.ID] = st.Rating
 			target := avg * (1 - s.p.Undercut)
 			if target < baseP {
@@ -487,7 +568,8 @@ func rivalPricesVisible(o *core.Obs) bool {
 }
 
 // rivalZoneAvgPrice: mean valid rival price over the zones this store serves (spice.go:947-988).
-func rivalZoneAvgPrice(o *core.Obs, storeID int64, maxValid float64) (float64, bool) {
+// skip: rivals left out (b0f2f92 pricing.go:247-252: price-aggressive and likely out of stock).
+func rivalZoneAvgPrice(o *core.Obs, storeID int64, maxValid float64, skip map[string]bool) (float64, bool) {
 	rivals := map[int64]bool{}
 	owner := map[int64]string{}
 	for _, st := range o.Stores {
@@ -505,7 +587,7 @@ func rivalZoneAvgPrice(o *core.Obs, storeID int64, maxValid float64) (float64, b
 			continue
 		}
 		for _, id := range z.Stores {
-			if ow := owner[id]; ow != "" && ow != o.Me && id != storeID {
+			if ow := owner[id]; ow != "" && ow != o.Me && id != storeID && !skip[ow] {
 				rivals[id] = true
 			}
 		}

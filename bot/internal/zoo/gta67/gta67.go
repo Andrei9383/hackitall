@@ -34,6 +34,21 @@
 //   - gta67-v2: the same plus branch clod's adaptive supplier contracts (b727769 supply.go), switched on with OUR
 //     guessed values (clod-on.json): their repo has no commit with both, nor a file that turns clod's flags on.
 //
+// Version 3 (card #119):
+//   - gta67-v3: their spicebot at b0f2f92 with params/competition.json (= two-phase-fix.json), what COMPETE.md
+//     plays: auction v2 + a two-phase auction (no store yet: full bids only on the top 30% of the map by static
+//     score, 0.3x elsewhere; one store: 0.5x until 70% of the rounds closed), clod's supply flags at their tuned
+//     values (contract budget 0.8, rush 0.2, premium 0.1, quiet duration 0.6), one stock budget per tick shared
+//     by the stores, an overflow cancel at 90% shelf, and Ana's pricing (damped rating reader, undercut scaled
+//     by the share of contested customers and the time left, list price where no rival shares a zone, a rival
+//     sheet that ignores rivals both price-aggressive and out of stock).
+//   - gta67-v3-loop: branch feat/claudiu-loop 7817d47, params/clod-short-contested.json: the same plus every
+//     anti-queue flag (stuck memory 20, cancel after 1 tick, effective-price pick, queue-aware capacity, half of
+//     the free capacity per order, an adaptive premium up to 0.4, the won stores' stock in the auction reserve,
+//     reserve for 0.3 x D ticks, contested contracts half as long).
+//     AucMarketMemory needs their memory-market.json from earlier games: MarketPriorFrac/MarketPriorGames (0 = their
+//     first game).
+//
 // Approximations added for v2: the RTT is the house clock from a bid to its Result (theirs: the PlaceBid HTTP
 // call); rival cash is Obs.Teams copied at most every 2 s (their GET /leaderboard in the 2 s refresh,
 // auction.go:36-42); a store's relative score for the market rate is taken on the first call that sees its
@@ -53,6 +68,8 @@ func init() {
 	core.Register("gta67", New)
 	core.Register("gta67-v2-auc", variant("gta67-v2-auc", auctionV2JSON))
 	core.Register("gta67-v2", variant("gta67-v2", auctionV2JSON, clodOnJSON))
+	core.Register("gta67-v3", variant("gta67-v3", competitionJSON))
+	core.Register("gta67-v3-loop", variant("gta67-v3-loop", loopJSON))
 }
 
 // Strategy is one GTA67 house.
@@ -78,6 +95,14 @@ type Strategy struct {
 	relBy  map[int64]float64 // store -> first relative score (after shrink)
 	cashBy map[string]int64  // team -> balance, as of cashAt
 	cashAt int64             // 0 = never read
+	// b0f2f92
+	startBal      int64   // first balance seen while valuing a store (aucState.startBal)
+	premium       float64 // SupPremiumAdapt: current supplier premium (0 = not started)
+	stuckEMA      float64 // SupPremiumAdapt: smoothed stuck contracts per tick
+	subEMA        float64 // SupPremiumAdapt: smoothed submissions per tick
+	lastSubmitted int
+	stuckAt       map[int64]int64 // SupStuckMemory: supplier -> last tick one of our contracts was stuck there
+	rivals        rivalSheet      // PrcRivalSheet
 	// clod supply (b727769 spice.go:75-76)
 	supplyPrev      map[int64]int
 	supplySubmitted int
