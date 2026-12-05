@@ -301,6 +301,10 @@ type Params struct {
 	// kept out of the demand-line fit, the store's price stays below it, and the price descends toward the
 	// cheapest supplier price after each such tick until something sells (learn.go).
 	NoSaleDescent bool `json:"noSaleDescent"`
+	// With NoSaleDescent: start the descent after this many consecutive no-sale ticks (0 or 1 = the first).
+	NoSaleDescentAfter int `json:"noSaleDescentAfter"`
+	// With NoSaleDescent: also keep the store's price below the lowest price nobody bought at, after the descent.
+	NoSaleBoundCap bool `json:"noSaleBoundCap"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -454,7 +458,7 @@ func (p Params) validate() error {
 		p.WinProbPrior <= 0, p.WinProbPrior > 1,
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
 		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
-		p.RewardScalePrior < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0:
+		p.RewardScalePrior < 0, p.NoSaleDescentAfter < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

@@ -78,13 +78,13 @@ func (s *Spice) noSaleCap(ix *index, t *track, price int64, shield bool) (int64,
 		return price, shield
 	}
 	floor := ix.minPrice + 1
-	if t.descentFrom > 0 && t.descentFrom > floor {
+	if t.descentFrom > 0 && t.descentFrom > floor && t.noSale >= s.p.NoSaleDescentAfter {
 		c := floor + int64(math.Floor(descentStep*float64(t.descentFrom-floor)))
 		if c < t.descentFrom && (shield || price > c) {
 			price, shield = c, false
 		}
 	}
-	if !shield && t.zeroTop > 0 && price >= t.zeroTop && t.zeroTop-1 >= floor {
+	if s.p.NoSaleBoundCap && !shield && t.zeroTop > 0 && price >= t.zeroTop && t.zeroTop-1 >= floor {
 		price = t.zeroTop - 1
 	}
 	return price, shield

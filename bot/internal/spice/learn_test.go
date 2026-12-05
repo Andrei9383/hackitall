@@ -12,7 +12,7 @@ func TestNoSaleDescent(t *testing.T) {
 	if p, sh := off.noSaleCap(ix, tr, 70, false); p != 70 || sh {
 		t.Fatalf("flag off changed the price: %d %v", p, sh)
 	}
-	s := mustNew(t, `{"noSaleDescent": true}`)
+	s := mustNew(t, `{"noSaleDescent": true, "noSaleBoundCap": true}`)
 	// floor 21; after a zero at 60: cap 21 + floor(0.8 x 39) = 52
 	if p, sh := s.noSaleCap(ix, tr, 70, false); p != 52 || sh {
 		t.Fatalf("descent: got %d %v, want 52 false", p, sh)
