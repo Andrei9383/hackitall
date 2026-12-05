@@ -469,6 +469,19 @@ type Params struct {
 	DumpShield       bool    `json:"dumpShield"`
 	DumpShieldFrac   float64 `json:"dumpShieldFrac"`
 	DumpShieldMaxRun int     `json:"dumpShieldMaxRun"`
+
+	// ---- card #135: auction counterplays (auction_cp.go); CheapPartnerFrac 0 and Slot2Fill false = main ----
+
+	// CheapPartnerFrac > 0 (cheap partner): holding no store, with more than DNQSafetyRounds other rounds left, a
+	// round on which no rival stands at or above L = CheapPartnerFrac x (free cash - 2 x working capital) and whose
+	// store is worth at least CheapPartnerTol x the second-best store still for sale is wanted (slot discipline does
+	// not veto it), with L as the cap. It fills one slot for almost nothing and keeps the cash for one dear store.
+	CheapPartnerFrac float64 `json:"cheapPartnerFrac"`
+	CheapPartnerTol  float64 `json:"cheapPartnerTol"`
+	// Slot2Fill: with one free slot left, a round no rival stands on when we look is taken at the minimum bid
+	// unless a better store still to come is affordable (priced as v2Worth prices alternatives, within cash minus
+	// working capital for every store): the last slot is never left empty for a store we cannot pay.
+	Slot2Fill bool `json:"slot2Fill"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -615,6 +628,8 @@ func DefaultParams() Params {
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
 		DumpShieldMaxRun: 4,
+
+		CheapPartnerTol: 0.65,
 	}
 }
 
@@ -664,6 +679,10 @@ func (p Params) validate() error {
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
+	}
+	if p.CheapPartnerFrac < 0 || p.CheapPartnerFrac >= 1 || math.IsNaN(p.CheapPartnerFrac) || // card #135
+		p.CheapPartnerTol < 0 || p.CheapPartnerTol > 1 || math.IsNaN(p.CheapPartnerTol) {
+		return fmt.Errorf("spice params: cheapPartnerFrac must be in [0, 1), cheapPartnerTol in [0, 1]: %+v", p)
 	}
 	return nil
 }
