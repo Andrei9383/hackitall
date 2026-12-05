@@ -52,9 +52,9 @@ func finalsRooms() []*Room {
 		name, lineup string
 		w            float64
 	}{
-		{"mixed", "vanilla-gemini-v2:2+vanilla-opus-v2:2+vanilla-opus-v3:2+vanilla-gemini:2+vanilla-opus:1+" +
-			"sniper:1+whale:1+dumper:1+follower:1+halfres:1+bargain:1+flipper:1+filler:1+baseline:1+ref:1", 3},
-		{"strong", "vanilla-gemini-v2:5+vanilla-opus-v2:5+vanilla-opus-v3:4+vanilla-gemini:3+vanilla-opus:2", 3},
+		{"mixed", "vanilla-gemini-v3:2+vanilla-gemini-v2:2+vanilla-opus-v3:2+vanilla-opus-v2:2+vanilla-gemini:1+vanilla-opus:1+" +
+			"sniper:1+whale:1+dumper:1+follower:1+halfres:1+bargain:1+flipper:1+filler:1+ref:1", 3},
+		{"strong", "vanilla-gemini-v3:4+vanilla-gemini-v2:4+vanilla-opus-v3:4+vanilla-opus-v2:4+vanilla-gemini:2+vanilla-opus:1", 3},
 		{"shark", "whale:5+sniper:5+filler:5+vanilla-gemini:4", 1.5}, // aggressive bidders
 		{"adversarial", "kamikaze:2+blitz:2+pebble:2+cornerer:2+unpriced:2+vanilla-gemini-v2:5+vanilla-opus-v2:4", 1},
 		{"selfplay", "spice:19", 0.5},
