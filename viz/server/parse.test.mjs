@@ -94,3 +94,25 @@ test('showcaseRooms: every strategy plays, anchors in every room, rooms of 20, u
   // anchors missing from the build are skipped
   assert.equal(showcaseRooms(['a', 'b'], { size: 20 })[0], 'a:1+b:1')
 })
+
+test('mergeTables: weighted by houses, CI of independent means, union of strategies and maps', async () => {
+  const { mergeTables } = await import('./parse.mjs')
+  const row = (strategy, n, score, ci, rank) => ({ strategy, n, score, ci, rank, win: 0.1, dnq: 0, stores: 2, auction: 100, rating: 3, vsBest: 0.5 })
+  const a = { settings: { ticks: 500 }, run: { games: 16, seconds: 10, workers: 2 }, rows: [row('spice', 16, 100, 10, 2), row('x', 16, 50, 5, 9)],
+    perMap: [{ map: 'm1', n: 4, us: 100, field: 50, vsBest: 1, rank: 2, win: 0, dnq: 0, stores: 2, rating: 3, auction: 1 }] }
+  const b = { settings: { ticks: 500 }, run: { games: 16, seconds: 12, workers: 2 }, rows: [row('spice', 48, 200, 10, 4), row('y', 16, 70, 7, 8)],
+    perMap: [{ map: 'm1', n: 12, us: 200, field: 60, vsBest: 2, rank: 4, win: 0, dnq: 0, stores: 2, rating: 3, auction: 1 }] }
+  const m = mergeTables([a, b])
+  const spice = m.rows.find(r => r.strategy === 'spice')
+  assert.equal(spice.n, 64)
+  assert.equal(spice.score, 175) // (16*100 + 48*200) / 64
+  assert.equal(spice.rank, 3.5)
+  assert.ok(Math.abs(spice.ci - Math.sqrt((0.25 * 10) ** 2 + (0.75 * 10) ** 2)) < 1e-9)
+  assert.deepEqual(m.rows.map(r => r.strategy).sort(), ['spice', 'x', 'y'])
+  assert.equal(m.rows.find(r => r.strategy === 'x').score, 50) // one room only: unchanged
+  assert.equal(m.perMap[0].n, 16)
+  assert.equal(m.perMap[0].us, 175)
+  assert.deepEqual(m.run, { games: 32, seconds: 22, workers: 2 })
+  assert.equal(mergeTables([a]), a)
+  assert.equal(mergeTables([]), null)
+})

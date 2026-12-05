@@ -757,8 +757,12 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 	}
 	free := o.Balance - v.committed
 	avail = float64(free-v.wc*int64(v.holding+1)) - reserve - float64(k-1)*float64(v.wc)
-	if k >= 2 && g < k-1 {
-		// When we still need another contested store, keep at least (1 - FirstStoreBudgetFrac) of spendable cash.
+	applySlotCap := k >= 2 && g < k-1
+	if s.p.Slot1BudgetGuard {
+		applySlotCap = k >= 2 && (g < k-1 || (g <= 2 && left > k+2))
+	}
+	if applySlotCap {
+		// When we still need another store, keep at least (1 - FirstStoreBudgetFrac) of spendable cash.
 		slotCap := s.p.FirstStoreBudgetFrac * float64(free-int64(v.holding+k)*v.wc)
 		if slotCap < avail {
 			avail = slotCap
@@ -797,6 +801,19 @@ func (s *Spice) v2Amount(o *core.Obs, ix *index, v *auctionView, r *core.Round, 
 	part := 1.0
 	if left := v.toCome + len(o.Open); left > 0 {
 		part = math.Min(1, 3/float64(left))
+		if s.p.RankAwarePart {
+			rank := 0
+			piNow := s.v2Pi(ix, v, st)
+			for i := range o.Stores {
+				x := &o.Stores[i]
+				if x.ID != st.ID && x.Owner == "" && !v.closed[x.ID] && !v.ourStores[x.ID] {
+					if s.v2Pi(ix, v, x) > piNow {
+						rank++
+					}
+				}
+			}
+			part = math.Max(part, math.Min(1, 1.5/float64(rank+2)))
+		}
 	}
 	sigma := s.p.SealedBidSigma
 	G := func(bid float64) float64 {

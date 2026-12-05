@@ -1,0 +1,6 @@
+{
+  "firstStoreBudgetFrac": 0.6,
+  "highPenGuard": false,
+  "slot1BudgetGuard": false,
+  "rankAwarePart": false
+}

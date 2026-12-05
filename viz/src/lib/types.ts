@@ -29,7 +29,7 @@ export interface Run {
 export interface Card { id: number; title: string; status: string; proposer: string; taker: string | null; merge: string; updated: number; branch: string }
 
 export interface ShowcaseRoom { room: number; lineup: string }
-export interface Showcase { status: 'idle' | 'running' | 'done' | 'failed'; label: string; error: string | null; started: number | null; ended?: number; commit?: string; gameCount?: number; tables: Table[]; rooms?: ShowcaseRoom[]; games?: GameLine[] }
+export interface Showcase { status: 'idle' | 'running' | 'done' | 'failed'; label: string; error: string | null; started: number | null; ended?: number; commit?: string; gameCount?: number; tables: Table[]; combined?: Table | null; rooms?: ShowcaseRoom[]; games?: GameLine[] }
 
 export interface LabState {
   status: { connected: boolean; lastPoll: number | null; error: string | null; server: string | null }

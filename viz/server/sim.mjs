@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { parseLog } from './parse.mjs'
+import { mergeTables, parseLog } from './parse.mjs'
 
 const run = promisify(execFile)
 
@@ -128,7 +128,9 @@ export class Sim {
           roomInfo.push({ room: r + 1, lineup })
         }
       }
-      this.showcase = { ...this.showcase, status: 'done', games: allGames, tables, rooms: roomInfo, commit: await this.head(), ended: Date.now() }
+      // the combined table (every strategy, all rooms) next to the room tables; null with a single room
+      const combined = tables.length > 1 ? mergeTables(tables) : null
+      this.showcase = { ...this.showcase, status: 'done', games: allGames, tables, combined, rooms: roomInfo, commit: await this.head(), ended: Date.now() }
     } catch (e) {
       this.showcase = { ...this.showcase, status: 'failed', error: String(e.stderr || e.message || e).slice(0, 2000) }
     }
