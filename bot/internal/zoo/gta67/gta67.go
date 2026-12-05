@@ -70,6 +70,8 @@ func init() {
 	core.Register("gta67-v2", variant("gta67-v2", auctionV2JSON, clodOnJSON))
 	core.Register("gta67-v3", variant("gta67-v3", competitionJSON))
 	core.Register("gta67-v3-loop", variant("gta67-v3-loop", loopJSON))
+	core.Register("gta67-v4", variant("gta67-v4", competitionV4JSON, codeV4JSON))
+	core.Register("gta67-v4-adaptive", variant("gta67-v4-adaptive", adaptiveV4JSON, codeV4JSON))
 }
 
 // Strategy is one GTA67 house.
@@ -102,6 +104,9 @@ type Strategy struct {
 	subEMA        float64 // SupPremiumAdapt: smoothed submissions per tick
 	lastSubmitted int
 	stuckAt       map[int64]int64 // SupStuckMemory: supplier -> last tick one of our contracts was stuck there
+	posMode       int               // PosAdapt: -1 safe, 0 normal, +1 chase
+	bufMult       map[int64]float64 // SupBufferAdapt: per store multiplier on TargetBuffer
+	cashFrac      float64           // SupCashAdapt: current stock cash share (0 = not started)
 	rivals        rivalSheet      // PrcRivalSheet
 	// clod supply (b727769 spice.go:75-76)
 	supplyPrev      map[int64]int

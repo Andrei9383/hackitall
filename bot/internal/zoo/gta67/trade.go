@@ -198,9 +198,13 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 	if s.p.SupPremiumAdapt && s.premium > 0 {
 		premium = s.premium
 	}
-	sup := &supplyTick{cash: cash, budget: cash * s.p.CashForStock, storesLeft: len(o.Mine), ordered: ordered,
+	if s.p.PosAdapt { // 70e0c2c spice.go:382-388
+		s.posMode = standingMode(o.Teams, o.Me, t, T)
+	}
+	sup := &supplyTick{cash: cash, budget: cash * s.stockShare(), storesLeft: len(o.Mine), ordered: ordered,
 		queuedAt: queuedAt, rushing: rushing, premium: premium,
-		slots: contractSlots(s.p.SupContractBudget, s.supplySubmitted, live, T-t)}
+		allContested: s.p.CodeV4 && s.p.SupPremiumAdapt && stuckRate(s.stuckEMA, s.subEMA) > 0.15,
+		slots:        contractSlots(s.p.SupContractBudget, s.supplySubmitted, live, T-t)}
 	for _, st := range o.Mine {
 		cust, shared := s.customers(o, st.ID)
 		maxDemand := cust * s.cfgD
@@ -247,7 +251,7 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 		if e.R > 0 {
 			forecast = maxDemand * math.Max(0, 1-p/e.R)
 		}
-		price := setPriceRule(avail, t, T, s.p.EndgameTicks, e, p, maxDemand, forecast)
+		price := setPriceRule(avail, t, T, s.p.EndgameTicks, e, s.chasePrice(p, e), maxDemand, forecast)
 		if shared {
 			s.rep["shared_store_ticks"]++
 		}
@@ -257,8 +261,9 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 		if t >= T-2 {
 			continue
 		}
+		buf := s.bufferFor(sup, st, t) // 70e0c2c supply.go:43-62
 		invEnd := math.Max(0, float64(inv+del1)-forecast)
-		target := forecast + (taperBuffer(s.p.TargetBuffer, T, t, e.D)*forecast-invEnd)/s.p.TargetSmoothing
+		target := forecast + (taperBuffer(buf, T, t, e.D)*forecast-invEnd)/s.p.TargetSmoothing
 		target = math.Max(0, math.Min(target, float64(st.Shelf)-invEnd))
 		need := int(math.Round(target)) - del2
 		if need < int(math.Max(3, s.p.MinOrderFrac*forecast)) {
@@ -274,6 +279,9 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 		}
 		acts = append(acts, s.orderStock(st.ID, need, dur, room, t, sups, sup)...)
 	}
+	if s.p.SupCashAdapt { // 70e0c2c spice.go:442-447
+		s.cashFrac = adaptCashShare(s.stockShare(), s.p.CashForStock, sup.stockout && sup.budgetLimited)
+	}
 	return acts
 }
 
@@ -288,6 +296,10 @@ type supplyTick struct {
 	slots      int
 	nSign      int
 	premium    float64 // supplier premium where contested (SupRushPremium, or adapted)
+	// 70e0c2c
+	stockout      bool // SupCashAdapt: a store had an empty shelf this tick
+	budgetLimited bool // SupCashAdapt: an order was cut by the cash budget this tick
+	allContested  bool // SupPremiumAdapt + CodeV4: our stuck rate is high, every supplier is contested
 }
 
 // orderStock is the chunk loop of orderStock: spice.go:681-708 (a34e81f), b727769 supply.go:48-134 (clod flags;
@@ -342,10 +354,16 @@ func (s *Strategy) orderStock(store int64, need, dur int, room int64, t int64, s
 				break
 			}
 			chunkDur = qd
-		} else {
-			qty = min(qty, shareOfFree(sp.Capacity-sp.Used-sup.ordered[sp.ID], s.p.SupFreeShare))
 		}
-		contested := sup.rushing[sp.ID] || sup.queuedAt[sp.ID]
+		claim := 0 // 95449f0: capacity counted as taken at this supplier this tick
+		if !full {
+			free := sp.Capacity - sp.Used - sup.ordered[sp.ID]
+			qty = min(qty, shareOfFree(free, s.p.SupFreeShare))
+			if s.p.CodeV4 && s.p.SupFreeShare > 0 && s.p.SupFreeShare < 1 {
+				claim = free // one order per supplier per tick: no 1-unit order spam
+			}
+		}
+		contested := sup.rushing[sp.ID] || sup.queuedAt[sp.ID] || sup.allContested
 		offer := offerPrice(sp.Price, full, sup.queuedAt[sp.ID], s.p)
 		if s.p.SupRushPremium > 0 {
 			offer = rushOffer(sp.Price, s.lastPrice[store], contested, sup.premium)
@@ -367,11 +385,12 @@ func (s *Strategy) orderStock(store int64, need, dur int, room int64, t int64, s
 			}
 			d = min(d, int(room/int64(qty))+1)
 		}
-		budget := sup.cash * s.p.CashForStock
+		budget := sup.cash * s.stockShare()
 		if s.p.SupTickBudget {
 			budget = math.Min(storeBudget, sup.budget)
 		}
 		if cost := float64(offer) * float64(qty) * float64(d); cost > budget {
+			sup.budgetLimited = true
 			d = int(budget / (float64(offer) * float64(qty)))
 			if d < 3 {
 				qty = int(budget / (float64(offer) * 3))
@@ -391,7 +410,7 @@ func (s *Strategy) orderStock(store int64, need, dur int, room int64, t int64, s
 		if offer > sp.Price {
 			s.rep["offers_over_list"]++
 		}
-		sup.ordered[sp.ID] += qty
+		sup.ordered[sp.ID] += max(qty, claim)
 		sup.slots--
 		if full {
 			sup.queuedAt[sp.ID] = true

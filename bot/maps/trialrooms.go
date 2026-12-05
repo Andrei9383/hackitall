@@ -130,7 +130,7 @@ var sundayField = []TrialSeat{
 // newest imitations; us takes our decoy's seat "Yolooo 1".
 //
 //	S1 (t24, 12 houses): Andrei 1-3 = trial-andrei:3; Diana 1, Wildcard 2 = trial-regular-s1:2 (Team A v2 = Regular's
-//	   code, one bid 1.0-1.6 s before the end); Diana 2 = trial-regular-r (Regular's ladder); Moto 2 = trial-moto2; Moto 1 = trial-moto1; ioan 1 = trial-teamd; EduardNita 1 (ph0en1x's
+//	   code, one bid 1.0-1.6 s before the end); Diana 2 = trial-regular-r (Regular's ladder); Moto 2 = trial-moto2; Moto 1 = trial-moto1; ioan 1 = trial-teamd-s1; EduardNita 1 (ph0en1x's
 //	   decoy, 200k) = decoy; Wildcard 1 did not connect = absent.
 //	S2 (t26, 13 houses): Diana 1, Wildcard 2 = trial-regular-s2:2; Diana 2 = trial-regular-r; Andrei 2 =
 //	   trial-andrei-s2; Andrei 1, 3 = trial-andrei:2; Moto 2 = trial-moto2-s2; Moto 1 = trial-moto1; Razvan Nord / Sud
@@ -140,7 +140,7 @@ var sundayField = []TrialSeat{
 // zoo/trialfield): the real houses priced ~36 on all five maps; the -r copies do too (zoo2.md).
 var (
 	scrimS1Field = []TrialSeat{
-		{"trial-andrei", 3}, {"trial-regular-s1", 2}, {"trial-regular-r", 1}, {"trial-moto2", 1}, {"trial-moto1", 1}, {"trial-teamd", 1},
+		{"trial-andrei", 3}, {"trial-regular-s1", 2}, {"trial-regular-r", 1}, {"trial-moto2", 1}, {"trial-moto1", 1}, {"trial-teamd-s1", 1},
 		{"decoy", 1}, {"absent", 1},
 	}
 	scrimS2Field = []TrialSeat{

@@ -14,6 +14,8 @@ Acceptance (card #139, decision D17: T=500 decides, 400/600 are checks), per var
   A1  T=500 overall total change with its interval above 0;
   A2  no room at T=500 with its interval entirely below 0 (a significant loss);
   A3  T=400 and T=600 overall not significantly worse (interval not entirely below 0).
+--exclude m3 adds ALL-x (every room without "m3" in its name): the total-score change is dominated by any room where
+the reference scores far below the variant (trial-m3's super-store), so ALL-x shows the gain elsewhere.
 Stdlib only.
 """
 from __future__ import annotations
@@ -76,8 +78,15 @@ def read_logs(runs: list[int], logs: list[str], cache: Path | None) -> list[tupl
     return texts
 
 
-def parse(texts: list[tuple[str, str]]) -> tuple[list[str], dict[int, list[dict]], dict]:
-    labels: list[str] | None = None
+def project(e: dict, have: list[str], keep: list[str]) -> dict:
+    """The episode e (variants `have`) reduced to the variants `keep`, in that order."""
+    ix = [have.index(k) for k in keep]
+    return {**e, "score": [e["score"][i] for i in ix], "rank": [e["rank"][i] for i in ix],
+            "dnq": [e["dnq"][i] for i in ix]}
+
+
+def parse(texts: list[tuple[str, str]], keep: list[str] | None = None) -> tuple[list[str], dict[int, list[dict]], dict]:
+    labels: list[str] | None = list(keep) if keep else None
     eps: dict[tuple, dict] = {}
     info: dict[str, list] = defaultdict(list)
     for name, text in texts:
@@ -87,15 +96,25 @@ def parse(texts: list[tuple[str, str]]) -> tuple[list[str], dict[int, list[dict]
             if i >= 0:
                 h = json.loads(line[i + len("VARIANTS "):])
                 lab = h["labels"]
-                if labels is None:
+                if keep:
+                    missing = [k for k in keep if k not in lab]
+                    if missing:
+                        print(f"warning: {name}: no {', '.join(missing)}: skipped", file=sys.stderr)
+                        lab = None
+                        break
+                elif labels is None:
                     labels = lab
                 elif lab != labels:
-                    raise SystemExit(f"{name}: variants {lab} differ from {labels}")
+                    raise SystemExit(f"{name}: variants {lab} differ from {labels} (pool them with --labels)")
                 info["runs"].append({"run": name, **{k: h.get(k) for k in ("seed", "heldout", "ticks", "jitter", "clockSkew", "mapVariant")}})
                 continue
             i = line.find("VARIANT_EP {")
             if i >= 0:
                 e = json.loads(line[i + len("VARIANT_EP "):])
+                if keep:
+                    if lab is None:
+                        continue
+                    e = project(e, lab, keep)
                 eps[(e["t"], e["seed"], e["room"])] = e
         if lab is None:
             print(f"warning: {name}: no VARIANTS header (run not finished?)", file=sys.stderr)
@@ -107,9 +126,10 @@ def parse(texts: list[tuple[str, str]]) -> tuple[list[str], dict[int, list[dict]
     return labels, by_t, info
 
 
-def keys_of(room: str) -> list[str]:
+def keys_of(room: str, exclude: list[str]) -> list[str]:
     parts = room.split("/")
-    return ["ALL"] + (["  " + p for p in parts] if len(parts) > 1 else []) + [room]
+    x = ["ALL-x"] if exclude and not any(p in exclude for p in parts) else []
+    return ["ALL"] + x + (["  " + p for p in parts] if len(parts) > 1 else []) + [room]
 
 
 def stats(eps: list[dict], ref: int, k: int) -> dict:
@@ -138,12 +158,18 @@ def main() -> int:
     ap.add_argument("--md", action="store_true", help="markdown tables")
     ap.add_argument("--rooms", action="store_true", help="also print every room row (default: ALL + axes + losses)")
     ap.add_argument("--json", default="", help="write every number here")
+    ap.add_argument("--labels", default="", help="pool runs with different variant sets: keep these labels (each "
+                    "run must have all of them; others are skipped), in this order")
+    ap.add_argument("--ranks", action="store_true", help="also print the mean rank and DNQ count per group")
+    ap.add_argument("--exclude", default="", help="comma list of room-name parts (e.g. m3): adds an ALL-x row without them")
     a = ap.parse_args()
 
+    excl = [x for x in a.exclude.split(",") if x]
     cache = Path(a.cache) if a.cache else None
     if cache:
         cache.mkdir(parents=True, exist_ok=True)
-    labels, by_t, info = parse(read_logs(expand(a.runs), a.logs, cache))
+    keep = [x for x in a.labels.split(",") if x] or None
+    labels, by_t, info = parse(read_logs(expand(a.runs), a.logs, cache), keep)
     ref = labels.index(a.ref) if a.ref else 0
     show = [labels.index(x) for x in a.only.split(",")] if a.only else [k for k in range(len(labels)) if k != ref]
     out: dict = {"labels": labels, "ref": labels[ref], "runs": info["runs"], "t": {}}
@@ -153,11 +179,11 @@ def main() -> int:
         groups: dict[str, list[dict]] = defaultdict(list)
         order: list[str] = []
         for e in eps:
-            for key in keys_of(e["room"]):
+            for key in keys_of(e["room"], excl):
                 if key not in groups:
                     order.append(key)
                 groups[key].append(e)
-        rank = lambda key: (0 if key == "ALL" else 1 if key.startswith("  ") else 2)
+        rank = lambda key: (0 if key.startswith("ALL") else 1 if key.startswith("  ") else 2)
         order.sort(key=lambda key: (rank(key), key if rank(key) == 2 else ""))
         out["t"][t] = {}
         print(f"\n== T={t}: {len(eps)} episodes, reference {labels[ref]} "
@@ -170,7 +196,7 @@ def main() -> int:
             print(f"{'group':22s} {'n':>5s}  " + "  ".join(f"{labels[k]:>22s}" for k in show))
         for key in order:
             rows = {k: stats(groups[key], ref, k) for k in show}
-            out["t"][t][key.strip() if key != "ALL" else "ALL"] = {labels[k]: rows[k] for k in show}
+            out["t"][t][key.strip()] = {labels[k]: rows[k] for k in show}
             is_room = rank(key) == 2
             loss = any(r["hi"] < 0 for r in rows.values())
             if is_room and not (a.rooms or loss):
@@ -182,6 +208,16 @@ def main() -> int:
                 print(f"| {key.strip()} | {n} | " + " | ".join(cells) + " |")
             else:
                 print(f"{key:22s} {n:5d}  " + "  ".join(f"{fmt_d(rows[k]):>22s}" for k in show))
+        if a.ranks:
+            cols = [ref] + show
+            print("\nmean rank (DNQ games) per group:")
+            print(f"{'group':22s} " + " ".join(f"{labels[k]:>14s}" for k in cols))
+            for key in order:
+                if rank(key) == 2 and not a.rooms:
+                    continue
+                g = groups[key]
+                print(f"{key:22s} " + " ".join(
+                    f"{st.mean(e['rank'][k] for e in g):9.2f} ({sum(e['dnq'][k] for e in g):2d})" for k in cols))
         tl = "  ".join(f"{labels[k]}: rank {stats(eps, ref, k)['rank']:.2f} dnq {stats(eps, ref, k)['dnq']} "
                        f"tails {stats(eps, ref, k)['tl']}/{stats(eps, ref, k)['th']}" for k in show)
         print(f"   ({labels[ref]} rank {st.mean(e['rank'][ref] for e in eps):.2f}; per variant: {tl})")
@@ -195,14 +231,17 @@ def main() -> int:
         L = labels[k]
         allp = prim.get("ALL", {}).get(L)
         a1 = bool(allp and allp["lo"] > 0)
-        losses = [g for g, v in prim.items() if g != "ALL" and "/" in g and v[L]["hi"] < 0]
-        axis_losses = [g for g, v in prim.items() if g != "ALL" and "/" not in g and v[L]["hi"] < 0]
+        losses = [g for g, v in prim.items() if "/" in g and v[L]["hi"] < 0]
+        axis_losses = [g for g, v in prim.items() if not g.startswith("ALL") and "/" not in g and v[L]["hi"] < 0]
+        allx = prim.get("ALL-x", {}).get(L)
         others = {t: v["ALL"][L] for t, v in out["t"].items() if t != a.primary}
         a3 = all(v["hi"] >= 0 for v in others.values())
         ok = a1 and not losses and a3
-        out["accept"][L] = {"A1": a1, "A2_losses": losses, "axis_losses": axis_losses, "A3": a3, "accept": ok}
+        out["accept"][L] = {"A1": a1, "A2_losses": losses, "axis_losses": axis_losses, "A3": a3, "accept": ok,
+                            "A1x": bool(allx and allx["lo"] > 0) if allx else None}
         o = "  ".join(f"T{t} {fmt_d(v)}" for t, v in sorted(others.items()))
-        print(f"{L:12s} {'ACCEPT' if ok else 'reject'}  T{a.primary} {fmt_d(allp) if allp else 'n/a'}  {o}  "
+        xs = f"  ALL-x {fmt_d(allx)}" if allx else ""
+        print(f"{L:12s} {'ACCEPT' if ok else 'reject'}  T{a.primary} {fmt_d(allp) if allp else 'n/a'}{xs}  {o}  "
               f"room losses: {', '.join(losses) or '-'}  axis losses: {', '.join(axis_losses) or '-'}")
     if a.json:
         Path(a.json).write_text(json.dumps(out, indent=1))
