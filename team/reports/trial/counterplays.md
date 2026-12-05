@@ -314,4 +314,6 @@ bid also run `team/reports/97/dnq_scan.py`.
   coordinator). The cheap-partner gain rests on the scrimmage alone.
 - Family rules for branches never observed (the sniper's cap, Team E's cap rule, Andrei's answer speed) are unknown;
   the imitation bots of #132 will have to guess them: test with the cap at 60k and at 70.4k.
-- `team/reports/trial/scout1.md` (#134) did not exist when this was written; its family profiles may refine section 2.
+- `team/reports/trial/scout1.md` (#134) did not exist when this was written. Its family map (`families-scout1.json` on
+  card/134) agrees that Wildcard 2 runs Diana's bot ("teamA-v2") and labels ioan 1 as the trial Team D: if so, Team D
+  bid early and visibly there (4-6 s) and starved its shelves, which changes nothing in the counters above.
