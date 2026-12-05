@@ -722,8 +722,12 @@ func (d *Driver) applyBgRefresh(ctx context.Context, b *bgRefresh) {
 		d.w.ApplyStore(sd)
 		d.shelfFetched[sd.Id] = true
 	}
+	server := int64(-1) // the balance the read saw (before or after our tick-0 signs reached the server)
+	if b.meErr == nil {
+		server = b.me.Balance
+	}
 	d.log.Write("driver", "tick0-refresh", map[string]any{"ms": time.Since(d.fastAt).Milliseconds(), "fresh": fresh,
-		"balance": d.w.Balance})
+		"balance": d.w.Balance, "server": server})
 }
 
 // probeDuration learns the contract duration cap (and from it the game length, when there is no hint): a
