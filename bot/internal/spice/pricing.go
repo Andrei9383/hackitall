@@ -105,6 +105,14 @@ func (s *Spice) plans(o *core.Obs, ix *index) map[int64]*plan {
 			}
 		}
 	}
+	if s.p.DumpShield {
+		// Card #107: a store held at the dump shield last tick buys nothing new (no sales planned) until it sells.
+		for id, pl := range out {
+			if s.m.track(id).dsRun > 0 {
+				pl.sales = 0
+			}
+		}
+	}
 	return out
 }
 
@@ -216,6 +224,10 @@ type search struct {
 	dcdrSum float64
 	cshare  float64 // share of our pool in zones where another house sells
 	lastD   float64 // the rating change of the last eval (EdgeRiding)
+
+	// card #107 (DumpShield)
+	dump       bool // the shield is a candidate with stock to spare (rivals' average below our cost)
+	dumpChosen bool // best() chose the shield only because of dump
 }
 
 // newSearch prepares the search for one store; avail < 0 = no stock limit (the plan).
@@ -561,12 +573,36 @@ func (sr *search) best() (price int64, shield bool) {
 	// estimate of the rivals' average (no sale, no measurement): a store froze for the rest of a 500-tick
 	// engine game.
 	short := sr.avail >= 0 && bestSold >= sr.avail
-	if price < 0 || (sr.shield && short) {
+	// Card #107 (DumpShield): rivals selling below our cost make every selling price cost rating; the shield
+	// is then weighed even with stock to spare (finalSearch caps the run and the next sale measures again).
+	if price < 0 || (sr.shield && (short || sr.dump)) {
 		if sc, _, _ := sr.eval(0, true); price < 0 || sc > bestScore {
+			sr.dumpChosen = price >= 0 && sr.dump
 			return 0, true
 		}
 	}
 	return price, false
+}
+
+// dumpedAvg (card #107) is the rivals' average price over the zones where they sell (pool-weighted, the
+// zone's public price when known); false = no contested zone.
+func (sr *search) dumpedAvg() (float64, bool) {
+	num, den := 0.0, 0.0
+	for _, z := range sr.zones {
+		if z.rivalVol <= 0 || z.pool <= 0 {
+			continue
+		}
+		rp := sr.rivalAvg
+		if z.rivalPrice > 0 {
+			rp = z.rivalPrice
+		}
+		num += float64(z.pool) * rp
+		den += float64(z.pool)
+	}
+	if den <= 0 {
+		return 0, false
+	}
+	return num / den, true
 }
 
 // span is the candidate range and the step of its coarse pass.
@@ -788,6 +824,22 @@ func (s *Spice) finalSearch(o *core.Obs, ix *index, id int64, pl *plan) (*search
 	if s.p.OverflowSizing {
 		sr.due3 = s.dueThird(o, id)
 	}
+	if s.p.DumpShield && sr.shield {
+		t := s.m.track(id)
+		if a, ok := sr.dumpedAvg(); ok && a < s.p.DumpShieldFrac*sr.cost {
+			// Rivals sell below our cost. Dumps end: the rating a sale loses now is worth the margin of the
+			// market as it was before it (the plan's reference price then, not the dumped one). While the run
+			// of shield ticks is under its cap the shield is a candidate even with stock to spare; the eval
+			// chooses. (No price below the usual floor: the search's own overflow rule is the only way down,
+			// a store selling at 1 to buy rating went broke under a rival that never stops, card #107.)
+			if t.dsRef > sr.ref {
+				sr.vRate = sr.vPerM * sr.margin(t.dsRef)
+			}
+			sr.dump = t.dsRun < s.p.DumpShieldMaxRun
+		} else {
+			t.dsRef = sr.ref
+		}
+	}
 	return sr, avail
 }
 
@@ -822,6 +874,9 @@ func (s *Spice) finishPrice(o *core.Obs, ix *index, id int64, pl *plan, sr *sear
 	}
 	price, shield = s.noSaleCap(ix, t, price, shield) // card #83
 	if shield {
+		if s.p.DumpShield {
+			t.dsWant = sr.dumpChosen // card #107
+		}
 		return s.shieldPrice(ix)
 	}
 
@@ -1002,6 +1057,11 @@ func (s *Spice) jointPrices(o *core.Obs, ix *index, plans map[int64]*plan, group
 
 // pricing returns the SetPrice actions for this call: only for prices that change.
 func (s *Spice) pricing(o *core.Obs, ix *index, plans map[int64]*plan) []core.Action {
+	if s.p.DumpShield {
+		for _, id := range ix.owned {
+			s.m.track(id).dsWant = false // card #107: finishPrice sets it when it returns the dump shield
+		}
+	}
 	joint := map[int64]int64{}
 	for _, g := range s.ownGroups(ix) {
 		for id, p := range s.jointPrices(o, ix, plans, g) {

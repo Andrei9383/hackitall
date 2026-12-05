@@ -138,5 +138,8 @@
   "scarceBusyPremium": 2,
   "scarceMaxPremium": 6,
   "phantomPriceGuard": false,
-  "stuckQueueGuard": false
+  "stuckQueueGuard": false,
+  "dumpShield": false,
+  "dumpShieldFrac": 1,
+  "dumpShieldMaxRun": 4
 }
