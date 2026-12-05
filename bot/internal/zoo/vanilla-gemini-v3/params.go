@@ -184,6 +184,10 @@ type Strategy struct {
 	stockoutsSeen  int
 	overflowsEst   int
 	calibrationHit int
+
+	// Per-Act read-only observation index (cleared before Act returns).
+	inAct    bool
+	curWorld *worldIndex
 }
 
 // New constructs a vanilla-gemini-v3 Strategy from optional JSON parameters and seed.
@@ -250,6 +254,12 @@ func (s *Strategy) Act(o *core.Obs) ([]core.Action, int64) {
 	if o == nil || o.Phase == core.Finished {
 		return nil, 0
 	}
+	s.inAct = true
+	s.curWorld = nil
+	defer func() {
+		s.inAct = false
+		s.curWorld = nil
+	}()
 
 	if s.startingBalance == 0 {
 		if o.Set.StartingBalance > 0 {
