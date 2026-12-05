@@ -265,7 +265,7 @@ def report(results: dict[tuple[int, str], dict[int, dict]], ticks: list[int], ro
 def tick0_share(recs) -> float:
     """Share of the games (records) where our seat signed a contract at tick 0."""
     recs = list(recs)
-    return sum(1 for r in recs if r["tick0"] > 0) / max(1, len(recs))
+    return sum(1 for r in recs if r.get("tick0", 0) > 0) / max(1, len(recs))
 
 
 def tick0_metrics(results: dict[tuple[int, str], dict[int, dict]], key: str) -> dict:

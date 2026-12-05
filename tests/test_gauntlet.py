@@ -151,7 +151,7 @@ def test_interval():
 def test_main_baseline_plays_once_when_identical(tmp_path, monkeypatch, capsys):
     calls = []
 
-    def fake_run(exe, room, t, a, out, workers, us=None, prefix=""):
+    def fake_run(exe, room, t, a, out, workers, us=None, prefix="", tick0="classic"):
         calls.append((str(exe), us, prefix, room))
         score = 1000 if prefix else 1100  # the baseline scores 1000, us 1100, in every room
         return write(out / f"{prefix}{g.stem(room, t)}.jsonl", [game(0, score), game(1, score)])
@@ -176,7 +176,7 @@ def test_main_baseline_plays_once_when_identical(tmp_path, monkeypatch, capsys):
 
 
 def test_main_without_baseline_has_no_ab(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(g, "run_room", lambda exe, room, t, a, out, workers, us=None, prefix="":
+    monkeypatch.setattr(g, "run_room", lambda exe, room, t, a, out, workers, us=None, prefix="", tick0="classic":
                         write(out / f"{g.stem(room, t)}.jsonl", [game(0, 1000)]))
     g.main(["--rooms", "whale", "--games", "1", "--workers", "1", "--league-bin", "/x/league", "--out", str(tmp_path)])
     out = capsys.readouterr().out
