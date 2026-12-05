@@ -21,9 +21,13 @@ every 250 ms; a bid overtaken before the next broadcast is never seen) and the w
     answered how often?
 Quiet whale rounds alone prove nothing: a bot whose cap is below the whale bid (vanilla-opus caps ~22-30k) is just
 as silent as one that walks away by rule, and against it a flag only overpays what our hidden snipe would win for
-less (calibration in the report: halfres whales + 12 rule bots vs + 17 opus bots, whalewatch's old quiet-share
-test said ON in 64 % vs 59 % of games). What separates the rule from a low cap: a rival that paid >= the flag
-(30 %) on another first-half round but never touched a whale round while it had a free slot ("abandoner").
+less. The script also looks for "abandoners" (a rival that paid >= the flag, 30 %, on another first-half round but
+never touched a whale round while it had a free slot), but caps differ per store, so that does not separate the
+rule from low caps either. Calibration (report, 64 games per room): ON in 45 % / 41 % of games with 12 rule bots
+and 53 % / 41 % with their 17 opus twins (likely / finals40); OFF in every game of every realistic room (reference
+bots give one whale round per game: no evidence; persistent whales next to covaliu / gta67 / filler get sniped).
+So ON means "a 30 % flag would have stood unanswered", not "there is a whale rule". In the sim the flag cost ~0
+where it stood without a rule, so ON is a cheap bet, never a sure gain.
 Recommendation: ON only with >= 3 whale rounds, at most 1 in 3 answered, none taken late, and >= 1 abandoner;
 OFF otherwise. Few whale rounds = no evidence = OFF (the flag is an offense bet, not a default).
 
