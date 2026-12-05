@@ -455,6 +455,9 @@ func (b *brain) onTick(o *obs, a act) {
 
 	remaining := float64(T - (t + 1))
 	horizon := math.Max(0, math.Min(b.Cfg.RatingHorizon, remaining))
+	if b.Cfg.EndKappa > 0 && b.Cfg.RatingWeight > 0 { // 349f509, brain.go:525-527 @c4d3c06 (OFF)
+		horizon = math.Min(horizon, b.Cfg.EndKappa*remaining/b.Cfg.RatingWeight)
+	}
 	lastTick := t+1 >= T
 
 	renewable := map[int64]int{}
@@ -508,7 +511,7 @@ func (b *brain) onTick(o *obs, a act) {
 		}
 		maxDur := p.MaxDuration(T)
 		dur := min(maxDur, endLimit)
-		if gap >= minQty && dur >= 2 {
+		if gap >= minQty && dur >= 2 && (!b.Cfg.NoLateSubmit || t+2 <= T) { // NoLateSubmit: 349f509 (OFF)
 			for _, pk := range b.pickSuppliers(o, gap, minQty, pending, renewable, t, dur) {
 				sup := pk.sup
 				offered := sup.Price

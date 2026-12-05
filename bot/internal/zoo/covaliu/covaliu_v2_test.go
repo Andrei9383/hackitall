@@ -28,7 +28,7 @@ func newBot_(t *testing.T, name string, params string) *bot {
 func TestDefaults13e49ff(t *testing.T) {
 	// d893444: DefaultConfig gains ContestAfterStuck, SplitOrders, CashShadow 1 (brain.go:104-111 @13e49ff); the
 	// live runner detects weak teams. DefaultAuctionOpts unchanged (auction.go:94-102 @13e49ff).
-	p := newBot_(t, "covaliu", "").p
+	p := newBot_(t, "covaliu-13e4", "").p
 	if !p.ContestAfterStuck || !p.SplitOrders || p.CashShadow != 1 || !p.LiveWeak {
 		t.Errorf("covaliu: ContestAfterStuck %v SplitOrders %v CashShadow %v LiveWeak %v, want true true 1 true",
 			p.ContestAfterStuck, p.SplitOrders, p.CashShadow, p.LiveWeak)
@@ -47,7 +47,7 @@ func TestDefaults13e49ff(t *testing.T) {
 		t.Error("covaliu-8a00 keeps the premium and Neighbor")
 	}
 	// their own A/B configs load verbatim on top of any name
-	if _, err := core.New("covaliu", []byte(`{"OpenOnly":true,"NoTokenBid":true,"ZonePlan":0.3,"ExpectSold":true,
+	if _, err := core.New("covaliu-13e4", []byte(`{"OpenOnly":true,"NoTokenBid":true,"ZonePlan":0.3,"ExpectSold":true,
 		"ExpectPrior":3,"InferWeak":true,"Monopoly":0.5,"MultiZone":1,"AdaptivePatience":true,"PatienceShare":1}`), 1); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestZonePlan(t *testing.T) {
 	// spend = 50,000 - 12,000 = 38,000. Values: store 2 = 400/2 = 200, store 3 = 400/3 = 133.3 (shelf cap 355.6).
 	// ZonePlan 0.8 (their test): store 2 completes zone 1 -> amt = max(1, 0.8 x 38,000 = 30,400) + 14, capped at
 	// G = 100,001: 30,414. Store 3 lies elsewhere and 133.3 < 1.5 x 200 -> 0 (slot kept).
-	b := newBot_(t, "covaliu", `{"ZonePlan":0.8}`)
+	b := newBot_(t, "covaliu-13e4", `{"ZonePlan":0.8}`)
 	if got := b.br.bidAmount(b.view(zoneObs(2), zoneObs(2).Open[0])); got != 30_400+jit {
 		t.Errorf("zone store, ZonePlan 0.8: bid %d, want 30,414", got)
 	}
@@ -141,17 +141,17 @@ func TestZonePlan(t *testing.T) {
 	}
 	// knob off: need 1 and 2 rounds left -> W = spend = 38,000 (auction.go:450-451) -> 0.75 x 38,000 + 14 = 28,514;
 	// store 3 likewise (q irrelevant): 28,514.
-	if got := amount(t, "covaliu", zoneObs(2)); got != 28_500+jit {
+	if got := amount(t, "covaliu-13e4", zoneObs(2)); got != 28_500+jit {
 		t.Errorf("covaliu zone store: bid %d, want 28,514", got)
 	}
-	if got := amount(t, "covaliu", zoneObs(3)); got != 28_500+jit {
+	if got := amount(t, "covaliu-13e4", zoneObs(3)); got != 28_500+jit {
 		t.Errorf("covaliu store elsewhere: bid %d, want 28,514", got)
 	}
 	// a rival entered zone 1: the plan drops, store 3 gets the knob-off bid (their third case).
 	o := zoneObs(3)
 	o.Stores[1].Owner = "R"
 	o.Closed = append(o.Closed, core.Round{ID: 102, StoreID: 2, Winner: "R"})
-	if got, off := amount(t, "covaliu-zone", o), amount(t, "covaliu", o); got != off {
+	if got, off := amount(t, "covaliu-zone", o), amount(t, "covaliu-13e4", o); got != off {
 		t.Errorf("plan dead: bid %d, want the knob-off bid %d", got, off)
 	}
 }
@@ -233,7 +233,7 @@ func TestSellProb(t *testing.T) {
 		t.Errorf("p(weak store) = %v, want 3/7", x)
 	}
 	v.Zones[9].Stores = []int64{9, 10} // shared zone must not panic (their test)
-	b := newBot_(t, "covaliu", `{"ExpectSold":true}`)
+	b := newBot_(t, "covaliu-13e4", `{"ExpectSold":true}`)
 	_ = b.br.bidAmount(v)
 }
 
@@ -248,7 +248,7 @@ func neighborObs() *core.Obs {
 func TestLiveWeakTurnsNeighborOn(t *testing.T) {
 	// No lead seen: plain value of store 40 = 500 / 2 stores = 250; 10 of the 36 stores left are worth less ->
 	// quant 0.28 < 0.84, 36 rounds > 12 -> token 0.75 x 0.05 x 88,000 = 3,300.
-	b := newBot_(t, "covaliu", "")
+	b := newBot_(t, "covaliu-13e4", "")
 	if got := b.br.bidAmount(b.view(neighborObs(), neighborObs().Open[0])); got != 3_300 {
 		t.Fatalf("no weak team yet: bid %d, want 3,300", got)
 	}
@@ -290,7 +290,7 @@ func TestLiveWeakTurnsNeighborOn(t *testing.T) {
 func TestWeakTeamsFromLeads(t *testing.T) {
 	// their live/weak_test.go: early leaders that never snipe are weak; snipers, us, teams seen only 1..2 s before
 	// the deadline, and leaders first seen in the CLOSED frame are not.
-	b := newBot_(t, "covaliu", "")
+	b := newBot_(t, "covaliu-13e4", "")
 	now, end := int64(1_000_000), int64(1_000_000)
 	b.noteLead(me, "Ref1", end+5000, false, now)
 	b.noteLead(me, "Sniper", end+4000, false, now)
@@ -302,7 +302,7 @@ func TestWeakTeamsFromLeads(t *testing.T) {
 		t.Fatalf("weak = %v, want only Ref1", w)
 	}
 	// through Act: a round led early by A, then closed with winner B (B never seen leading) -> B is a sniper.
-	b2 := newBot_(t, "covaliu", "")
+	b2 := newBot_(t, "covaliu-13e4", "")
 	o := auctionObs(40, ladder, 0, 40, rich)
 	o.Open = []core.Round{{ID: 9, StoreID: 9, HighBid: 100, Leader: "rival-3", EndsAtMs: o.NowMs + 8_000, Open: true}}
 	b2.Act(o)
@@ -324,7 +324,7 @@ func TestOpenOnly(t *testing.T) {
 	if len(acts) != 1 || acts[0].Kind != core.Bid || acts[0].Amount != 66_000+jit {
 		t.Fatalf("open-only at open: %+v, want one bid of 66,014", acts)
 	}
-	if acts, wake := newBot_(t, "covaliu", "").Act(auctionObs(40, ladder, 0, 40, rich)); len(acts) != 0 || wake == 0 {
+	if acts, wake := newBot_(t, "covaliu-13e4", "").Act(auctionObs(40, ladder, 0, 40, rich)); len(acts) != 0 || wake == 0 {
 		t.Fatalf("default at open: %+v wake %d, want no bid and a wake-up", acts, wake)
 	}
 	// covaliu-open keeps token bids (3,300 at open on store 1); covaliu-opentok bids nothing and never snipes.
