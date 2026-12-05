@@ -6,6 +6,9 @@ import (
 	"hackitall/bot/internal/core"
 )
 
+// prePremiums: spice's premium defaults before card #95 changed them (offer +1, busy +2, tick 0 +2, cap 6).
+const prePremiums = `{"offerPremium":1,"busyPremium":2,"maxPremium":6,"tick0Premium":2}`
+
 // Card #95: the tick-0 premium is not capped by MaxPremium (variant B sets maxPremium 2 and must still be able to
 // offer tick0Premium 3); MaxPremium still caps the learned and busy premiums. At the defaults (2 <= 6) nothing moves.
 func TestTickZeroCapIndependent(t *testing.T) {
@@ -25,17 +28,43 @@ func TestTickZeroCapIndependent(t *testing.T) {
 	if off := s.offer(o, &o.Suppliers[0], 22); off != 20 {
 		t.Fatalf("learned premium 5 under maxPremium 2: want 20, got %d", off)
 	}
-	// Defaults: the same offers as the old single cap (tick 0: +2, learned premium capped at 6).
-	d := mustNew(t, "")
+	// The pre-#95 premiums: the same offers as the old single cap (tick 0: +2, learned premium capped at 6).
+	d := mustNew(t, prePremiums)
 	d.sx.init()
 	o.Tick = 0
 	if off := d.offer(o, &o.Suppliers[0], 30); off != 20 {
-		t.Fatalf("defaults at tick 0: want 20, got %d", off)
+		t.Fatalf("pre-#95 premiums at tick 0: want 20, got %d", off)
 	}
 	o.Tick = 5
 	d.sx.bump[1], d.sx.bumpTick[1] = 9, 5
 	if off := d.offer(o, &o.Suppliers[0], 30); off != 24 {
-		t.Fatalf("defaults, learned 9: capped at 18+6, got %d", off)
+		t.Fatalf("pre-#95 premiums, learned 9: capped at 18+6, got %d", off)
+	}
+}
+
+// The defaults since card #95: no flat premium on a contested drill, busy or not; tick 0 one above the +2 crowd;
+// the learned premium at most +2.
+func TestDefaultPremiums(t *testing.T) {
+	s := mustNew(t, "")
+	o := contested()
+	s.sx.init()
+	cheap := &o.Suppliers[0]
+	if off := s.offer(o, cheap, 22); off != 18 {
+		t.Fatalf("contested, quiet drill: listed, got %d", off)
+	}
+	cheap.Used = cheap.Capacity * 9 / 10
+	if off := s.offer(o, cheap, 22); off != 18 {
+		t.Fatalf("contested, busy drill: listed, got %d", off)
+	}
+	s.sx.bump[1], s.sx.bumpTick[1] = 5, o.Tick
+	if off := s.offer(o, cheap, 22); off != 20 {
+		t.Fatalf("learned premium 5: capped at 18+2, got %d", off)
+	}
+	o.Tick = 0
+	s.sx.init()
+	cheap.Used = 0
+	if off := s.offer(o, cheap, 22); off != 21 {
+		t.Fatalf("tick 0: 18+3, got %d", off)
 	}
 }
 
@@ -90,8 +119,8 @@ func TestPremEvidence(t *testing.T) {
 	if off := s.offer(o, cheap, 22); off != 18 || s.sx.bump[1] != 0 {
 		t.Fatalf("stale evidence: offer %d bump %d", off, s.sx.bump[1])
 	}
-	// The default keeps the old decay: one step per PremDecayTicks.
-	d := mustNew(t, "")
+	// Without premEvidence the old decay holds: one step per PremDecayTicks.
+	d := mustNew(t, prePremiums)
 	d.sx.init()
 	d.sx.bump[1], d.sx.bumpTick[1] = 4, 20
 	if off := d.offer(o, cheap, 22); off != 18+3 {

@@ -394,7 +394,7 @@ func DefaultParams() Params {
 		ProbeSpread:     0.08,
 
 		CancelLast:        true,
-		OfferPremium:      1,
+		OfferPremium:      0, // card #95: was 1
 		BufferTicks:       1,
 		BufferAdjustTicks: 3,
 		SupplyMargin:      0.05,
@@ -407,12 +407,12 @@ func DefaultParams() Params {
 		BlindAfterTicks:   2,
 
 		PenaltyPrior:       core.DefCancelPenaltyPct,
-		Tick0Premium:       2,
+		Tick0Premium:       3, // card #95: was 2
 		UncontestedPremium: 0,
-		BusyPremium:        2,
+		BusyPremium:        0, // card #95: was 2
 		BusyUtil:           0.6,
 		MinCashDur:         5,
-		MaxPremium:         6,
+		MaxPremium:         2, // card #95: was 6
 		PremDecayTicks:     10,
 		RoomDemandFrac:     0.5,
 		FreeSlack:          0.1,
