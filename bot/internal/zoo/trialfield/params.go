@@ -370,6 +370,15 @@ func preset(family string) (Params, error) {
 		p.Lead = 2
 		p.CancelLast = 0.95
 		p.TrimEnd = 0
+	case "teamd-s1": // ioan 1 (scrim S1 8th, 1.36M): Team D's code bidding from r2, 4.1-5.8 s before the end, small amounts
+		p, _ = preset("teamd")
+		p.Family = "teamd"
+		p.StartProgress = 0.05
+		p.FirstFracLo, p.FirstFracHi = 0.06, 0.08 // stores at 7,068 and 3,930; repeated 1,506 bids
+		p.TokenFrac = 0.015
+		p.WeakFrac = 0.04
+		p.LeadLoMs, p.LeadHiMs = 4100, 5800
+		p.CurveRefR = refTrial
 	case "teame": // Team E 1: 15th / 15th
 		p.FirstFracLo, p.FirstFracHi = 0.25, 0.54   // caps 25,000 / 53,710
 		p.SecondFracLo, p.SecondFracHi = 0.36, 0.40 // 28,817 of 75,000
@@ -414,7 +423,7 @@ func preset(family string) (Params, error) {
 		p.AnswerProb, p.AnswerLoMs, p.AnswerHiMs = 1, 150, 400
 		p.LeadLoMs, p.LeadHiMs = 60, 80 // the snipe: 81,795 at -69 ms over 80,749
 		p.SnipeMult = 1.013
-		p.SecondProg, p.SecondFracLo, p.SecondFracHi = 0.6, 0.03, 0.045 // second store 3,658
+		p.SecondProg, p.SecondFracLo, p.SecondFracHi = 0.6, 0.19, 0.21 // second store 3,658 of 18,205 (card #143: was 0.03-0.045 of the balance, never won)
 		p.SecondLeadLoMs, p.SecondLeadHiMs = 300, 1500
 		p.Tick0Mode, p.Tick0Value = "fracR", 0.56 // 39 at tick 0, 38 median (1.17 x its zone)
 		p.Curve = curveMoto
@@ -429,7 +438,7 @@ func preset(family string) (Params, error) {
 		p.FirstFracLo, p.FirstFracHi = 0.62, 0.66
 		p.RaiseMult, p.OpenFrac = 3.95, 0.64 // one jump: 64,351 = 3.95 x the high = 0.64 x cash
 		p.LeadLoMs, p.LeadHiMs = 800, 1400
-		p.SecondProg, p.SecondFracLo, p.SecondFracHi = 0.6, 0.025, 0.035 // 2,917 on an uncontested leftover
+		p.SecondProg, p.SecondFracLo, p.SecondFracHi = 0.6, 0.075, 0.09 // 2,917 of 35,649 on an uncontested leftover (card #143: was 0.025-0.035)
 		p.SecondLeadLoMs, p.SecondLeadHiMs = 700, 900
 		p.Tick0Mode, p.Tick0Value = "fracR", 0.98 // 66 / 70
 		p.Curve = curveMoto
@@ -504,7 +513,7 @@ func init() {
 		{"trial-teamd", "teamd"}, {"trial-teame", "teame"},
 		{"trial-andrei", "andrei"}, {"trial-moto2", "moto2"}, {"trial-moto1", "moto1"},
 		{"trial-regular-s2", "regular-s2"}, {"trial-andrei-s2", "andrei-s2"}, {"trial-moto2-s2", "moto2-s2"},
-		{"trial-wildcard1", "allin"}, {"trial-regular-s1", "regular-s1"},
+		{"trial-wildcard1", "allin"}, {"trial-regular-s1", "regular-s1"}, {"trial-teamd-s1", "teamd-s1"},
 	} {
 		name, family := n.name, n.family
 		register(name, family, 0)

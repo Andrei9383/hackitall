@@ -48,7 +48,7 @@ SEATS = {
 SEATS["s1"] = {
     "Andrei 1": "trial-andrei", "Andrei 2": "trial-andrei", "Andrei 3": "trial-andrei",
     "Diana 1": "trial-regular-s1", "Wildcard 2": "trial-regular-s1", "Diana 2": "trial-regular-r",
-    "Moto 1": "trial-moto1", "Moto 2": "trial-moto2", "ioan 1": "trial-teamd",
+    "Moto 1": "trial-moto1", "Moto 2": "trial-moto2", "ioan 1": "trial-teamd-s1",
     "EduardNita 1": "decoy", "Yolooo 1": "decoy", "Wildcard 1": "absent",
 }
 SEATS["s2"] = {
