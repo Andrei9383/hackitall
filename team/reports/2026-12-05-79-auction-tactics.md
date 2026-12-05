@@ -161,7 +161,7 @@ Setup: one job per seed (79501-79504 and 79509-79516), four matches at once on t
 with default params and with a variant, at localhost (`arena/arena.py`) and through `arena/rehearse.py`'s latency
 proxy (each message delayed uniform 25-75 ms each way, `--faults '' --no-calm --no-noise --no-room`). 20 houses, map `finals40-0<seed % 8 + 1>`,
 10 s rounds, 500 ms ticks, 50 ticks; opponents zoo: vanilla-gemini-v3, vanilla-gemini-v2, vanilla-opus-v3,
-vanilla-opus-v2, vanilla-gemini, sniper, jammer, plus covaliu x2 in 5864-5871. One game per arm and seed, so a
+vanilla-opus-v2, vanilla-gemini, sniper, jammer, dealt in turn to 19 seats, plus covaliu (3 seats) in 5864-5871. One game per arm and seed, so a
 single game moves the total a lot: these intervals are wide.
 
 | runs | arms | n | total (95 % CI) |
