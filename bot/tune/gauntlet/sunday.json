@@ -27,5 +27,6 @@
 {"name": "tlike/strong", "lineup": "vanilla-gemini-v3:4+vanilla-gemini-v2:4+vanilla-opus-v3:4+vanilla-opus-v2:4+vanilla-gemini:2+vanilla-opus:1", "suite": "triallike", "preset": "finals", "ticks": [500], "mapVisible": true, "weight": 1.0},
 {"name": "m3/mixed", "lineup": "vanilla-gemini-v3:2+vanilla-gemini-v2:2+vanilla-opus-v3:2+vanilla-opus-v2:2+vanilla-gemini:1+vanilla-opus:1+sniper:1+whale:1+dumper:1+follower:1+halfres:1+bargain:1+flipper:1+filler:1+ref:1", "suite": "trial-m3", "preset": "finals", "ticks": [500], "mapVisible": true, "weight": 1.0},
 {"name": "m3/strong", "lineup": "vanilla-gemini-v3:4+vanilla-gemini-v2:4+vanilla-opus-v3:4+vanilla-opus-v2:4+vanilla-gemini:2+vanilla-opus:1", "suite": "trial-m3", "preset": "finals", "ticks": [500], "mapVisible": true, "weight": 1.0},
-{"name": "s1/t24", "lineup": "trial-andrei:3+trial-moto2:1+trial-moto1:1+trial-regular:3+trial-teamd:1+trial-ph-weak:1+idle:1", "suite": "trial24", "preset": "finals", "ticks": [500], "mapVisible": true, "weight": 1}
+{"name": "s1/t24", "lineup": "trial-andrei:3+trial-moto2:1+trial-moto1:1+trial-regular:3+trial-teamd:1+trial-ph-weak:1+idle:1", "suite": "trial24", "preset": "finals", "ticks": [500], "mapVisible": true, "weight": 1},
+{"name": "s2/t26", "lineup": "trial-regular:3+trial-andrei:3+trial-moto2:1+trial-moto1:1+ra7van-trial:2+allin:1+trial-ph-ladder:1", "suite": "trial26", "preset": "finals", "ticks": [500], "mapVisible": true, "weight": 1}
 ]
