@@ -118,3 +118,42 @@ export function shortLineup(l) {
   if (items.length <= 3) return l
   return `${items[0]} + ${items.length - 1} others`
 }
+
+/**
+ * One table from several (the showcase rooms): per strategy, the rows of every table it appears in, weighted by its
+ * houses (n). Means stay means; the ±95% of independent means combines as sqrt(sum (w_i ci_i)^2), w_i = n_i / sum n.
+ * Per-map rows merge the same way by map name. A strategy in only one room keeps that room's numbers: compare it
+ * with the anchors there, not across rooms (different fields).
+ */
+export function mergeTables(tables) {
+  const ts = (tables || []).filter(Boolean)
+  if (ts.length <= 1) return ts[0] ?? null
+  const merge = (groups, keyOf, fields, extra) => {
+    const out = new Map()
+    for (const rows of groups) for (const r of rows) {
+      const k = keyOf(r)
+      if (!out.has(k)) out.set(k, [])
+      out.get(k).push(r)
+    }
+    return [...out.entries()].map(([k, rs]) => {
+      const n = rs.reduce((s, r) => s + r.n, 0)
+      const row = { ...rs[0], n }
+      for (const f of fields) {
+        let w = 0, s = 0
+        for (const r of rs) if (Number.isFinite(r[f])) { s += r[f] * r.n; w += r.n }
+        row[f] = w > 0 ? s / w : NaN
+      }
+      if (extra) extra(row, rs, n)
+      return row
+    })
+  }
+  const rows = merge(ts.map(t => t.rows), r => r.strategy, ['score', 'rank', 'win', 'dnq', 'stores', 'auction', 'rating', 'vsBest'],
+    (row, rs, n) => {
+      const v = rs.reduce((s, r) => s + (Number.isFinite(r.ci) ? (r.n / n * r.ci) ** 2 : 0), 0)
+      row.ci = Math.sqrt(v)
+    })
+  const perMap = merge(ts.map(t => t.perMap || []), r => r.map, ['us', 'field', 'vsBest', 'rank', 'win', 'dnq', 'stores', 'rating', 'auction'])
+  const runs = ts.map(t => t.run).filter(Boolean)
+  const run = runs.length ? { games: runs.reduce((s, r) => s + r.games, 0), seconds: runs.reduce((s, r) => s + r.seconds, 0), workers: runs[0].workers } : null
+  return { settings: ts[0].settings, run, rows, perMap }
+}
