@@ -152,8 +152,9 @@ def main() -> int:
     ap.add_argument("--league-bin")
     ap.add_argument("--analyze", nargs=2, metavar=("BASE_JSONL", "VAR_JSONL"))
     ap.add_argument("--pool", nargs="*")
-    argv = sys.argv[1:] + [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_") and k != "LAB_PARAM_GOGC"
-                           for x in (f"--{k[10:].lower().replace('_', '-')}", v)]
+    known = {o for act in ap._actions for o in act.option_strings}
+    env = [(f"--{k[10:].lower().replace('_', '-')}", v) for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_")]
+    argv = sys.argv[1:] + [x for o, v in env if o in known for x in (o, v)]  # other grid names: only in --cmd {name}
     a = ap.parse_args(argv)
     if a.pool is not None:
         by = defaultdict(list)
