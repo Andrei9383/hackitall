@@ -43,7 +43,45 @@ func (ev *evaluator) eval(params json.RawMessage, eps []*episode) (evalResult, [
 	if err != nil {
 		return evalResult{}, nil, err
 	}
-	return summarize(o[0]), o[0], nil
+	return objective(eps, o[0]), o[0], nil
+}
+
+// groupWeight > 0 (tune --group-weight, card #139): the objective becomes (1 - g) x summarize's + g x the mean of
+// the worst quarter of the room groups' mean ratios (a group = the first "/" part of a room name, e.g. f40, tf, s1):
+// a CVaR across fields, so the search cannot buy a gain in most fields with a loss in one.
+var groupWeight float64
+
+// objective is summarize plus the group term (groupWeight).
+func objective(eps []*episode, o []outcome) evalResult {
+	r := summarize(o)
+	if groupWeight > 0 && len(eps) == len(o) {
+		r.Objective = (1-groupWeight)*r.Objective + groupWeight*worstGroups(eps, o)
+	}
+	return r
+}
+
+// worstGroups: the mean of the worst ceil(n/4) group means of the ratio (n groups).
+func worstGroups(eps []*episode, o []outcome) float64 {
+	sum, cnt := map[string]float64{}, map[string]float64{}
+	for i, e := range eps {
+		g, _, _ := strings.Cut(e.room.Name, "/")
+		sum[g] += o[i].ratio
+		cnt[g]++
+	}
+	var means []float64
+	for g := range sum {
+		means = append(means, sum[g]/cnt[g])
+	}
+	if len(means) == 0 {
+		return 0
+	}
+	sort.Float64s(means)
+	k := (len(means) + 3) / 4
+	w := 0.0
+	for _, m := range means[:k] {
+		w += m
+	}
+	return w / float64(k)
 }
 
 // run plays every episode for every candidate with spice(params) as house "us", all in one job pool (no

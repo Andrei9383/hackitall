@@ -145,3 +145,24 @@ func TestNetworkKeepsEpisodes(t *testing.T) {
 		}
 	}
 }
+
+func TestWorstGroups(t *testing.T) {
+	room := func(n string) *Room { return &Room{Name: n} }
+	eps := []*episode{{room: room("a/x")}, {room: room("a/y")}, {room: room("b/x")}, {room: room("c")}, {room: room("d/z")}}
+	o := []outcome{{ratio: 1.0}, {ratio: 2.0}, {ratio: 0.5}, {ratio: 3.0}, {ratio: 0.9}}
+	// groups a 1.5, b 0.5, c 3.0, d 0.9: 4 groups -> the worst 1: 0.5; 5 groups would take 2.
+	if w := worstGroups(eps, o); math.Abs(w-0.5) > 1e-12 {
+		t.Fatalf("worst quarter %v, want 0.5", w)
+	}
+	eps = append(eps, &episode{room: room("e/q")})
+	o = append(o, outcome{ratio: 0.7})
+	if w := worstGroups(eps, o); math.Abs(w-0.6) > 1e-12 { // 5 groups: worst 2 = (0.5 + 0.7) / 2
+		t.Fatalf("worst 2 of 5: %v, want 0.6", w)
+	}
+	defer func() { groupWeight = 0 }()
+	plain := objective(eps, o).Objective
+	groupWeight = 0.5
+	if g := objective(eps, o).Objective; math.Abs(g-(0.5*plain+0.5*0.6)) > 1e-12 {
+		t.Fatalf("group objective %v, plain %v", g, plain)
+	}
+}
