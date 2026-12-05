@@ -820,6 +820,7 @@ func (s *Spice) finishPrice(o *core.Obs, ix *index, id int64, pl *plan, sr *sear
 			price, shield = safe, false
 		}
 	}
+	price, shield = s.noSaleCap(ix, t, price, shield) // card #83
 	if shield {
 		return s.shieldPrice(ix)
 	}
@@ -855,6 +856,7 @@ func (s *Spice) finishPrice(o *core.Obs, ix *index, id int64, pl *plan, sr *sear
 	if !probed {
 		price = s.edgeRide(o, ix, id, pl, sr, avail, price)
 	}
+	price, _ = s.noSaleCap(ix, t, price, false) // card #83: no probe above a price nobody bought at
 	return clampPrice(price, r)
 }
 

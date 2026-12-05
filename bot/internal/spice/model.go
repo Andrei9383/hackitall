@@ -116,6 +116,10 @@ type track struct {
 	lastSell  int64 // the last selling (non-shield) price in force
 	edgeTick  int64 // EdgeRiding: the tick the last +1 edge step was chosen for
 	edgePrice int64
+
+	// card #83 (NoSaleDescent)
+	zeroTop     int64 // lowest price confirmed in force at which a stocked tick sold nothing (0 = none)
+	descentFrom int64 // price of the last no-sale tick while no sale followed (0 = none)
 }
 
 const (
@@ -605,8 +609,13 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 	// cannot correct a fit that rejects flat data; a rivals' average estimated below our cost made every
 	// selling price look worse than not selling, and without sales it is never measured again). After
 	// NoSaleRescue such ticks both are relearned from the defaults (finalPrice also caps the price).
+	zeroCensored := false
 	if !limited && sold == 0 && stock == avail && custTotal > 0 {
 		m.noSaleTick(t)
+		if my := ix.mine[id]; m.p.NoSaleDescent && my != nil && my.Price == price && price > 0 {
+			t.noSaleSeen(price) // card #83: a censored observation (R <= price), not a point of the line
+			zeroCensored = true
+		}
 		// Nobody was willing at this price (with stock, anyone willing buys): the reservation price is at most
 		// a fraction of a unit above it. Only when the server confirms the price was the one in force.
 		if my := ix.mine[id]; m.p.StockoutInvertCal && my != nil && my.Price == price && price > 0 &&
@@ -615,8 +624,9 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 		}
 	} else if sold > 0 {
 		t.noSale = 0
+		t.saleSeen(price)
 	}
-	if !limited && custTotal > 0 {
+	if !limited && custTotal > 0 && !zeroCensored {
 		m.diag.samples++
 		m.addSample(ix, float64(price), float64(sold)/float64(custTotal))
 	}

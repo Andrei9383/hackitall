@@ -297,6 +297,10 @@ type Params struct {
 	DeltaScalePrior    float64 `json:"deltaScalePrior"`    // ratingDeltaScale (default 0.05)
 	ElasticityKPrior   float64 `json:"elasticityKPrior"`   // demandElasticityK (default 3)
 	DemandPerCustPrior float64 `json:"demandPerCustPrior"` // demandPerCustomer (default 1.5)
+	// A stocked tick that sold nothing at our confirmed price is a censored observation (reservation <= price):
+	// kept out of the demand-line fit, the store's price stays below it, and the price descends toward the
+	// cheapest supplier price after each such tick until something sells (learn.go).
+	NoSaleDescent bool `json:"noSaleDescent"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).

@@ -110,5 +110,6 @@
   "penScalePrior": 0,
   "deltaScalePrior": 0,
   "elasticityKPrior": 0,
-  "demandPerCustPrior": 0
+  "demandPerCustPrior": 0,
+  "noSaleDescent": false
 }
