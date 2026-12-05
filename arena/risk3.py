@@ -103,28 +103,54 @@ def mean_ci(v: list[float]) -> tuple[float, float]:
     return statistics.fmean(v), 1.96 * statistics.stdev(v) / math.sqrt(len(v))
 
 
-def tournaments(G: dict, labels: list[str], seeds: list[int], n: int, rng: random.Random):
-    """Yield (gap after 2 rounds, scale-free per-label outcome dict) for n bootstrapped 3-round tournaments.
-    Rounds 1-2 are played with default; round 3 with each label on the same game (paired)."""
+def index(G: dict, labels: list[str], seeds: list[int]) -> tuple[list[str], dict]:
+    """Score vectors aligned on one house order (US first): V[label][seed] = [scores]."""
+    houses = sorted({h for lab in labels for s in seeds for h in G[lab][s][1]} - {"US"})
+    order = ["US"] + houses
+    V = {lab: {s: [G[lab][s][1].get(h, 0) for h in order] for s in seeds} for lab in labels}
+    return order, V
+
+
+def tournaments(V: dict, maps: dict, labels: list[str], pool: list[int], n: int, rng: random.Random):
+    """n bootstrapped 3-round tournaments drawn from the games in pool (3 different maps; rounds 1-2 played with
+    default, round 3 with each label on the same game, i.e. paired). Returns [(gap after 2 rounds, {label: place})]."""
     by_map = collections.defaultdict(list)
-    for s in seeds:
-        by_map[G["default"][s][0]].append(s)
-    maps = sorted(by_map)
+    for s in pool:
+        by_map[maps[s]].append(s)
+    ms = sorted(by_map)
+    out = []
+    d = V["default"]
     for _ in range(n):
-        m3 = rng.sample(maps, 3)
-        s1, s2, s3 = (rng.choice(by_map[m]) for m in m3)
-        tot = collections.Counter()
-        for s in (s1, s2):
-            for h, v in G["default"][s][1].items():
-                tot[h] += v
-        gap2 = tot["US"] - max(v for h, v in tot.items() if h != "US")
+        s1, s2, s3 = (rng.choice(by_map[m]) for m in rng.sample(ms, 3))
+        tot = [x + y for x, y in zip(d[s1], d[s2])]
+        gap2 = tot[0] - max(tot[1:])
         res = {}
         for lab in labels:
-            t = tot.copy()
-            for h, v in G[lab][s3][1].items():
-                t[h] += v
-            res[lab] = place(t["US"], [v for h, v in t.items() if h != "US"])
-        yield gap2, res
+            t = [x + y for x, y in zip(tot, V[lab][s3])]
+            res[lab] = 1 + sum(1 for x in t[1:] if x > t[0])
+        out.append((gap2, res))
+    return out
+
+
+BUCKETS = [("all", -1e18, 1e18), ("z < -1", -1e18, -1), ("-1 <= z < -0.5", -1, -0.5), ("-0.5 <= z < 0", -0.5, 0),
+           ("0 <= z < 0.5", 0, 0.5), ("0.5 <= z < 1", 0.5, 1), ("z >= 1", 1, 1e18)]
+
+
+def stats(T: list, labels: list[str], scale: float) -> dict:
+    """{bucket: (n, {label: (P1, P3, P7, points)})}"""
+    out = {}
+    for name, lo, hi in BUCKETS:
+        sel = [r for g, r in T if lo <= g / scale < hi]
+        if not sel:
+            continue
+        cell = {}
+        for lab in labels:
+            pl = [r[lab] for r in sel]
+            n = len(pl)
+            cell[lab] = (sum(1 for x in pl if x == 1) / n, sum(1 for x in pl if x <= 3) / n,
+                         sum(1 for x in pl if x <= 7) / n, sum(LADDER[x - 1] if x <= 7 else 0 for x in pl) / n)
+        out[name] = (len(sel), cell)
+    return out
 
 
 def analyze(a) -> int:
@@ -139,59 +165,64 @@ def analyze(a) -> int:
         if len(seeds) < 10:
             continue
         suite, ticks = key
-        print(f"\n=== {suite} T={ticks}: {len(seeds)} paired games, labels {', '.join(labels)}")
-        # per-game distribution
-        print(f"  {'label':<22} {'mean':>9} {'sd':>8} {'p10':>8} {'p50':>8} {'p90':>8} {'rank':>5} {'win%':>5} "
-              f"{'1st-2nd gap sd':>14} {'diff vs def':>18} {'1store%':>7}")
+        order, V = index(G, labels, seeds)
+        maps = {s: G["default"][s][0] for s in seeds}
+        print(f"\n=== {suite} T={ticks}: {len(seeds)} paired games on {len(set(maps.values()))} maps; "
+              f"labels {', '.join(labels)}")
+        print(f"  {'label':<12} {'mean':>9} {'sd':>8} {'p10':>8} {'p50':>8} {'p90':>8} {'rank':>5} {'win%':>5} "
+              f"{'sd(us-best)':>11} {'diff vs default ±95%':>21} {'<2 st%':>6}")
         for lab in labels:
-            us = [G[lab][s][1]["US"] for s in seeds]
-            gaps = [G[lab][s][1]["US"] - max(v for h, v in G[lab][s][1].items() if h != "US") for s in seeds]
-            ranks = [place(G[lab][s][1]["US"], [v for h, v in G[lab][s][1].items() if h != "US"]) for s in seeds]
-            d = [G[lab][s][1]["US"] - G["default"][s][1]["US"] for s in seeds]
-            dm, dci = mean_ci(d)
+            us = [V[lab][s][0] for s in seeds]
+            gaps = [V[lab][s][0] - max(V[lab][s][1:]) for s in seeds]
+            ranks = [1 + sum(1 for x in V[lab][s][1:] if x > V[lab][s][0]) for s in seeds]
+            dm, dci = mean_ci([V[lab][s][0] - V["default"][s][0] for s in seeds])
             q = statistics.quantiles(us, n=10)
             one = sum(1 for s in seeds if G[lab][s][2] < 2) / len(seeds)
-            print(f"  {lab:<22} {statistics.fmean(us):9.0f} {statistics.stdev(us):8.0f} {q[0]:8.0f} {q[4]:8.0f} "
+            print(f"  {lab:<12} {statistics.fmean(us):9.0f} {statistics.stdev(us):8.0f} {q[0]:8.0f} {q[4]:8.0f} "
                   f"{q[8]:8.0f} {statistics.fmean(ranks):5.2f} {100 * ranks.count(1) / len(ranks):5.1f} "
-                  f"{statistics.stdev(gaps):14.0f} {dm:+9.0f} ±{dci:7.0f} {100 * one:7.1f}")
-        # per-round scale: sd of (us - best rival) in one game, default
-        g1 = [G["default"][s][1]["US"] - max(v for h, v in G["default"][s][1].items() if h != "US") for s in seeds]
+                  f"{statistics.stdev(gaps):11.0f} {dm:+10.0f} ±{dci:8.0f} {100 * one:6.1f}")
+        d = V["default"]
+        g1 = [d[s][0] - max(d[s][1:]) for s in seeds]
+        best = [max(d[s]) for s in seeds]
         scale = statistics.stdev(g1)
-        print(f"  per-round scale (sd of our score - best rival's, default): {scale:.0f}; mean {statistics.fmean(g1):+.0f}")
-        # tournaments
-        T = list(tournaments(G, labels, seeds, a.boot, rng))
-        print(f"  3-round tournaments ({a.boot} bootstrap draws, rounds 1-2 default, round 3 = label):")
-        buckets = [("all", -1e18, 1e18), ("z<-1", -1e18, -1), ("-1<=z<-0.5", -1, -0.5), ("-0.5<=z<0", -0.5, 0),
-                   ("0<=z<0.5", 0, 0.5), ("0.5<=z<1", 0.5, 1), ("z>=1", 1, 1e18)]
-        print(f"  {'standing after 2 (z = gap/scale)':<34} {'n':>6} " +
-              " ".join(f"{lab[:14]:>30}" for lab in labels))
-        print(f"  {'':<34} {'':>6} " + " ".join(f"{'P1   P3   P7   pts':>30}" for _ in labels))
-        for name, lo, hi in buckets:
-            sel = [r for g, r in T if lo <= g / scale < hi]
-            if len(sel) < 30:
+        print(f"  scale = sd(our score - best rival's) per round, default: {scale:.0f} (mean gap {statistics.fmean(g1):+.0f}); "
+              f"scale / mean winning score = {scale / statistics.fmean(best):.3f}")
+        T = tournaments(V, maps, labels, seeds, a.boot, rng)
+        S = stats(T, labels, scale)
+        # outer bootstrap over games: resample the game pool, rerun the tournaments, keep the paired differences
+        diffs = collections.defaultdict(list)  # (bucket, label, metric) -> [diff]
+        for _ in range(a.outer):
+            pool = [rng.choice(seeds) for _ in seeds]
+            if len({maps[s] for s in pool}) < 3:
                 continue
-            cells = []
-            for lab in labels:
-                pl = [r[lab] for r in sel]
-                p1 = sum(1 for x in pl if x == 1) / len(pl)
-                p3 = sum(1 for x in pl if x <= 3) / len(pl)
-                p7 = sum(1 for x in pl if x <= 7) / len(pl)
-                pts = statistics.fmean(LADDER[x - 1] if x <= 7 else 0 for x in pl)
-                cells.append(f"{p1:5.3f} {p3:5.3f} {p7:5.3f} {pts:6.1f}")
-            print(f"  {name:<34} {len(sel):6d} " + " ".join(f"{c:>30}" for c in cells))
-        # paired differences in P(1st) by bucket, with a bootstrap-free binomial-ish SE on the paired indicator
-        for lab in labels[1:]:
-            parts = []
-            for name, lo, hi in buckets:
-                sel = [r for g, r in T if lo <= g / scale < hi]
-                if len(sel) < 30:
-                    continue
-                d1 = [(r[lab] == 1) - (r["default"] == 1) for r in sel]
-                d3 = [(r[lab] <= 3) - (r["default"] <= 3) for r in sel]
-                parts.append(f"{name}: dP1 {statistics.fmean(d1):+.3f} dP3 {statistics.fmean(d3):+.3f}")
-            print(f"  {lab} - default: " + "; ".join(parts))
-    print("\nNote: bootstrap draws reuse the same games, so CIs of the P(...) are set by the number of distinct round-3 "
-          "games (see n paired games), not by --boot.")
+            So = stats(tournaments(V, maps, labels, pool, a.inner, rng), labels, scale)
+            for name, (n, cell) in So.items():
+                for lab in labels[1:]:
+                    for m in range(4):
+                        diffs[(name, lab, m)].append(cell[lab][m] - cell["default"][m])
+        print(f"  3-round tournaments ({a.boot} draws; rounds 1-2 default, round 3 = label; z = gap after 2 rounds / scale)")
+        print(f"  {'standing':<16} {'n':>6} {'label':<12} {'P(1st)':>7} {'P(top3)':>7} {'P(top7)':>7} {'points':>6}"
+              f"   {'dP1 [95%]':>20} {'dP3 [95%]':>20} {'dPts [95%]':>18}")
+
+        def ci(name, lab, m):
+            v = sorted(diffs.get((name, lab, m), []))
+            if len(v) < 20:
+                return "-"
+            lo, hi = v[int(0.025 * len(v))], v[int(0.975 * len(v)) - 1]
+            return f"[{lo:+.3f},{hi:+.3f}]" if m < 3 else f"[{lo:+.1f},{hi:+.1f}]"
+        for name, _, _ in BUCKETS:
+            if name not in S or S[name][0] < 50:
+                continue
+            n, cell = S[name]
+            for i, lab in enumerate(labels):
+                p1, p3, p7, pts = cell[lab]
+                extra = ""
+                if lab != "default":
+                    b = cell["default"]
+                    extra = (f"   {p1 - b[0]:+.3f} {ci(name, lab, 0):>13} {p3 - b[1]:+.3f} {ci(name, lab, 1):>13} "
+                             f"{pts - b[3]:+5.1f} {ci(name, lab, 3):>12}")
+                print(f"  {name if i == 0 else '':<16} {n if i == 0 else '':>6} {lab:<12} {p1:7.3f} {p3:7.3f} {p7:7.3f} "
+                      f"{pts:6.1f}{extra}")
     return 0
 
 
@@ -208,7 +239,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--field", default=FIELD)
     z = sub.add_parser("analyze")
     z.add_argument("logs", nargs="+")
-    z.add_argument("--boot", type=int, default=20000)
+    z.add_argument("--boot", type=int, default=20000, help="tournaments for the point estimates")
+    z.add_argument("--outer", type=int, default=100, help="resamples of the game pool for the intervals")
+    z.add_argument("--inner", type=int, default=2000, help="tournaments per resample")
     z.add_argument("--rng-seed", type=int, default=82)
     a = ap.parse_args(argv)
     return run(a) if a.cmd == "run" else analyze(a)

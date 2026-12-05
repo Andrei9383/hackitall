@@ -98,3 +98,15 @@ def test_rival_check_go_func_and_diff():
     diff = rival_check.udiff(a, b, "brain.go:DefaultConfig")
     assert any(ln.startswith("+") and "PremiumK" in ln for ln in diff)
     assert rival_check.go_func(before, "Missing") is None
+
+
+def test_real_engine_log_line(capsys):
+    """The FINISHED tick line of a real-engine arena match (lab sim#4878, seed 82001): its board equals the
+    official /admin/game/{id}/results standings of that match for all 20 houses."""
+    f = Path(__file__).resolve().parent / "fixtures" / "20261205-094530_arena_seed_82001_us-1.jsonl"
+    assert standings.main([str(f), "--rounds", "3"]) == 0
+    out = capsys.readouterr().out
+    assert "FINISHED tick 50" in out
+    assert "US (us-1): place 1, total 397,522, gap to best rival (ref-2) +290,367" in out
+    rnd = out[: out.index("CUMULATIVE")]
+    assert rnd.count("DNQ") == 2 and rnd.splitlines()[-2].split()[1] == "ref-10"
