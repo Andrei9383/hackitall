@@ -73,12 +73,110 @@ def log(msg: str) -> None:
 
 # ---------------------------------------------------------------- the proxy
 
+class SawClock:
+    """Card #137: the scrimmage host's clock, as our bot saw it: it gains `drift` (0.045 = 4.5 %) on true time
+    and is stepped back to `base` every `period_ms` (step = drift x period: 1.35 s for 4.5 % and 30 s).
+    H(E) = E + sigma(E), sigma(E) = base + drift x ((E - e0) mod period), E = this machine's clock (the engine's).
+
+    The engine on that host stamped a round opened at true time E_open with endsAt = H(E_open) + round, and the
+    round was over for a bid arriving at E once H had reached that endsAt (ROUND_EXPIRED). Here the real engine
+    runs on true time, so the proxy shows endsAt = H(E_open) + round in the SSE events and answers a bid itself with
+    ROUND_EXPIRED once H reached it. Bounded by the real engine: when H reaches endsAt after the real deadline (a
+    step back inside the round) the real engine refuses first: those bids are counted apart (host_ok_refused)."""
+
+    def __init__(self, drift: float, period_ms: float, base_ms: float, e0_ms: float):
+        self.drift, self.period, self.base, self.e0 = drift, period_ms, base_ms, e0_ms
+
+    def sigma(self, e: float) -> float:
+        return self.base + self.drift * ((e - self.e0) % self.period)
+
+    def h(self, e: float) -> float:
+        return e + self.sigma(e)
+
+    def ends_shown(self, ends_real: int, round_ms: int) -> int:
+        start = ends_real - round_ms
+        return int(round(self.h(start))) + round_ms
+
+    def h_max(self, a: float, b: float) -> float:
+        """The highest H on [a, b]: at b or just before a step back inside it (H only rises between steps)."""
+        best = self.h(b)
+        k = (a - self.e0) // self.period + 1  # the first step after a
+        while self.e0 + k * self.period <= b:
+            best = max(best, self.h(self.e0 + k * self.period - 1e-3))
+            k += 1
+        return best
+
+
+class SseRewriter:
+    """Card #137: the stream response, rewritten as it arrives: its Date header and the events' endsAtEpochMs on
+    the host clock. Chunked bodies are decoded and re-chunked (one chunk per batch of whole lines), so an event
+    split across chunks or reads is rewritten whole."""
+
+    def __init__(self, proxy: "Proxy"):
+        self.px = proxy
+        self.buf = bytearray()  # raw bytes not consumed yet
+        self.text = bytearray()  # decoded body bytes not emitted yet (an incomplete line)
+        self.head_done, self.chunked, self.left, self.done, self.ended = False, False, 0, False, False
+
+    def feed(self, data: bytes) -> bytes:
+        if self.ended:
+            return b""
+        self.buf += data
+        out = bytearray()
+        if not self.head_done:
+            if b"\r\n\r\n" not in self.buf:
+                return b""
+            i = self.buf.index(b"\r\n\r\n") + 4
+            head = bytes(self.buf[:i])
+            del self.buf[:i]
+            self.head_done = True
+            self.chunked = b"chunked" in head.lower()
+            out += self.px.redate(head)
+        if not self.chunked:
+            self.text += self.buf
+            self.buf.clear()
+        while self.chunked and not self.done:
+            if self.left == 0:
+                j = self.buf.find(b"\r\n")
+                if j < 0:
+                    break
+                size = int(bytes(self.buf[:j]).split(b";")[0].strip() or b"0", 16)
+                del self.buf[:j + 2]
+                if size == 0:
+                    self.done = True
+                    break
+                self.left = size + 2  # the data and its CRLF
+            take = min(self.left, len(self.buf))
+            if take == 0:
+                break
+            piece = bytes(self.buf[:take])
+            del self.buf[:take]
+            keep = max(0, take - max(0, take - (self.left - 2)))  # drop the trailing CRLF of the chunk
+            self.text += piece[:keep]
+            self.left -= take
+        cut = self.text.rfind(b"\n") + 1
+        if self.done:
+            cut = len(self.text)
+        if cut:
+            body = self.px.rewrite_sse(bytes(self.text[:cut]))
+            del self.text[:cut]
+            out += (b"%x\r\n" % len(body) + body + b"\r\n") if self.chunked else body
+        if self.done:
+            out += b"0\r\n\r\n"
+            self.ended = True
+        return bytes(out)
+
+
 class Proxy:
     """HTTP/1.1 proxy for one bot: delays every request and response (and every SSE chunk, in order), can cut
     the SSE streams, and can answer a share of REST requests with 429."""
 
-    def __init__(self, upstream_port: int, seed: int, one_way_ms=(25, 75), spikes=None):
+    def __init__(self, upstream_port: int, seed: int, one_way_ms=(25, 75), spikes=None, saw=None, round_ms=10_000):
         self.up = upstream_port
+        self.saw: SawClock | None = saw
+        self.round_ms = round_ms
+        self.ends: dict[int, int] = {}  # roundId -> the real engine's endsAt (from the SSE events)
+        self.saw_bids: list[dict] = []  # per bid: round, margin on the host clock, who refused it
         self.rng = random.Random(seed)
         self.lat = one_way_ms
         self.spikes = spikes  # (probability, min ms, max ms): a share of messages gets this much extra delay
@@ -100,6 +198,61 @@ class Proxy:
                 d += self.rng.uniform(self.spikes[1], self.spikes[2])
                 self.counts["spikes"] += 1
             return d / 1000
+
+    def now_date(self) -> bytes:
+        t = time.time()
+        if self.saw:
+            t = self.saw.h(t * 1000) / 1000
+        return email.utils.formatdate(t, usegmt=True).encode()
+
+    def redate(self, resp: bytes) -> bytes:
+        """The Date header of a response, on the host clock (card #137)."""
+        if not self.saw:
+            return resp
+        i = resp.find(b"\r\n\r\n")
+        head = resp[:i]
+        j = head.lower().find(b"\r\ndate:")
+        if j < 0:
+            return resp
+        k = head.find(b"\r\n", j + 2)
+        k = len(head) if k < 0 else k
+        return head[:j] + b"\r\nDate: " + self.now_date() + head[k:] + resp[i:]
+
+    def rewrite_sse(self, data: bytes) -> bytes:
+        """endsAtEpochMs in whole lines of the stream's (de-chunked) events, on the host clock."""
+        out, pos = bytearray(), 0
+        for m in ENDS_RE.finditer(data):
+            real = int(m.group(1))
+            line_start = data.rfind(b"\n", 0, m.start()) + 1
+            line_end = data.find(b"\n", m.end())
+            rid = RID_RE.search(data, line_start, line_end if line_end >= 0 else len(data))
+            if rid:
+                with self.lock:
+                    self.ends[int(rid.group(1))] = real
+            out += data[pos:m.start(1)] + str(self.saw.ends_shown(real, self.round_ms)).encode()
+            pos = m.end(1)
+        out += data[pos:]
+        return bytes(out)
+
+    def saw_bid(self, body: bytes) -> dict | None:
+        """Card #137: a bid arriving now (it was just delayed): its margin on the host clock, and whether the host
+        would already have closed the round (then the proxy answers ROUND_EXPIRED itself)."""
+        try:
+            rid = int(json.loads(body or b"{}").get("roundId"))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self.lock:
+            real = self.ends.get(rid)
+        if real is None:
+            return None
+        e = time.time() * 1000
+        shown = self.saw.ends_shown(real, self.round_ms)
+        hmax = self.saw.h_max(real - self.round_ms, e)
+        rec = {"round": rid, "t": int(e), "margin": round(shown - hmax), "margin_now": round(shown - self.saw.h(e)),
+               "real_margin": round(real - e), "host_expired": hmax >= shown}
+        with self.lock:
+            self.saw_bids.append(rec)
+        return rec
 
     def roll429(self) -> bool:
         with self.lock:
@@ -144,7 +297,16 @@ class Proxy:
                     self.counts["429"] += 1
                     msg = b'{"code":"REQUEST_LIMIT","error":"Too many requests; retry shortly"}'
                     c.sendall(b"HTTP/1.1 429 \r\nContent-Type: application/json\r\nRetry-After: 1\r\nX-Limit-Budget: requests\r\n"
-                              b"Date: " + email.utils.formatdate(usegmt=True).encode() + b"\r\n"
+                              b"Date: " + self.now_date() + b"\r\n"
+                              b"Content-Length: " + str(len(msg)).encode() + b"\r\n\r\n" + msg)
+                    continue
+                bid = self.saw_bid(body) if self.saw and line.startswith("POST /auction/bid") else None
+                if bid and bid["host_expired"]:  # the host's clock had reached endsAt: its engine refuses
+                    self.counts["saw_expired"] += 1
+                    bid["refused"] = "proxy"
+                    msg = b'{"code":"ROUND_EXPIRED","error":"Auction round has expired"}'
+                    time.sleep(self.delay())
+                    c.sendall(b"HTTP/1.1 409 \r\nContent-Type: application/json\r\nDate: " + self.now_date() + b"\r\n"
                               b"Content-Length: " + str(len(msg)).encode() + b"\r\n\r\n" + msg)
                     continue
                 if u is None:
@@ -152,6 +314,13 @@ class Proxy:
                 u.sendall(head + body)
                 resp, closing = read_response(u, ubuf, line.startswith("HEAD "))
                 self.counts["requests"] += 1
+                if bid is not None:
+                    status = resp[9:12]
+                    bid["status"] = status.decode("latin-1")
+                    if status != b"200":
+                        bid["refused"] = "engine"
+                        bid["code"] = (ERR_RE.search(resp) or [None, b"?"])[1].decode("latin-1")
+                resp = self.redate(resp)
                 time.sleep(self.delay())
                 c.sendall(resp)
                 if closing:
@@ -176,11 +345,16 @@ class Proxy:
         q: queue.Queue = queue.Queue()
 
         def reader() -> None:
+            sse = SseRewriter(self) if self.saw else None
             try:
                 while True:
                     data = u.recv(65536)
                     if not data:
                         break
+                    if sse:  # card #137: endsAt and Date on the host clock
+                        data = sse.feed(data)
+                        if not data:
+                            continue
                     q.put((time.time() + self.delay(), data))
             except OSError:
                 pass
@@ -220,6 +394,21 @@ class Proxy:
                     s.close()
                 except OSError:
                     pass
+
+
+ENDS_RE = __import__("re").compile(rb'"endsAtEpochMs"\s*:\s*(\d+)')
+RID_RE = __import__("re").compile(rb'"roundId"\s*:\s*(\d+)')
+ERR_RE = __import__("re").compile(rb'"code"\s*:\s*"([A-Z_]+)"')
+
+
+def saw_stats(bids: list[dict], zone_ms: int = 2000) -> dict:
+    """Card #137: our bids on the emulated host clock. zone = bids aimed at the deadline (margin < zone_ms)."""
+    zone = sorted(b["margin"] for b in bids if b["margin"] < zone_ms)
+    q = lambda f: zone[min(len(zone) - 1, int(f * len(zone)))] if zone else 0  # noqa: E731
+    return {"bids": len(bids), "zone": len(zone), "host_late": sum(1 for b in bids if b["host_expired"]),
+            "host_ok_refused": sum(1 for b in bids if not b["host_expired"] and b.get("refused") == "engine"
+                                   and b.get("code") == "ROUND_EXPIRED"),
+            "p10": q(0.1), "p50": q(0.5), "p90": q(0.9), "min": zone[0] if zone else 0}
 
 
 def read_head(s: socket.socket, buf: bytearray) -> bytes | None:
@@ -339,8 +528,9 @@ class Match:
             "mapId": arena.upload_map(self.srv, REPO / a.map) if a.map else None})
         self.gid = game["gameId"]
         self.srv.call("POST", f"/admin/game/{self.gid}/publish")
+        saw = SawClock(*a.saw_spec) if a.saw_spec else None  # card #137: the same host clock in every match
         self.proxy = Proxy(int(self.srv.base.rsplit(":", 1)[1]), a.seed * 31 + {"faults": 7, "calm": 3}.get(self.label, 5),
-                           spikes=a.spike_spec)
+                           spikes=a.spike_spec, saw=saw, round_ms=a.round_s * 1000)
         self.procs: dict[str, subprocess.Popen] = {}
         for name, kind, flags in houses:
             if kind == "us":
@@ -736,6 +926,9 @@ def main() -> int:
     ap.add_argument("--spikes", default=env("spikes", ""), metavar="P:MIN-MAX",
                     help="latency spikes on our bot's proxy: each message (request, response, stream chunk) is delayed "
                          "MIN..MAX ms more with probability P, e.g. 0.05:300-800 (stream chunks stay in order)")
+    ap.add_argument("--clock-saw", default=env("clock_saw", ""), metavar="DRIFT:PERIOD_S",
+                    help="card #137: our bot sees a server clock gaining DRIFT (e.g. 0.045) and stepped back every PERIOD_S "
+                         "seconds (the scrimmage host: 0.045:30): Date headers, endsAt and ROUND_EXPIRED follow it")
     ap.add_argument("--bot-ref", default=env("bot_ref", ""), metavar="COMMIT",
                     help="build our bot (only ours: the field stays on the working tree) from this commit, to compare")
     ap.add_argument("--bot-flag", action="append", default=[], metavar="NAME=VALUE", help="extra flag for our bot")
@@ -749,12 +942,20 @@ def main() -> int:
             a.spike_spec = (float(p), float(lo), float(hi))
         except ValueError:
             raise SystemExit(f"--spikes {a.spikes!r}: want P:MIN-MAX, e.g. 0.05:300-800")
-    a.fault_set = {f.strip() for f in a.faults.replace("+", ",").split(",") if f.strip()}
+    a.saw_spec = None
+    if a.clock_saw:
+        try:
+            d, per = (float(x) for x in a.clock_saw.split(":"))
+        except ValueError:
+            raise SystemExit(f"--clock-saw {a.clock_saw!r}: want DRIFT:PERIOD_S, e.g. 0.045:30")
+        r = random.Random(a.seed * 7919)  # the step phase and the base offset, by seed
+        a.saw_spec = (d, per * 1000, r.uniform(-300, 300), time.time() * 1000 - r.uniform(0, per * 1000))
+    a.fault_set = {f.strip() for f in a.faults.replace("+", ",").split(",") if f.strip() and f.strip() != "none"}
     if a.fault_set - set(FAULTS):
         raise SystemExit(f"unknown faults {sorted(a.fault_set - set(FAULTS))}; have {FAULTS}")
     # Our bot's flags: --bot-flag, plus any lab grid parameter that is neither ours nor a match setting.
     own = {"seed", "teams", "ticks", "tick_ms", "round_s", "balance", "auction", "opponents", "gap_tol", "map", "faults",
-           "spikes", "bot_ref"}
+           "spikes", "bot_ref", "clock_saw"}
     saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("LAB_PARAM_") and k[10:].lower() in own}
     a.bot_flag_list = arena.bot_flags_from_env_and_args(a.bot_flag)
     os.environ.update(saved)
@@ -892,6 +1093,17 @@ def main() -> int:
                         f"stores_{tag}": m.standing().get("ownedStores", 0)})
         print(f"[{m.label}] our bids: {st['ok']} accepted, {st['refused']} refused ({st['expired']} too late); "
               f"proxy {dict(m.proxy.counts)}")
+        if m.proxy.saw:
+            ss = saw_stats(m.proxy.saw_bids)
+            metrics.update({f"saw_{k}_{tag}": v for k, v in ss.items()})
+            print(f"[{m.label}] host clock: {ss}")
+            (m.out / "saw_bids.json").write_text(json.dumps(m.proxy.saw_bids))
+            clock_opens = [r.get("data") for r in load_log(m.out / "bots" / m.us) if r.get("name") == "clock-open"]
+            if clock_opens:
+                print(f"[{m.label}] clock-open (last): {clock_opens[-1]}")
+    if any(m.proxy.saw for m in matches):
+        allb = [b for m in matches for b in m.proxy.saw_bids]
+        metrics.update({f"saw_{k}": v for k, v in saw_stats(allb).items()})
     for name, _, secs, _ in rows:
         if secs is not None:
             metrics[f"recover_{name.replace('-', '_')}"] = round(secs, 2)
