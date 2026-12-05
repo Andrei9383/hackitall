@@ -12,6 +12,35 @@ import { parseLog } from './parse.mjs'
 
 const run = promisify(execFile)
 
+/** Strategies in every showcase room, as the reference everyone else is compared with; the first is "us". */
+export const SHOWCASE_ANCHORS = ['spice', 'vanilla-gemini-v3', 'vanilla-gemini-v2', 'vanilla-gemini', 'vanilla-opus-v3',
+  'vanilla-opus-v2', 'vanilla-opus']
+
+/**
+ * Splits every registered strategy into showcase rooms of `size` houses (a finals map has 40 stores and 2 per house, so
+ * ~20 houses fit; more would DNQ by construction). The anchors present sit in every room, one seat each; the others are
+ * dealt in sorted order, as evenly as possible, and a room's free seats are filled with the next others in the cycle, so
+ * every strategy plays at least once. Returns lineups ("a:1+b:1…") with "us" first.
+ */
+export function showcaseRooms(names, { size = 20, anchors = SHOWCASE_ANCHORS } = {}) {
+  const all = [...new Set(names.map(n => n.trim()).filter(Boolean))]
+  const anchorsIn = anchors.filter(a => all.includes(a))
+  const rest = all.filter(n => !anchorsIn.includes(n)).sort()
+  const per = size - anchorsIn.length
+  if (rest.length <= per || per <= 0) return [[...anchorsIn, ...rest].map(n => `${n}:1`).join('+')]
+  const count = Math.ceil(rest.length / per)
+  const rooms = []
+  let start = 0
+  for (let r = 0; r < count; r++) {
+    const own = Math.floor(rest.length / count) + (r < rest.length % count ? 1 : 0)
+    const seats = []
+    for (let k = 0; k < per; k++) seats.push(rest[(start + k) % rest.length])
+    start += own
+    rooms.push([...anchorsIn, ...seats].map(n => `${n}:1`).join('+'))
+  }
+  return rooms
+}
+
 export class Sim {
   constructor({ repo, dataDir, log = console.log }) {
     this.repo = repo
@@ -66,19 +95,40 @@ export class Sim {
     return this.builds.get(commit)
   }
 
-  /** Plays the showcase: every strategy on the finals maps, the way the finals are announced. Main's code. */
+  /**
+   * Plays the showcase: every registered strategy on the finals maps, the way the finals are announced, with main's
+   * code. The strategies come from the binary itself (league --list-strategies), so a new one shows up by itself; they
+   * are split into rooms of 20 houses (showcaseRooms). VIZ_SHOWCASE_LINEUP forces one room with that lineup.
+   */
   async playShowcase({ games = Number(process.env.VIZ_SHOWCASE_GAMES || 48), workers = Number(process.env.VIZ_WORKERS || 2) } = {}) {
-    const lineup = process.env.VIZ_SHOWCASE_LINEUP ||
-      'spice:1+vanilla-gemini-v2:2+vanilla-opus-v2:2+vanilla-gemini:2+vanilla-opus:2+sniper:1+whale:1+dumper:1+follower:1+halfres:1+bargain:1+flipper:1+filler:1+monopolist:1+profitmax:1'
     const ticks = process.env.VIZ_SHOWCASE_TICKS || '500'
-    const args = ['--lineup', lineup, '--suite', 'finals40', '--preset', 'finals', '--ticks', ticks, '--games', String(games),
-      '--workers', String(workers), '--game-lines', String(games), '--curve-points', '40', '--seed', '1000']
     this.showcase = { ...this.showcase, status: 'running', label: `showcase · finals40 · T${ticks} · ${games} games (main's code)`, started: Date.now(), error: null }
     try {
       const { bin, cwd } = await this.binary('')
-      const { stdout } = await run(bin, args, { cwd, timeout: 20 * 60_000, maxBuffer: 1 << 28 })
-      const parsed = parseLog(stdout)
-      this.showcase = { ...this.showcase, status: 'done', games: parsed.games, tables: parsed.tables, commit: await this.head(), ended: Date.now() }
+      let rooms = process.env.VIZ_SHOWCASE_LINEUP ? [process.env.VIZ_SHOWCASE_LINEUP] : null
+      if (!rooms) {
+        const { stdout } = await run(bin, ['--list-strategies'], { cwd, timeout: 60_000 })
+        rooms = showcaseRooms(stdout.split('\n'))
+      }
+      const strategies = new Set(rooms.flatMap(l => l.split(/[+,]/).map(e => e.replace(/:\d+$/, ''))))
+      const perRoom = Math.max(1, Math.ceil(games / rooms.length))
+      const label = `showcase · finals40 · T${ticks} · ${perRoom * rooms.length} games · ${strategies.size} strategies` +
+        (rooms.length > 1 ? ` in ${rooms.length} rooms of 20` : '') + " (main's code)"
+      this.showcase = { ...this.showcase, label }
+      const allGames = [], tables = [], roomInfo = []
+      for (const [r, lineup] of rooms.entries()) {
+        const args = ['--lineup', lineup, '--suite', 'finals40', '--preset', 'finals', '--ticks', ticks, '--games', String(perRoom),
+          '--workers', String(workers), '--game-lines', String(perRoom), '--curve-points', '40', '--seed', '1000']
+        const { stdout } = await run(bin, args, { cwd, timeout: 20 * 60_000, maxBuffer: 1 << 28 })
+        const parsed = parseLog(stdout)
+        // game ids must be unique across rooms (the wall and replays look games up by g); each keeps its own replay command
+        for (const g of parsed.games) allGames.push({ ...g, g: g.g + r * perRoom, room: r + 1 })
+        if (parsed.tables[0]) {
+          tables.push(parsed.tables[0])
+          roomInfo.push({ room: r + 1, lineup })
+        }
+      }
+      this.showcase = { ...this.showcase, status: 'done', games: allGames, tables, rooms: roomInfo, commit: await this.head(), ended: Date.now() }
     } catch (e) {
       this.showcase = { ...this.showcase, status: 'failed', error: String(e.stderr || e.message || e).slice(0, 2000) }
     }

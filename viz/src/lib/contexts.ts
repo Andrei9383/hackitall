@@ -4,7 +4,7 @@
 import type { Card, LabState, Run, Table } from './types'
 
 export interface Context {
-  key: string // "<run id>:<table index>" or "showcase:0"
+  key: string // "<run id>:<table index>" or "showcase:<room index>"
   run: Run | null
   card: Card | null
   table: Table
@@ -57,10 +57,15 @@ export function buildContexts(state: LabState): Context[] {
   }
   const sc = state.showcase
   if (sc?.tables?.length) {
-    out.unshift({
-      key: 'showcase:0', run: null, card: null, table: sc.tables[0], label: sc.label || 'showcase',
-      title: 'Showcase (played by this app with main’s code)', when: sc.ended ?? 0, games: sc.gameCount ?? 0,
-    })
+    // one context per room: the rooms share the anchors (spice and the vanilla bots) but not the rest of the field,
+    // so their tables are not merged
+    const n = sc.tables.length
+    out.unshift(...sc.tables.map((table, i) => ({
+      key: `showcase:${i}`, run: null, card: null, table,
+      label: n > 1 ? `showcase room ${sc.rooms?.[i]?.room ?? i + 1}/${n}` : sc.label || 'showcase',
+      title: `Showcase${n > 1 ? ` room ${i + 1} of ${n}` : ''} (played by this app with main’s code)`,
+      when: sc.ended ?? 0, games: table.run?.games ?? Math.round((sc.gameCount ?? 0) / n),
+    })))
   }
   return out
 }

@@ -28,7 +28,8 @@ export interface Run {
 }
 export interface Card { id: number; title: string; status: string; proposer: string; taker: string | null; merge: string; updated: number; branch: string }
 
-export interface Showcase { status: 'idle' | 'running' | 'done' | 'failed'; label: string; error: string | null; started: number | null; ended?: number; commit?: string; gameCount?: number; tables: Table[]; games?: GameLine[] }
+export interface ShowcaseRoom { room: number; lineup: string }
+export interface Showcase { status: 'idle' | 'running' | 'done' | 'failed'; label: string; error: string | null; started: number | null; ended?: number; commit?: string; gameCount?: number; tables: Table[]; rooms?: ShowcaseRoom[]; games?: GameLine[] }
 
 export interface LabState {
   status: { connected: boolean; lastPoll: number | null; error: string | null; server: string | null }
@@ -37,7 +38,7 @@ export interface LabState {
 
 /** One game from league --game-lines. */
 export interface GameLine {
-  g: number; seed: number; map: string; t: number; replay: string
+  g: number; seed: number; map: string; t: number; replay: string; room?: number
   h: { s: string; sc: number; r: number; d?: boolean; st: number; a: number; rv: number; rt: number; c?: number[] }[]
   au: [number, number, number][] // [zones, winner house index or -1, price]
   ct?: number[]
