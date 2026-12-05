@@ -28,7 +28,8 @@ Applying the robust fit to the walk too (scope 0) removes the rest of the allin 
 
 Code: `bot/internal/spice/auction_ladder.go` (`ladder.stats(floor)`, `fitLogLog`, `upperQuartile`, `robustFit`,
 `rivalBidModel(..., amt)`), `params.go` (`LadderFitFloor`, `LadderFitScope`), `bot/params/default.json` (0, 0). Tests:
-`bot/internal/spice/ladderfit_test.go`. Diagnostic test: `trace113_test.go` (skipped unless `C113_TRACE=1`). Tools in
+`bot/internal/spice/ladderfit_test.go`. The diagnostic test `trace113_test.go` and the variant presets were removed
+from the branch after review; they are at commit 3863b18 (see Reproduce). Tools in
 `team/reports/113/`: `tails113.py` (lists the games where one entry ends far below the other, with replay commands),
 `classify113.py` (replays both arms with `--bid-log` and labels each game), `identity_check.py`.
 
@@ -95,6 +96,14 @@ floor is inert; the robust fit drops the leftovers (8 contested + 6 leftover win
 robust within 10 %); scope semantics; fewer than 4 contested wins → not used; in a sale world, scope 1 leaves the cap
 alone and lifts the decisive bid above the market while the raw fit shades below it. `cd bot && go test ./...` passes.
 
+**Scope fix after review.** As first submitted, `ladderRivalBid` always told `rivalBidModel` "decisive bid", so with
+`ladderPrice` 0 scope 1 also moved the cap: there the cap prices the alternatives through `v2Rivals` (v2Cap's
+fallback and `ladderPrices` with walk 0), and scope 2 never applied. `v2Rivals` now takes `amt`: `v2Best` (the
+decisive bid, also used by the whale flag) passes true, the two cap paths pass false. Nothing changes with floor 0
+(`robustFit` ignores `amt`), nor for ladder-sq-v2 (walk 2: its cap never reaches those paths); see the identity run
+below. `TestLadderFitScopeWithoutWalk` pins it (ladderPrice 0: scope 1 leaves the cap and the alternatives' prices
+as with floor 0; scope 2 moves them; it fails on the old call sites).
+
 ## 4. Identity (lab #7189, a496e1e = the code of every later commit on this branch)
 
 `team/reports/113/identity_check.py --base 66feb34 --games 32 --seed 113500 --ticks 500`. Main 66feb34 vs card/113 with
@@ -139,7 +148,7 @@ ladder-sq-v2 vs **ladder-sq** (#7194 finals40, #7195 likely):
 | all rooms | **+0.7 [+0.2, +1.2]** | | +0.1 [-0.4, +0.7] | |
 
 vs **main** (`--baseline spice`). ladder-sq-v2: #7196 finals40, #7197 likely. ladder-sq for reference: #7198, #7199.
-Scope 0 (`c113-f10.json`): #7213, #7214.
+Scope 0 (`c113-f10.json`, at 3863b18): #7213, #7214.
 
 | room | v2 finals40 | tails | ladder-sq finals40 | tails | scope 0 finals40 | tails |
 |---|---|---|---|---|---|---|
@@ -175,7 +184,7 @@ that is what spice needs. In likely, against covaliu, it overpays: ladder-sq's l
 
 ### 5.4 Allin with other constants (finals40, seed 113400, T=500)
 
-Two allin variants made only for this check (`bot/params/zoo/c113-allin-mild.json`: top 15 %, topShare 0.7, leftover
+Two allin variants made only for this check (at commit 3863b18: `bot/params/zoo/c113-allin-mild.json`: top 15 %, topShare 0.7, leftover
 0.2; `c113-allin-wide.json`: top 40 %, topShare 0.6, first 0.9, lead 0.4-1.2 s), plus the stock allin.
 
 | run | us vs base | control | allin-mild (tails) | allin-wide (tails) | allin (tails) | all rooms |
@@ -240,15 +249,19 @@ above are the fair comparison.
 ```
 cd bot && go test ./...                                   # unit tests, incl. ladderfit_test.go
 python3 team/reports/113/identity_check.py --base 66feb34 --games 32 --seed 113500 --ticks 500
+python3 team/reports/113/identity_check.py --base 3863b18 \
+    --us spice+spice@bot/params/ladder-sq.json+spice@bot/params/ladder-sq-v2.json  # the scope fix changes nothing
 python3 arena/gauntlet.py --us spice@bot/params/ladder-sq-v2.json --baseline spice@bot/params/ladder-sq.json \
     --rooms control,allin,rusher,covaliu,covaliu-notoken,gta67,faulty-timeout --suite finals40 --ticks 500,400 \
     --games 128 --seed 113200                             # on the lab: lab submit 113 --run league ...
 python3 team/reports/113/tails113.py --us spice@bot/params/ladder-sq.json --baseline spice --rooms allin \
     --suite finals40 --seed 86000 > tails.txt && python3 team/reports/113/classify113.py tails.txt --rooms allin
+git checkout 3863b18   # the trace test and the variant presets below live only there
 C113_TRACE=1 C113_LINEUP='spice@/abs/bot/params/ladder-sq.json:1+vanilla-gemini-v2:5+allin:4+vanilla-opus-v2:1+vanilla-gemini:3+vanilla-opus:2+creeper:1+profitmax:1+scavenger:1+sniper:1' \
     C113_SEED=41 C113_GAME=20 go test ./internal/spice -run TestTrace113 -v    # (in bot/) the g20 trace
 ```
 
-Variant files used only for this card: `bot/params/c113-f05.json`, `c113-f10.json` (scope 0), `c113-f10-amt.json`
+Variant files used only for this card, removed from the branch after review and kept at commit 3863b18
+(`git show 3863b18:<path>`): `bot/params/c113-f05.json`, `c113-f10.json` (scope 0), `c113-f10-amt.json`
 (= ladder-sq-v2), `c113-f10-walk.json` (scope 2), `c113-f25.json`; `bot/params/zoo/c113-allin-mild.json`,
-`c113-allin-wide.json`.
+`c113-allin-wide.json`. Scope 0 is `{"ladderPrice": 2, "rivalCond": 2, "ladderFitFloor": 0.1}`.

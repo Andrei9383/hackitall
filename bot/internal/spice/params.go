@@ -353,8 +353,9 @@ type Params struct {
 	// stores nobody contested (taken at about the minimum bid) say nothing about what a contest for a store costs,
 	// and in log space one 4-coin win pulls the fit down as hard as a 40k one holds it up. With fewer than 4 wins
 	// left the fit is not used (auction v2's bid applies). 0 = every win above 1 coin, as before.
-	// LadderFitScope: where that fit applies: 0 = everywhere, 1 = the decisive bid only (v2Rivals, so v2Amount's
-	// win probability), 2 = the ladder walk only (the alternatives' prices, so the cap).
+	// LadderFitScope: where that fit applies: 0 = everywhere, 1 = the decisive bid only (v2Best, so v2Amount's
+	// win probability), 2 = the alternatives' prices only (so the cap: the ladder walk, or v2Rivals from v2Cap /
+	// ladderPrices when ladderPrice is 0). Holds with any ladderPrice.
 	LadderFitFloor float64 `json:"ladderFitFloor"`
 	LadderFitScope int     `json:"ladderFitScope"`
 

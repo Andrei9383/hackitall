@@ -628,8 +628,9 @@ type rivalBid struct {
 
 // v2Rivals: the predicted bid of every rival that can still buy, on store st (descending). A rival's price per
 // customer is its own median, else the room's; before any round closed, 0.35 x H x pi (at most 0.45 x the
-// starting cash).
-func (s *Spice) v2Rivals(o *core.Obs, ix *index, v *auctionView, st *core.Store, H, pi float64) []rivalBid {
+// starting cash). amt: the caller is the decisive bid (v2Best), not the price of an alternative store (the cap);
+// only ladderFitScope tells the two apart (card #113).
+func (s *Spice) v2Rivals(o *core.Obs, ix *index, v *auctionView, st *core.Store, H, pi float64, amt bool) []rivalBid {
 	w := s.v2State()
 	q := s.m.expectedCustomers(ix, st, v.closed)
 	room := s.v2RoomMedian(o, v, w)
@@ -653,7 +654,7 @@ func (s *Spice) v2Rivals(o *core.Obs, ix *index, v *auctionView, st *core.Store,
 			cash = float64(t.Balance)
 		}
 		rb := rivalBid{name: t.Name, cash: cash}
-		if b, seen, ok := s.ladderRivalBid(t, w.ppc[t.Name], room, q); ok { // card #78 C2
+		if b, seen, ok := s.ladderRivalBid(t, w.ppc[t.Name], room, q, amt); ok { // card #78 C2
 			rb.bid, rb.seen = math.Min(b, cash), seen
 			out = append(out, rb)
 			continue
@@ -766,7 +767,7 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 			a.price = math.Max(minBid, p) // card #78 C1
 		} else if s.ladderModelNow().rival != 0 {
 			// card #78 C2: the rival model lives in v2Rivals
-			if rs := s.v2Rivals(o, ix, v, a.st, H, a.pi); len(rs) > 0 {
+			if rs := s.v2Rivals(o, ix, v, a.st, H, a.pi, false); len(rs) > 0 { // an alternative's price: the cap
 				a.price = math.Max(minBid, rs[0].bid)
 			}
 		} else if len(rivalMeds) > 0 {
@@ -889,7 +890,7 @@ func (s *Spice) v2Best(o *core.Obs, ix *index, v *auctionView, r *core.Round, st
 	H := s.v2Horizon(o)
 	worth, _ := s.v2Worth(o, ix, v, st)
 	worth = math.Max(worth, float64(cap))
-	rs := s.v2Rivals(o, ix, v, st, H, s.v2Pi(ix, v, st))
+	rs := s.v2Rivals(o, ix, v, st, H, s.v2Pi(ix, v, st), true) // the decisive bid
 	var contest []rivalBid
 	for _, x := range rs {
 		if x.name == r.Leader || x.cash < float64(base) {

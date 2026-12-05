@@ -127,7 +127,7 @@ func TestLadderFitFloorDecisiveBid(t *testing.T) {
 		v := s.auctionView(o, ix)
 		q := s.m.expectedCustomers(ix, ix.store[1], v.closed)
 		s.ladderState().wins = pollutedWins(30_000 / q)
-		rs := s.v2Rivals(o, ix, &v, ix.store[1], s.v2Horizon(o), s.v2Pi(ix, &v, ix.store[1]))
+		rs := s.v2Rivals(o, ix, &v, ix.store[1], s.v2Horizon(o), s.v2Pi(ix, &v, ix.store[1]), true)
 		cap = s.bidCap(o, ix, &v, &o.Open[0])
 		return s.v2Amount(o, ix, &v, &o.Open[0], nil, 1, cap, 1), cap, rs[0].bid
 	}
@@ -144,5 +144,60 @@ func TestLadderFitFloorDecisiveBid(t *testing.T) {
 	}
 	if robAmt < 30_000 && robAmt < robCap {
 		t.Errorf("without the leftovers the decisive bid %d should clear the market 30,000 (cap %d)", robAmt, robCap)
+	}
+}
+
+// The scopes hold without the ladder walk too (ladderPrice 0): then the cap prices the alternatives through
+// v2Rivals (v2Cap's fallback, ladderPrices' walk 0), which must count as "not the decisive bid". Scope 1 leaves
+// the cap as with floor 0 and moves only the decisive bid's prediction; scope 2 the other way round.
+func TestLadderFitScopeWithoutWalk(t *testing.T) {
+	type out struct {
+		cap        int64
+		amt, other float64           // top predicted rival bid for the decisive bid / for an alternative's price
+		alts       map[int64]float64 // the cap's price of every store still for sale (ladderPrices, walk 0)
+	}
+	run := func(params string) out {
+		s := mustNew(t, params)
+		o := saleWorld(1)
+		ix := newIndex(o)
+		v := s.auctionView(o, ix)
+		q := s.m.expectedCustomers(ix, ix.store[1], v.closed)
+		s.ladderState().wins = pollutedWins(30_000 / q)
+		H, pi := s.v2Horizon(o), s.v2Pi(ix, &v, ix.store[1])
+		return out{cap: s.bidCap(o, ix, &v, &o.Open[0]),
+			amt:   s.v2Rivals(o, ix, &v, ix.store[1], H, pi, true)[0].bid,
+			other: s.v2Rivals(o, ix, &v, ix.store[1], H, pi, false)[0].bid,
+			alts:  s.ladderPrices(o, ix, &v, s.ladderModelNow())}
+	}
+	same := func(a, b map[int64]float64) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for k, x := range a {
+			if b[k] != x {
+				return false
+			}
+		}
+		return true
+	}
+	raw := run(`{"rivalCond": 2}`)
+	s1 := run(`{"rivalCond": 2, "ladderFitFloor": 0.1, "ladderFitScope": 1}`)
+	s2 := run(`{"rivalCond": 2, "ladderFitFloor": 0.1, "ladderFitScope": 2}`)
+	if raw.amt != raw.other || raw.amt > 15_000 {
+		t.Fatalf("setup: floor 0 predicts %.0f / %.0f (want the same, far under the 30,000 market)", raw.amt, raw.other)
+	}
+	if s1.cap != raw.cap || s1.other != raw.other || !same(s1.alts, raw.alts) {
+		t.Errorf("scope 1 without the walk moved the cap's prices: cap %d vs %d, alternative %.0f vs %.0f, prices %v vs %v",
+			s1.cap, raw.cap, s1.other, raw.other, s1.alts, raw.alts)
+	}
+	if same(s2.alts, raw.alts) {
+		t.Errorf("scope 2 without the walk must move the cap's prices: %v", s2.alts)
+	}
+	if math.Abs(s1.amt-30_000) > 3_000 {
+		t.Errorf("scope 1: decisive prediction %.0f, want the contested fit (~30,000)", s1.amt)
+	}
+	if s2.amt != raw.amt || math.Abs(s2.other-30_000) > 3_000 {
+		t.Errorf("scope 2 without the walk: decisive %.0f (want %.0f), alternative %.0f (want ~30,000)",
+			s2.amt, raw.amt, s2.other)
 	}
 }

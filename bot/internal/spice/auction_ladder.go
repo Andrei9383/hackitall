@@ -438,8 +438,9 @@ func fitPhase(x, p, y []float64) (a, b, c float64, ok bool) {
 
 // rivalBidModel: one rival's bid on a store (q customers) under rival model `model`, given its store count and
 // cash; ok = false when the model has too little data (auction v2's bid applies). ownMed = the median of its
-// own prices per customer (0 = none; all made before it held a store). amt: asked by v2Rivals (the decisive
-// bid's win probability), not by the ladder walk (LadderFitScope).
+// own prices per customer (0 = none; all made before it held a store). amt: asked for the decisive bid's win
+// probability (v2Best via v2Rivals), not for an alternative store's price (the ladder walk, or v2Rivals from the
+// cap's paths when ladderPrice is 0); only LadderFitScope reads it.
 func (s *Spice) rivalBidModel(model int, name string, stores int, cash, ownMed, room, q float64, amt bool) (bid float64, ok bool) {
 	if q <= 0 {
 		return 0, false
@@ -504,7 +505,7 @@ func (s *Spice) rivalBidModel(model int, name string, stores int, cash, ownMed, 
 }
 
 // robustFit: whether the room fit without the uncontested wins applies here (LadderFitFloor, LadderFitScope; amt =
-// asked by v2Rivals rather than by the ladder walk).
+// asked for the decisive bid rather than for an alternative's price).
 func (s *Spice) robustFit(amt bool) bool {
 	if s.p.LadderFitFloor <= 0 {
 		return false
@@ -519,13 +520,13 @@ func (s *Spice) robustFit(amt bool) bool {
 }
 
 // ladderRivalBid is the hook in v2Rivals: a rival's predicted bid under the model in force; ok = false keeps
-// auction v2's.
-func (s *Spice) ladderRivalBid(t *core.Team, own []float64, room, q float64) (bid float64, seen, ok bool) {
+// auction v2's. amt: see rivalBidModel.
+func (s *Spice) ladderRivalBid(t *core.Team, own []float64, room, q float64, amt bool) (bid float64, seen, ok bool) {
 	m := s.ladderModelNow()
 	if m.rival == 0 {
 		return 0, false, false
 	}
-	bid, ok = s.rivalBidModel(m.rival, t.Name, t.Stores, float64(t.Balance), median(own), room, q, true)
+	bid, ok = s.rivalBidModel(m.rival, t.Name, t.Stores, float64(t.Balance), median(own), room, q, amt)
 	return bid, len(own) > 0, ok
 }
 
@@ -551,7 +552,7 @@ func (s *Spice) ladderPrices(o *core.Obs, ix *index, v *auctionView, m ladderMod
 		}
 		it := item{id: x.ID, q: s.m.expectedCustomers(ix, x, v.closed), pi: s.v2Pi(ix, v, x), open: open[x.ID]}
 		if m.walk == 0 {
-			if rs := s.v2Rivals(o, ix, v, x, H, it.pi); len(rs) > 0 {
+			if rs := s.v2Rivals(o, ix, v, x, H, it.pi, false); len(rs) > 0 { // the cap's prices
 				it.top = rs[0].bid
 			}
 		}
