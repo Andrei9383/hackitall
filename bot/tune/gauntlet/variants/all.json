@@ -1,0 +1,1 @@
+{"ladderPrice": 2, "rivalCond": 2, "ladderFitFloor": 0.1, "ladderFitScope": 1, "topLiftFrac": 0.75, "slot2Fill": true, "cheapPartnerFrac": 0.15, "domLiftMax": 0.95, "domRatioLo": 2, "domRatioHi": 4, "domKeepRatio": 3, "domFullBid": true, "domFirstLeadMs": 700}

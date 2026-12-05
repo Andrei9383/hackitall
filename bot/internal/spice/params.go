@@ -618,12 +618,10 @@ func DefaultParams() Params {
 		ScarceBusyPremium:  2,
 		ScarceMaxPremium:   6,
 
-		DomLiftMax:     0.95, // card #131 (team/reports/trial/dominant-store.md): on by default
-		DomRatioLo:     2,
-		DomRatioHi:     4,
-		DomKeepRatio:   3,
-		DomFullBid:     true,
-		DomFirstLeadMs: 700,
+		// card #142 scratch: #131 off by default (= main) so every opponent built on spice's defaults stays main's;
+		// the gauntlet switches it on per variant (bot/tune/gauntlet/variants/c131.json).
+		DomRatioLo: 2,
+		DomRatioHi: 4,
 
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
