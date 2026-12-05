@@ -1,21 +1,24 @@
 # Sunday gauntlet (card #139): one fixed test over every real field, the merge set, the full tune
 
-**Status (2026-12-06 ~00:50):** Phase B is decided (waves 1-2). Waves 3-4 (card #143's rooms, the 35-room
-confirmation of the merge set) and the #137 stress test are queued; Phase C (12 searches) was submitted at ~00:40 on
-the main session's GO. Sections 3.3, 4 and 5 are updated when they land.
+**Status (2026-12-06 ~01:50):** the merge set is decided and verified: #131 (gated, merged), #137 (merged), #143
+(merged), #147 = I18 with its scarcity gate (check passed, waiting for approval). Phase C: 8 searches running
+(section 4); the tuned candidates are validated against the merge set when they finish.
 
 ## Recommendation
 
 Merge set, in this order:
-1. **#131** as it is on card/131 @0bc8b4d (the dominant-store rule ON, `c131-dom-gl`: ramp from rho 1.25).
-2. **I18**: ladder-sq-v2 as the default. The diff is ready on branch `sunday-i18-defaults` (a9390f9, no card
-   yet): `ladderPrice 2, rivalCond 2, ladderFitFloor 0.1, ladderFitScope 1` in `DefaultParams()` and
-   `default.json`; `ladder-off.json` / `ladder-sq.json` made explicit; the ladder tests state the parameters they
-   need. `go test ./...` passes. Check: on that branch `base` plays exactly as main + the i18 overlay in 28 of 30
-   gauntlet episodes; the other 2 are the `div` rooms, whose spice snapshots are partial overlays and so pick up
-   the new defaults too (true of every default change, #131's included).
-3. **#137** only after its live checks (section 5). In the sim it is bit-identical to main at the league's network
-   defaults.
+1. **#131**, merged at 2ae37a3 (the dominant-store rule ON, `c131-dom-gl`: ramp from rho 1.25), with review
+   #425's gate: the 700 ms early first bid only at rho >= 3 (`domLeadRatio 3`). Re-check of the gated version
+   (section 3.5): +17.10 % [+13.29, +20.91] on the 18 rooms where rho 1.25-2 matters, ALL-x +0.58*, m3 +259 %, no
+   room loss; gated = ungated (+0.03 +- 0.04).
+2. **I18 = card #147**: ladder-sq-v2 as the default (`ladderPrice 2, rivalCond 2, ladderFitFloor 0.1,
+   ladderFitScope 1` in `DefaultParams()` and `default.json`; `ladder-off.json` / `ladder-sq.json` made explicit;
+   the ladder tests and claims97's guard-cap test state the parameters they need), **with the scarcity gate
+   `ladderMinSph 1.75`** (the ladder off on maps with fewer than 1.75 stores per house: section 3.4). Gated I18
+   on #131: +1.73 % [+0.85, +2.61] over 35 rooms, no room loss. Merges after #131 (check#9236 passed on main with
+   #131 and #137). Default changes also move the `div` rooms' spice snapshots (partial overlays on the defaults).
+3. **#137**, merged (4eebb64). In the sim it is bit-identical to main at the league's network defaults; under a
+   700 ms skew its failsafe beats the old rule by 4.65 % (section 5).
 4. **#143** (zoo only) any time. It changes the trialfield families (Regular's tick-0 price, R-based price
    curves), so tf/s1/s2 rooms move with it.
 
@@ -396,7 +399,18 @@ and 26-store maps play without the ladder, the 40-store maps with it. Checked: `
 the gated arm is bit-identical to ladder-off on every scarce episode (scrim maps, 1.0-1.5) and to ladder-sq-v2 on
 every other one (2.0, 3.0).
 
-PENDING_GATE
+**4. Gauntlet re-check of the gate** (tune#9135-9142, `sunday-all.json` = 35 rooms, fresh seeds 139731-139736 at
+T=500 and 139741 at T=400/600, every arm on top of #131 dom-gl, reference = no I18):
+
+| arm | T=500 (n=840) | ALL-x | T=400 (n=140) | T=600 (n=140) | room losses | verdict |
+|---|---|---|---|---|---|---|
+| I18 ungated (`ladderMinSph 0`) | +1.52 [+0.61, +2.43] | +1.65 [+0.65, +2.65] | +3.03 [+0.70, +5.36] | +2.61 [+0.27, +4.95] | none (sunday-scrim -5.9, n=24) | ACCEPT |
+| **I18 gated (`ladderMinSph 1.75`, #147)** | **+1.73 [+0.85, +2.61]** | +1.88 [+0.91, +2.85] | +3.28 [+1.17, +5.39] | +2.78 [+0.65, +4.91] | none | **ACCEPT** |
+
+Gated vs ungated: +0.20 [-0.01, +0.41]. The gate fires on v2/sunday-scrim (+6.3 vs ungated) and on the episodes
+with 23+ houses or maps under 35 stores in div/finals40, lik/covaliu, lik/mixed, lik/ra7van (all within ±1 %, n.s.);
+everywhere else the two arms are bit-identical. DNQ 0 in every arm. #147 (I18 defaults + the gate) is resubmitted
+on main with #137 (check#9146); it merges after #131.
 
 #### wave 3 (card #143's rooms): summary vs base (paired total-score change %, 95 % CI)
 
@@ -484,7 +498,23 @@ PENDING_GATE
 | v2/sunday-sniper | 24 | +5.32 [+0.08, +10.55] **win** | +5.89 [+1.32, +10.47] **win** | +0.00 [+0.00, +0.00] | +5.32 [+0.08, +10.55] **win** |
 
 
-## 4. The full-compute tune (prepared; launches when the main session confirms)
+### 3.5 #131 after review #425 (the domLead gate) and #148
+
+**Gated #131** (card/131 @2ae37a3: `domLeadRatio 3`, the early first bid only on strong dominance) merged into the
+scratch with main's defaults kept; identity: base still = main, the ungated variant (`domLeadRatio 1`) = the old
+c131gl, 36 episodes. Re-check vs main on `recheck131.json` (the 18 rooms where rho 1.25-2 matters: div x2, tf x7,
+m3 x2, s1, s2, v2 x5), T=500, n=768 (tune#9148-9153):
+
+| | overall | ALL-x | m3 | tf | div | s1 / s2 / v2 | room losses | DNQ |
+|---|---|---|---|---|---|---|---|---|
+| gated #131 vs main | **+17.10 [+13.29, +20.91]** | +0.58 [+0.15, +1.01] | +258.6 % (rank 3.93 -> 1.00) | +1.08* (g3-bench +4.96*) | +0.04 | +1.4 / 0 / -0.01 | none | 0 |
+| gated vs ungated | +0.03 +- 0.04 | +0.03 +- 0.05 | 0 | | | | | |
+
+**#148** (top1SealedCap, off by default): card/148 @17a8a95 at its defaults is bit-identical to its merge base
+(main with #137 + #131 @0bc8b4d) in 70 of 70 episodes over the 35 rooms (score, rank, stores). It merged the
+ungated #131 and needs a sync with main before review.
+
+## 4. The full-compute tune (Phase C)
 
 **Base:** `bot/tune/gauntlet/base-sunday.json` on card/142 (40c7eed) = main + #131 dom-gl + I18 (and #137, sim
 neutral, and #143's zoo), the merge set as one full parameter file (the search needs every dimension's start
@@ -547,6 +577,19 @@ A tuned file ships only if it passes A1/A2/A3 against `base-sunday.json` on the 
 positive too (m3 alone must not carry it). It then goes in as a parameter file on a review card (update
 `DefaultParams()` together with `params/default.json`, because a test keeps them equal), followed by an RC
 rehearsal. With tonight's queue, plan about 3h15m from submit to the validation result.
+
+**Launched** (main session's GO, 00:40):
+- tune#9079-9083: seeds 13901-13905, 8 cores, base `base-sunday.json` at 40c7eed (#131 ungated + I18 ungated).
+- tune#9084-9090 (seeds 13906, 13907, 13911, 13912, 13921-13923) were cancelled while still queued, so the I18
+  scarcity check (section 3.4) and the gated-#131 re-check (3.5) could run first.
+- tune#9154-9156: seeds 13906, 13907 (8 cores) and 13911 (6 cores), `--time-limit 2h20m`, base
+  `base-sunday-g.json` at 00735f3+ = the merge set as one file (#131 gated: `domLeadRatio 3`; I18 gated:
+  `ladderMinSph 1.75`).
+- The search space has `domRatioLo` (1.1-2.0) and `ladderFitFloor`; not `domFirstLeadMs`, `domLeadRatio` or
+  `ladderMinSph`.
+
+**Validation** (step 4) uses `base=tune/gauntlet/base-sunday-g.json` (the merge set), fresh seeds, all 35 rooms at
+T=400/500/600, the same acceptance rule.
 
 PENDING_TUNE
 
