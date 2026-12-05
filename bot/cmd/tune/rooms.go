@@ -56,6 +56,8 @@ func finalsRooms() []*Room {
 			"sniper:1+whale:1+dumper:1+follower:1+halfres:1+bargain:1+flipper:1+filler:1+ref:1", 3},
 		{"strong", "vanilla-gemini-v3:4+vanilla-gemini-v2:4+vanilla-opus-v3:4+vanilla-opus-v2:4+vanilla-gemini:2+vanilla-opus:1", 3},
 		{"shark", "whale:5+sniper:5+filler:5+vanilla-gemini:4", 1.5}, // aggressive bidders
+		// rival team covaliu's public bot (card #75): 4 sealed 66k snipers on the top stores, token bids elsewhere
+		{"covaliu", "covaliu:4+vanilla-gemini-v3:3+vanilla-gemini-v2:3+vanilla-opus-v3:3+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
 		{"adversarial", "kamikaze:2+blitz:2+pebble:2+cornerer:2+unpriced:2+vanilla-gemini-v2:5+vanilla-opus-v2:4", 1},
 		{"selfplay", "spice:19", 0.5},
 	}
