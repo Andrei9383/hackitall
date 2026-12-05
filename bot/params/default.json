@@ -125,5 +125,9 @@
   "roomLiveOnly": false,
   "endgameKeep": false,
   "sealFloorMu": 0,
-  "topLiftFrac": 0
+  "topLiftFrac": 0,
+  "premSwitch": true,
+  "scarceOfferPremium": 1,
+  "scarceBusyPremium": 2,
+  "scarceMaxPremium": 6
 }
