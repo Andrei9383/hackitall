@@ -27,7 +27,8 @@ team/reports/noise/analyze.py and overpay.py turn logs into the tables below.
    +7.9 % (total, one room): fresh seeds give +2.5..+4.8 % over 21 rooms x 32 games (interval includes 0) and
    +6.2..+8.7 % in control over 128 games; on the likely maps -3.0 % (T=50) to +2.6 % (T=500), not significant.
 6. **Real engine A/A** (same commit, same seed, map and roster, two runs): per-seed differences +0.2 %, -6.8 %,
-   +3.3 % (3 pairs so far; more running), sigma ~5 % per match from timing alone, vs exactly 0 in the sim.
+   +3.3 %, +2.0 % (4 pairs; 81005-81008 still running), sigma ~4.5 % per match from timing alone (95 % range
+   2.5-17 %), vs exactly 0 in the sim; in one pair our rank went 1 -> 3 with nothing changed.
 7. **Faulty rivals**: spice never pays more than it could know was needed (provable overpay 0 in 1,500+ won
    rounds; with no rival able to bid it pays the minimum). But against crashed / one-store / no-serve / timeout bots
    its overpay vs the runner-up bid nearly doubles (21k -> 38-42k per game on finals40), and 8-10 % of its stores
@@ -128,10 +129,12 @@ params=bot/params/default.json, arm B params=bot/params/default-aa.json (byte-id
 | 81001 | finals40-09 | 665,530 | 666,758 | +0.2 % | 1/1 | yolo-cpu / rtx5070-cpu |
 | 81002 | finals40-10 | 2,195,725 | 2,047,262 | -6.8 % | 1/1 | rtx5070-cpu / yolo-cpu |
 | 81003 | finals40-11 | 1,150,043 | 1,188,223 | +3.3 % | 1/1 | yolo-cpu / yolo-cpu |
+| 81004 | finals40-12 | 949,449 | 968,696 | +2.0 % | 1/3 | laptop-cpu / server-1 |
 
-(sim#4972-4977; seeds 81004-81008 re-queued as sim#6026-6035 after the #75/#76 benchmarks, see the card thread.)
-sigma of the per-seed relative difference ~5 % (3 pairs: a rough figure; its 95 % range is roughly 2.7-32 %).
-Pure timing noise on the engine is therefore of the same order as a surgical change's whole per-game spread in the
+(sim#4972-4977 on d0426ee, sim#6026/6027 on f3e04a2; 81005-81008 are sim#6028-6035, queued after the #75/#76
+benchmarks. A fifth, cross-commit pair: sim#4978, seed 81004 on d0426ee, scored 978,132 vs 949,449 on f3e04a2.)
+Mean -0.3 %, sigma of the per-seed relative difference 4.5 % (4 pairs: its 95 % range is 2.5-17 %).
+Pure timing noise on the engine (MDE from timing alone: 4.4 % at 8 matches, 3.1 % at 16) is therefore of the same order as a surgical change's whole per-game spread in the
 sim, and it adds to the change's own heterogeneity: for a real-engine A/B take sigma ~ sqrt(sigma_sim^2 + 5 %^2)
 at best. #66's 8 real-engine pairs of a real change (default vs all-v2-off) had sigma 31 %: an 8-match A/B on the
 engine resolves ~31 %, 16 matches ~22 %. Use the engine for fidelity and breakage, the sim for effect sizes.
@@ -231,7 +234,7 @@ bid late in earlier rounds, and decay liveness only on rivals that never bid in 
   "a rival that has not bid in K rounds" as a feature for the auction (proposal above).
 
 Risks: all sim numbers inherit the zoo's realism; the faulty variants model the failure modes of the paper, not
-measured behaviour of Sunday's field. The real-engine A/A rests on 3 pairs so far.
+measured behaviour of Sunday's field. The real-engine A/A rests on 4 pairs so far.
 
 ## Files
 
