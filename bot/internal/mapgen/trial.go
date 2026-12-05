@@ -1,0 +1,63 @@
+package mapgen
+
+import (
+	"math"
+	"math/rand"
+
+	"hackitall/bot/internal/core"
+	"hackitall/bot/maps"
+)
+
+// Card #128: the organizers' trial server (2026-12-05) and a recipe of its shape.
+//
+// These entries are selectable by name or tag (league --suite trial) but are NOT part of Suite() / "all": the
+// catalogue, bot/maps/suite and every result that rotates through "all" stay as they were.
+//
+//   - trial         t40a + t40c: the two 40-store, 20-house maps the trial games were played on (500 ticks, max 2)
+//   - trial-default the trial's Default game (= bot/maps/default.json; played with max 1 store, 300 ticks)
+//   - trial-edge    m2 + m3: two other 40-store maps on the trial server that no exported game used (3 drills at
+//     1/5/7 with 8 zones of 6 stores; 70 zones, 69 of them 20-people monopolies/duopolies)
+//   - triallike     a generator recipe matching t40a/t40c (new random instance per variant)
+//
+// The fixed trial maps are the same for every variant: the league's variety comes from seats and seeds.
+func trialEntries() []SuiteMap {
+	fixed := func(file string) func(int64) core.MapDef {
+		t, ok := maps.TrialByFile(file)
+		if !ok {
+			panic("mapgen: no trial map " + file)
+		}
+		return func(int64) core.MapDef { return t.Map }
+	}
+	return []SuiteMap{
+		{Name: "trial-t40a", Tags: []string{"trial", "trial-all"},
+			Desc:     "organizers' trial map 'T Forty A': 40 stores, 12 zones (350–760), 78/22 % 1/2-zone, 7 drills 18–24, cap/d 1.25",
+			Stresses: "the real thing: the shape of Sunday's maps", Build: fixed("t40a")},
+		{Name: "trial-t40c", Tags: []string{"trial", "trial-all"},
+			Desc:     "organizers' trial map 'T Forty Std C': 40 stores, 12 zones (360–700), 82/18 % 1/2-zone, 7 drills 19–26, cap/d 1.25",
+			Stresses: "the real thing: a second draw of the same generator", Build: fixed("t40c")},
+		{Name: "trial-default", Tags: []string{"trial-default", "trial-all"},
+			Desc:     "the trial's Default game map (identical to bot/maps/default.json)",
+			Stresses: "trial game 1 (max 1 store, 300 ticks)", Build: fixed("default-trial")},
+		{Name: "trial-m2", Tags: []string{"trial-edge", "trial-all"},
+			Desc:     "40-store map found on the trial server, never played: 8 zones × 6 stores (60–1010 people), 3 drills at 1/5/7, cap/d 0.75, shelves 30–3220",
+			Stresses: "tiny wholesale prices (reservation ≈ 13), contested supply, huge shelf spread", Build: fixed("m2")},
+		{Name: "trial-m3", Tags: []string{"trial-edge", "trial-all"},
+			Desc:     "40-store map found on the trial server, never played: 70 zones, 69 of 20 people, one of 1,040 with a single store, stores in 1–4 zones, shelves 20–790",
+			Stresses: "one super-store worth more than the rest of the map; DNQ risk in an auction of crumbs", Build: fixed("m3")},
+		{Name: "trial-like", Tags: []string{"triallike"},
+			Desc:     "generator recipe of the trial maps: 40 stores, ~12 zones of ~4, 80/20 % 1/2-zone, ~6,300 people (±8 % per variant, zones ±40 %), shelf = largest zone's population, 7 drills @ 22 ± 20 % with capacity independent of price (±20 %), cap/d 1.25",
+			Stresses: "many instances of Sunday's most likely shape", Build: trialLike},
+	}
+}
+
+// trialLike follows what t40a/t40c show (arena/trial/compare.py): the organizers' generator with 40 stores, where
+// unlike Default (and our org/finals40 recipes) a drill's capacity does not follow its price, and a shelf is
+// exactly the population of the store's largest zone.
+func trialLike(v int64) core.MapDef {
+	rng := rand.New(rand.NewSource(suiteSeed("trial-like", v)))
+	pop := int(math.Round(6300*(1+0.08*(2*rng.Float64()-1))/10) * 10)
+	return BuildSpec("trial-like", Spec{Stores: 40, TargetPerZone: 4, ZonesPerStore: []float64{0.8, 0.2},
+		Population: pop, PopVariation: 0.40, ShelfMode: "zonepop-exact", ShelfMin: 20, ShelfMax: 1 << 30,
+		Drills:       []DrillGroup{{Count: 7, Price: 22, PriceVar: 0.2, CapShare: 1, CapMode: "jitter"}},
+		CapacityMult: 1.25 * core.DefDemandPerCustomer / 1.66}, rng.Int63())
+}

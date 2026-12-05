@@ -1,0 +1,730 @@
+{
+ "name": "trial-m3",
+ "stores": [
+  {
+   "name": "Mirage Caravan Market VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Yucca Caravan Market VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Gazelle Supply Counter VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Nomad Water Market VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Duneshade Dry Goods VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Ironwood Outfitter VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Fig Waystation VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Drover Provision House VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Cactus Exchange VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Aloe Trade Depot VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Longshadow Salt Shop VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Cedar Waystation VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Palm Waystation VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Scorpion Supply Counter VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Lowmarch Spice Vault VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Juniper Salt Shop VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Dustveil Salt Shop VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Fennec Outfitter VI",
+   "shelfCapacity": 790
+  },
+  {
+   "name": "Ginger Dry Goods VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Windscar Outfitter VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "White Cliff Exchange VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Cedar Supply Counter VI",
+   "shelfCapacity": 40
+  },
+  {
+   "name": "Nomad Supply Counter VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Ironwood Trading Post VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Ibex Provision House VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Malachite Water Market VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Blackglass Storehouse VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Scorpion Waystation VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Dustveil Exchange VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Sunbleach Spice Vault VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Farwatch Bazaar VI",
+   "shelfCapacity": 40
+  },
+  {
+   "name": "Redrock Storehouse VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Palm Provision House VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Drywell Exchange VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Ginger Salt Shop VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Longshadow Night Market VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Lizard Waystation VI",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Fennec Spice Vault VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Lowmarch Supply Counter VI",
+   "shelfCapacity": 20
+  },
+  {
+   "name": "Vulture Bazaar VI",
+   "shelfCapacity": 20
+  }
+ ],
+ "zones": [
+  {
+   "name": "Star Basin IV",
+   "population": 20,
+   "stores": [
+    "Palm Waystation VI",
+    "Lowmarch Spice Vault VI"
+   ]
+  },
+  {
+   "name": "Russet Basin IV",
+   "population": 20,
+   "stores": [
+    "Lowmarch Spice Vault VI"
+   ]
+  },
+  {
+   "name": "Tamarisk Reach IV",
+   "population": 20,
+   "stores": [
+    "Windscar Outfitter VI",
+    "Blackglass Storehouse VI"
+   ]
+  },
+  {
+   "name": "Whisper Dunes IV",
+   "population": 20,
+   "stores": [
+    "Windscar Outfitter VI"
+   ]
+  },
+  {
+   "name": "Flint Gap IV",
+   "population": 20,
+   "stores": [
+    "Windscar Outfitter VI"
+   ]
+  },
+  {
+   "name": "Kestrel Pass IV",
+   "population": 20,
+   "stores": [
+    "Lowmarch Spice Vault VI",
+    "White Cliff Exchange VI"
+   ]
+  },
+  {
+   "name": "Tamarisk Cistern IV",
+   "population": 20,
+   "stores": [
+    "Vulture Bazaar VI"
+   ]
+  },
+  {
+   "name": "Creosote Steps IV",
+   "population": 20,
+   "stores": [
+    "Mirage Caravan Market VI",
+    "Lizard Waystation VI"
+   ]
+  },
+  {
+   "name": "Juniper Reach IV",
+   "population": 20,
+   "stores": [
+    "Windscar Outfitter VI"
+   ]
+  },
+  {
+   "name": "Dustveil Cistern IV",
+   "population": 20,
+   "stores": [
+    "White Cliff Exchange VI"
+   ]
+  },
+  {
+   "name": "Dawn Wash IV",
+   "population": 20,
+   "stores": [
+    "Scorpion Waystation VI",
+    "Sunbleach Spice Vault VI"
+   ]
+  },
+  {
+   "name": "Ochre Wash IV",
+   "population": 20,
+   "stores": [
+    "Yucca Caravan Market VI"
+   ]
+  },
+  {
+   "name": "Mesquite Gap IV",
+   "population": 20,
+   "stores": [
+    "Fennec Outfitter VI"
+   ]
+  },
+  {
+   "name": "Mesquite Wash IV",
+   "population": 20,
+   "stores": [
+    "Ginger Dry Goods VI",
+    "Nomad Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Star Wash IV",
+   "population": 20,
+   "stores": [
+    "Lowmarch Spice Vault VI"
+   ]
+  },
+  {
+   "name": "Mesquite Pass IV",
+   "population": 20,
+   "stores": [
+    "Mirage Caravan Market VI"
+   ]
+  },
+  {
+   "name": "Addax Reach IV",
+   "population": 20,
+   "stores": [
+    "Ginger Dry Goods VI"
+   ]
+  },
+  {
+   "name": "Dawn Refuge IV",
+   "population": 20,
+   "stores": [
+    "Gazelle Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Quartz Terrace IV",
+   "population": 20,
+   "stores": [
+    "Longshadow Night Market VI"
+   ]
+  },
+  {
+   "name": "Basalt Sink IV",
+   "population": 20,
+   "stores": [
+    "Ironwood Trading Post VI"
+   ]
+  },
+  {
+   "name": "Gazelle Cistern IV",
+   "population": 20,
+   "stores": [
+    "Fennec Outfitter VI"
+   ]
+  },
+  {
+   "name": "Dusk Pass IV",
+   "population": 20,
+   "stores": [
+    "Yucca Caravan Market VI",
+    "Palm Provision House VI"
+   ]
+  },
+  {
+   "name": "Star Terrace IV",
+   "population": 20,
+   "stores": [
+    "Scorpion Waystation VI"
+   ]
+  },
+  {
+   "name": "Dawn Mesa IV",
+   "population": 20,
+   "stores": [
+    "Lowmarch Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Saltglass Mesa IV",
+   "population": 20,
+   "stores": [
+    "Fennec Outfitter VI",
+    "Drywell Exchange VI"
+   ]
+  },
+  {
+   "name": "Storm Terrace IV",
+   "population": 20,
+   "stores": [
+    "Cedar Waystation VI"
+   ]
+  },
+  {
+   "name": "Lantern Mesa IV",
+   "population": 20,
+   "stores": [
+    "Duneshade Dry Goods VI"
+   ]
+  },
+  {
+   "name": "Storm Pass IV",
+   "population": 20,
+   "stores": [
+    "Yucca Caravan Market VI"
+   ]
+  },
+  {
+   "name": "Saffron Ridge IV",
+   "population": 1040,
+   "stores": [
+    "Fennec Outfitter VI"
+   ]
+  },
+  {
+   "name": "Salt Ridge IV",
+   "population": 20,
+   "stores": [
+    "Nomad Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Gazelle Dunes IV",
+   "population": 20,
+   "stores": [
+    "Ginger Dry Goods VI",
+    "Nomad Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Thorn Dunes IV",
+   "population": 20,
+   "stores": [
+    "Gazelle Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Addax Sink IV",
+   "population": 20,
+   "stores": [
+    "Longshadow Night Market VI"
+   ]
+  },
+  {
+   "name": "Mesquite Steps IV",
+   "population": 20,
+   "stores": [
+    "Lowmarch Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Hollow Dunes IV",
+   "population": 20,
+   "stores": [
+    "Ironwood Outfitter VI"
+   ]
+  },
+  {
+   "name": "Juniper Refuge IV",
+   "population": 20,
+   "stores": [
+    "Duneshade Dry Goods VI",
+    "Longshadow Night Market VI"
+   ]
+  },
+  {
+   "name": "Saffron Reach IV",
+   "population": 20,
+   "stores": [
+    "Ironwood Trading Post VI"
+   ]
+  },
+  {
+   "name": "Jackal Refuge IV",
+   "population": 20,
+   "stores": [
+    "Cactus Exchange VI",
+    "Longshadow Salt Shop VI"
+   ]
+  },
+  {
+   "name": "Russet Gap IV",
+   "population": 20,
+   "stores": [
+    "Ibex Provision House VI",
+    "Redrock Storehouse VI"
+   ]
+  },
+  {
+   "name": "Amber Reach IV",
+   "population": 20,
+   "stores": [
+    "Scorpion Waystation VI"
+   ]
+  },
+  {
+   "name": "Russet Dunes IV",
+   "population": 20,
+   "stores": [
+    "Ironwood Trading Post VI"
+   ]
+  },
+  {
+   "name": "Amber Pass IV",
+   "population": 20,
+   "stores": [
+    "Redrock Storehouse VI"
+   ]
+  },
+  {
+   "name": "Star Sink IV",
+   "population": 20,
+   "stores": [
+    "Cedar Waystation VI",
+    "Dustveil Exchange VI"
+   ]
+  },
+  {
+   "name": "Russet Wash IV",
+   "population": 20,
+   "stores": [
+    "Duneshade Dry Goods VI",
+    "Scorpion Waystation VI"
+   ]
+  },
+  {
+   "name": "Star Flats IV",
+   "population": 20,
+   "stores": [
+    "Redrock Storehouse VI"
+   ]
+  },
+  {
+   "name": "Star Pass IV",
+   "population": 20,
+   "stores": [
+    "Scorpion Supply Counter VI",
+    "Ironwood Trading Post VI"
+   ]
+  },
+  {
+   "name": "Dawn Steps IV",
+   "population": 20,
+   "stores": [
+    "Lowmarch Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Hoopoe Pass IV",
+   "population": 20,
+   "stores": [
+    "Cedar Waystation VI"
+   ]
+  },
+  {
+   "name": "Whisper Refuge IV",
+   "population": 20,
+   "stores": [
+    "Duneshade Dry Goods VI"
+   ]
+  },
+  {
+   "name": "Ochre Cistern IV",
+   "population": 20,
+   "stores": [
+    "Drover Provision House VI",
+    "Redrock Storehouse VI"
+   ]
+  },
+  {
+   "name": "Dusk Flats IV",
+   "population": 20,
+   "stores": [
+    "Juniper Salt Shop VI"
+   ]
+  },
+  {
+   "name": "Dawn Flats IV",
+   "population": 20,
+   "stores": [
+    "Fig Waystation VI"
+   ]
+  },
+  {
+   "name": "Jackal Wash IV",
+   "population": 20,
+   "stores": [
+    "Aloe Trade Depot VI",
+    "Longshadow Salt Shop VI"
+   ]
+  },
+  {
+   "name": "Saffron Flats IV",
+   "population": 20,
+   "stores": [
+    "Ginger Salt Shop VI"
+   ]
+  },
+  {
+   "name": "Storm Flats IV",
+   "population": 20,
+   "stores": [
+    "Scorpion Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Indigo Wash IV",
+   "population": 20,
+   "stores": [
+    "Farwatch Bazaar VI"
+   ]
+  },
+  {
+   "name": "Gazelle Flats IV",
+   "population": 20,
+   "stores": [
+    "Juniper Salt Shop VI",
+    "Farwatch Bazaar VI"
+   ]
+  },
+  {
+   "name": "Star Ridge IV",
+   "population": 20,
+   "stores": [
+    "Fig Waystation VI"
+   ]
+  },
+  {
+   "name": "Pale Reach IV",
+   "population": 20,
+   "stores": [
+    "Nomad Water Market VI",
+    "Fennec Spice Vault VI"
+   ]
+  },
+  {
+   "name": "Tamarisk Dunes IV",
+   "population": 20,
+   "stores": [
+    "Farwatch Bazaar VI"
+   ]
+  },
+  {
+   "name": "Ochre Basin IV",
+   "population": 20,
+   "stores": [
+    "Scorpion Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Glass Refuge IV",
+   "population": 20,
+   "stores": [
+    "Cedar Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Saffron Terrace IV",
+   "population": 20,
+   "stores": [
+    "Juniper Salt Shop VI"
+   ]
+  },
+  {
+   "name": "Hoopoe Flats IV",
+   "population": 20,
+   "stores": [
+    "Ginger Salt Shop VI"
+   ]
+  },
+  {
+   "name": "Juniper Plateau IV",
+   "population": 20,
+   "stores": [
+    "Aloe Trade Depot VI"
+   ]
+  },
+  {
+   "name": "Amber Terrace IV",
+   "population": 20,
+   "stores": [
+    "Fig Waystation VI",
+    "Dustveil Salt Shop VI"
+   ]
+  },
+  {
+   "name": "Indigo Basin IV",
+   "population": 20,
+   "stores": [
+    "Nomad Water Market VI"
+   ]
+  },
+  {
+   "name": "Addax Dunes IV",
+   "population": 20,
+   "stores": [
+    "Drover Provision House VI"
+   ]
+  },
+  {
+   "name": "Cinder Sink IV",
+   "population": 20,
+   "stores": [
+    "Cedar Supply Counter VI"
+   ]
+  },
+  {
+   "name": "Moon Flats IV",
+   "population": 20,
+   "stores": [
+    "Malachite Water Market VI",
+    "Farwatch Bazaar VI"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Brightwater Haulers VI",
+   "pricePerUnit": 22,
+   "capacityPerTick": 454
+  },
+  {
+   "name": "Brightwater Carriers VI",
+   "pricePerUnit": 22,
+   "capacityPerTick": 454
+  },
+  {
+   "name": "Longhaul Spice Combine VI",
+   "pricePerUnit": 22,
+   "capacityPerTick": 454
+  },
+  {
+   "name": "Deepwell Spice Company VI",
+   "pricePerUnit": 22,
+   "capacityPerTick": 454
+  },
+  {
+   "name": "Sandfire Carriers VI",
+   "pricePerUnit": 22,
+   "capacityPerTick": 454
+  },
+  {
+   "name": "Amber Supply Cooperative VI",
+   "pricePerUnit": 22,
+   "capacityPerTick": 454
+  },
+  {
+   "name": "Redrock Spice Company VI",
+   "pricePerUnit": 22,
+   "capacityPerTick": 454
+  },
+  {
+   "name": "Brightwater Spice Combine VI",
+   "pricePerUnit": 22,
+   "capacityPerTick": 454
+  },
+  {
+   "name": "Stonewake Extraction Works VI",
+   "pricePerUnit": 22,
+   "capacityPerTick": 454
+  },
+  {
+   "name": "Coldspring Spice Combine VI",
+   "pricePerUnit": 22,
+   "capacityPerTick": 454
+  }
+ ]
+}

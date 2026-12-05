@@ -151,6 +151,21 @@ func diverseRooms() []*Room {
 	return out
 }
 
+// trialRooms: finalsRooms' opponent mixes on the organizers' two trial maps (card #128: suite "trial", 40 stores,
+// 20 houses), at T=500 as the trial games were played.
+func trialRooms() []*Room {
+	var out []*Room
+	for _, r := range finalsRooms() {
+		if len(r.Ticks) != 1 || r.Ticks[0] != 500 {
+			continue
+		}
+		r.Suite = "trial"
+		r.Name = "trial-" + r.Name
+		out = append(out, r)
+	}
+	return out
+}
+
 // builtinRooms selects a built-in room set by name.
 func builtinRooms(name string) ([]*Room, error) {
 	switch name {
@@ -160,8 +175,10 @@ func builtinRooms(name string) ([]*Room, error) {
 		return finalsRooms(), nil
 	case "diverse":
 		return diverseRooms(), nil
+	case "trial":
+		return trialRooms(), nil
 	}
-	return nil, fmt.Errorf("--rooms %q: want default, finals or diverse (or --room file.json)", name)
+	return nil, fmt.Errorf("--rooms %q: want default, finals, diverse or trial (or --room file.json)", name)
 }
 
 type episode struct {

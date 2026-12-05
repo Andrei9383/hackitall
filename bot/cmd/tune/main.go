@@ -41,7 +41,7 @@ var finalsDefaults = map[string]string{"generations": "24", "pop": "16", "episod
 func main() {
 	roomFile := flag.String("room", "", "rooms JSON (a Room or a list); overrides --rooms")
 	roomSet := flag.String("rooms", "default", "built-in room set: default (scenarios × registered strategies) or finals "+
-		"(finals40 maps × mixed15/shark/h2h-gemini2/h2h-opus2/selfplay × presets finals/arena × T 50/200/500)")
+		"(finals40 maps × mixed15/shark/h2h-gemini2/h2h-opus2/selfplay × presets finals/arena × T 50/200/500), diverse, or trial (finals mixes on the 2 organizers' trial maps, T 500)")
 	spaceFile := flag.String("space", "tune/space-spice.json", "search space JSON: {\"dims\": [{name,min,max,kind}, …]}")
 	baseFile := flag.String("base", "params/default.json", "parameter file the search starts from (and is judged against)")
 	evalFile := flag.String("eval", "", "only compare this parameter file with --base on held-out episodes (paired, per room)")
