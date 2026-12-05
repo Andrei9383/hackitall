@@ -482,6 +482,18 @@ func part2(out []*gameData) {
 				}
 				if p.Open {
 					subsets = append(subsets, "open")
+					if w := g.won[nm]; w != "" && w != g.us {
+						subsets = append(subsets, "open w:"+stratOf(w))
+					}
+					rank := 0
+					for _, o := range sn.Preds {
+						if o.Pi > p.Pi {
+							rank++
+						}
+					}
+					if rank < 2 {
+						subsets = append(subsets, "open top2")
+					}
 				} else {
 					subsets = append(subsets, "future")
 					if !cens {
@@ -589,6 +601,23 @@ func part2(out []*gameData) {
 			fmt.Println()
 		}
 	}
+	var extra []string
+	for sub, n := range count {
+		if strings.HasPrefix(sub, "open ") && n >= 5 {
+			extra = append(extra, sub)
+		}
+	}
+	sort.Strings(extra)
+	fmt.Println("\nOPEN STORE by who won it (winner's strategy, offline diagnostics only) and spice's top-2 targets by pi:")
+	for _, sub := range extra {
+		fmt.Printf("[%s] n=%d:", sub, count[sub])
+		for _, m := range []string{"M0", "S0", "M6", "S6", "SQ", "SP", "MS", "SS"} {
+			if a := abs[key{m, sub, -1}]; a != nil {
+				fmt.Printf("  %s %.0f/%+.0f", m, a.mean(), errs[key{m, sub, -1}].mean())
+			}
+		}
+		fmt.Println("   (MAE/bias)")
+	}
 	fmt.Printf("\nDECISIONS at the last look before each round closed while spice did not lead it (%d rounds):\n", nDec)
 	for _, m := range ms {
 		if capDiff[m] == nil {
@@ -630,6 +659,16 @@ func targetOf(g *gameData, store string, id int64) (float64, bool) {
 }
 
 // ---------- helpers ----------
+
+// stratOf: a house name without its copy number (covaliu-3 -> covaliu).
+func stratOf(house string) string {
+	if i := strings.LastIndexByte(house, '-'); i > 0 {
+		if _, err := strconv.Atoi(house[i+1:]); err == nil {
+			return house[:i]
+		}
+	}
+	return house
+}
 
 func ols(x, y []float64) (a, b float64) {
 	n := float64(len(x))
