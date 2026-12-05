@@ -588,6 +588,10 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 	s.guardObserve(o, ix, &v) // card #49 rule 3
 	if s.p.AuctionOptV2 {
 		s.v2Observe(o, ix, &v) // card #60
+
+		// card #78: what the room pays by store count; the probe is for the offline evaluation only
+		s.ladderObserve(o, ix, &v)
+		s.ladderProbe(o, ix, &v)
 	}
 	if v.holding >= maxStores(o) {
 		return nil, 0

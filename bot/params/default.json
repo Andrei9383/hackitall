@@ -117,7 +117,9 @@
   "noSaleDescentAfter": 0,
   "noSaleBoundCap": false,
   "rewardCalibrate": false,
-
+  "ladderPrice": 0,
+  "ladderOrders": 48,
+  "rivalCond": 0,
   "costPremium": 1,
   "premEvidence": false
 }

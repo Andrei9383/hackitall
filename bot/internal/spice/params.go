@@ -315,6 +315,21 @@ type Params struct {
 	// other owned store's rating change says it sold nothing); use with ScaleCalibrate (learn.go).
 	RewardCalibrate bool `json:"rewardCalibrate"`
 
+	// ---- card #78: price of the stores still for sale (auction_ladder.go) ----
+
+	// LadderPrice: 0 = auction v2 (every alternative at its top predicted bid now); 1 = depletion ladder in value
+	// order (each predicted winner loses a slot and its bid); 2 = the ladder over LadderOrders random sale orders.
+	LadderPrice  int `json:"ladderPrice"`
+	LadderOrders int `json:"ladderOrders"`
+	// RivalCond: 0 = auction v2's rival bid; 1 = conditioned on the rival's store count; 2 = the room's top bid
+	// fitted on customers (log-log), the same for every rival; 3 = a share of the rival's cash (the room's median
+	// share for winners with its store count); 4 = inflation: the room's price per customer x rivals' cash / the
+	// customers still for sale, calibrated on the rounds closed; 5 = the room's top bid fitted on customers and on the
+	// share of rivals owning a store (log-log + phase), which rises along the ladder walk; 6 = a rival that won
+	// before bids its own median share of the cash it holds (learned from closed rounds), else auction v2's;
+	// 7 = 3 for rivals seen leading or winning a round, auction v2's bid for the others.
+	RivalCond int `json:"rivalCond"`
+
 	// ---- supply premiums (card #95) ----
 
 	// Premium over the listed price the world model assumes we pay per unit (unit cost, hence pricing, store
@@ -446,6 +461,7 @@ func DefaultParams() Params {
 		RankAwarePart:    true,
 
 		ScaleCalibrate: false,
+		LadderOrders:   48,
 
 		CostPremium:  1,
 		PremEvidence: false,
@@ -485,7 +501,8 @@ func (p Params) validate() error {
 		p.WinProbPrior <= 0, p.WinProbPrior > 1,
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
 		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
-		p.RewardScalePrior < 0, p.NoSaleDescentAfter < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0:
+		p.RewardScalePrior < 0, p.NoSaleDescentAfter < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0,
+		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil
