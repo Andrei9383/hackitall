@@ -17,6 +17,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -119,12 +120,37 @@ func Safe(raw []byte) json.RawMessage {
 // dispatched on a blank line. It returns the reader's error (io.EOF when the stream ended cleanly).
 // onLine, when not nil, is called for every line read (the caller's idle watchdog).
 func SSE(r io.Reader, fn func(name string, data []byte), onLine func()) error {
-	br := bufio.NewReaderSize(r, 1<<16)
+	return SSELimited(r, 0, 0, fn, onLine)
+}
+
+// ErrTooLong: a line or an event over the limits SSELimited was given (a hostile or broken server).
+var ErrTooLong = errors.New("sse: line or event over the limit")
+
+// SSELimited is SSE with bounds: a line longer than maxLine bytes, or one event's data over maxEvent bytes,
+// ends the stream with ErrTooLong (0 = no limit).
+func SSELimited(r io.Reader, maxLine, maxEvent int, fn func(name string, data []byte), onLine func()) error {
+	size := 1 << 16
+	if maxLine > 0 {
+		size = max(16, maxLine)
+	}
+	br := bufio.NewReaderSize(r, size)
 	var name string
 	var data []byte
 	has := false
+	var long []byte // a line spanning several buffers (no limit set)
 	for {
-		line, err := br.ReadString('\n')
+		chunk, err := br.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			if maxLine > 0 {
+				return ErrTooLong
+			}
+			long = append(long, chunk...)
+			continue
+		}
+		line := string(chunk)
+		if long != nil {
+			line, long = string(append(long, chunk...)), nil
+		}
 		if len(line) > 0 && onLine != nil {
 			onLine()
 		}
@@ -152,6 +178,9 @@ func SSE(r io.Reader, fn func(name string, data []byte), onLine func()) error {
 				}
 				data = append(data, value...)
 				has = true
+				if maxEvent > 0 && len(data) > maxEvent {
+					return ErrTooLong
+				}
 			}
 		}
 		if err != nil {

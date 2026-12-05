@@ -90,3 +90,25 @@ func TestWriterAndReader(t *testing.T) {
 		t.Errorf("tick record %s", recs[0].Data)
 	}
 }
+
+func TestSSELimits(t *testing.T) {
+	long := "event: x\ndata: " + strings.Repeat("a", 200) + "\n\n"
+	if err := SSELimited(strings.NewReader(long), 100, 0, func(string, []byte) {}, nil); err != ErrTooLong {
+		t.Errorf("long line: %v", err)
+	}
+	many := "event: x\n" + strings.Repeat("data: "+strings.Repeat("b", 50)+"\n", 10) + "\n"
+	if err := SSELimited(strings.NewReader(many), 100, 300, func(string, []byte) {}, nil); err != ErrTooLong {
+		t.Errorf("big event: %v", err)
+	}
+	n := 0
+	if err := SSELimited(strings.NewReader("event: x\ndata: ok\n\n"), 100, 300, func(string, []byte) { n++ }, nil); err != io.EOF || n != 1 {
+		t.Errorf("small event: %v, %d", err, n)
+	}
+	// No limit: a line longer than the read buffer still parses.
+	huge := "event: x\ndata: " + strings.Repeat("c", 200000) + "\n\n"
+	var got int
+	SSE(strings.NewReader(huge), func(_ string, d []byte) { got = len(d) }, nil)
+	if got != 200000 {
+		t.Errorf("unlimited long line: %d", got)
+	}
+}

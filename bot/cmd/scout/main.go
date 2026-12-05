@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -48,7 +49,7 @@ func main() {
 	flag.StringVar(&o.url, "url", "http://localhost:8080", "server base URL")
 	flag.StringVar(&o.key, "key", os.Getenv("SCOUT_KEY"), "API key (default $SCOUT_KEY)")
 	flag.StringVar(&o.admin, "admin-secret", "", "recorder only, as the host: read with X-Admin-Secret instead of a key")
-	flag.StringVar(&o.logPath, "log", "", "JSONL log file (default scout-<time>.jsonl)")
+	flag.StringVar(&o.logPath, "log", "", "JSONL log file (default scout-logs/scout-<time>.jsonl; raw server data: keep it out of git)")
 	flag.BoolVar(&o.spectator, "spectator", false, "recorder only (the key is the Spectator team's): never acts, also polls every owned store and the supplier links")
 	flag.BoolVar(&o.noAct, "no-act", false, "connect and record but never bid, sign or price (pure observation)")
 	flag.BoolVar(&o.keep, "keep", false, "keep running after FINISHED and record the next game too")
@@ -64,8 +65,17 @@ func main() {
 	if o.admin != "" {
 		o.spectator = true // the admin view is a recorder too
 	}
+	base, err := checkBase(o.url)
+	if err != nil {
+		fatal(err.Error())
+	}
+	o.url = base
 	if o.logPath == "" {
-		o.logPath = "scout-" + time.Now().Format("20060102-150405") + ".jsonl"
+		// scout-logs/ is gitignored at any depth: the raw log holds whatever the host sent.
+		o.logPath = filepath.Join("scout-logs", "scout-"+time.Now().Format("20060102-150405")+".jsonl")
+	}
+	if err := os.MkdirAll(filepath.Dir(o.logPath), 0o700); err != nil {
+		fatal(err.Error())
 	}
 	rec, err := scoutlog.Create(o.logPath)
 	if err != nil {

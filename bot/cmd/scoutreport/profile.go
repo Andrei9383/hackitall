@@ -126,6 +126,7 @@ type Action struct {
 }
 
 var storePath = regexp.MustCompile(`^/stores/(\d+)$`)
+var simplePath = regexp.MustCompile(`^/[a-z/-]+(/\d+)?(/pricing)?$`)
 var durLimit = regexp.MustCompile(`(?i)limit of (\d+) ticks`)
 
 func newRoom() *Room {
@@ -156,6 +157,7 @@ func (r *Room) team(name string) *Team {
 
 // Analyze builds the room from a log. It never fails on a payload it cannot read: it skips it.
 func Analyze(recs []scoutlog.Record, bad int) *Room {
+	recs = cleanRecords(recs) // every string in the log is untrusted: see sanitize.go
 	r := newRoom()
 	r.Records, r.Bad = len(recs), bad
 	if len(recs) > 0 {

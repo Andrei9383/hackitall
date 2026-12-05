@@ -292,11 +292,12 @@ func (r *Room) Render() string {
 	if title == "" {
 		title = "scrimmage"
 	}
+	w("%s\n\n", Untrusted)
 	w("# Scout report: %s\n\n", title)
 	w("Recorder mode **%s**%s; %d records (%d unreadable), %.0f s, %d stream connection(s); %d auction rounds, %d PLAYING ticks seen; starting cash %s, auction poll %d ms.\n\n",
 		r.Mode, func() string {
 			if r.Me != "" {
-				return ", we were `" + r.Me + "`"
+				return ", we were " + r.Me
 			}
 			return ""
 		}(), r.Records, r.Bad, float64(r.SpanMs)/1000, r.Reconnects, len(r.Rounds), len(r.Ticks), k(r.Start), r.PollMs)

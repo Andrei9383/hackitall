@@ -5,3 +5,7 @@ node_modules/
 __pycache__/
 arena-out/
 logs/
+
+# card #116: raw scout logs hold whatever a (possibly hostile) host sent: never commit them
+scout-logs/
+scout-*.jsonl

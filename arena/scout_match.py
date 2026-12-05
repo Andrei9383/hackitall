@@ -32,6 +32,8 @@ def main() -> int:
     ap.add_argument("--round-s", type=int, default=3)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--decoy", default="", help="decoy params JSON for the scout")
+    ap.add_argument("--sandbox", action="store_true",
+                    help="run the decoy scout through arena/scout_sandbox.sh (Docker, locked down) instead of the local binary")
     ap.add_argument("--out", default=str(REPO / "arena-out" / ("scout-" + time.strftime("%Y%m%d-%H%M%S"))))
     a = ap.parse_args()
 
@@ -43,6 +45,9 @@ def main() -> int:
     ref_bot = toolchain.build_go(REPO / "spicerush" / "playbot", "./cmd/bot", bin_dir / "playbot")
     scout = toolchain.build_go(REPO / "bot", "./cmd/scout", bin_dir / "scout")
     report = toolchain.build_go(REPO / "bot", "./cmd/scoutreport", bin_dir / "scoutreport")
+    if a.sandbox:
+        subprocess.run(["docker", "build", "-q", "-f", "bot/cmd/scout/Dockerfile", "-t", "scout:local", "bot"],
+                       cwd=REPO, check=True, stdout=subprocess.DEVNULL)
     srv = arena.start_server(out, 2)
 
     houses = [("decoy", "scout", [])]
@@ -66,14 +71,23 @@ def main() -> int:
     poll = str(max(250, a.tick_ms))  # one snapshot per tick (the default 1000 ms suits the real 2 s ticks)
     for name, kind, flags in houses:
         key = creds[name]["apiKey"]
-        if kind == "scout":
+        env = None
+        if kind == "scout" and a.sandbox:
+            import os
+            url = srv.base.replace("localhost", "host.docker.internal").replace("127.0.0.1", "host.docker.internal")
+            cmd = [str(REPO / "arena" / "scout_sandbox.sh"), "--url", url, "--log", "/logs/scout-decoy.jsonl", "--poll-ms", poll]
+            env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), "SCOUT_KEY": key,
+                   "SCOUT_LOG_DIR": str(out), "SCOUT_NO_BUILD": "1"}
+            if a.decoy:
+                cmd += ["--decoy", a.decoy]
+        elif kind == "scout":
             cmd = [str(scout), "--url", srv.base, "--key", key, "--log", str(out / "scout-decoy.jsonl"), "--poll-ms", poll]
             if a.decoy:
                 cmd += ["--decoy", a.decoy]
         else:
             exe = ref_bot if kind == "ref" else our_bot
             cmd = [str(exe), "--server", srv.base, "--api-key", key, *flags]
-        p = subprocess.Popen(cmd, stdout=open(out / "bots" / f"{name}.log", "w"), stderr=subprocess.STDOUT)
+        p = subprocess.Popen(cmd, stdout=open(out / "bots" / f"{name}.log", "w"), stderr=subprocess.STDOUT, env=env)
         arena.PROCS.append(p)
         if kind == "scout":
             scouts.append(p)

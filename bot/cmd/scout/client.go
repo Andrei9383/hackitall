@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,9 +26,10 @@ import (
 
 type api struct {
 	base  string
-	key   string // X-Api-Key (player or Spectator team)
-	admin string // X-Admin-Secret (recorder-only, when we host)
-	hc    *http.Client
+	key   string       // X-Api-Key (player or Spectator team)
+	admin string       // X-Admin-Secret (recorder-only, when we host)
+	hc    *http.Client // REST
+	sc    *http.Client // the stream (no overall timeout; the idle watchdog bounds silence)
 	rec   *scoutlog.Writer
 
 	gapMu   sync.Mutex
@@ -39,10 +42,56 @@ type api struct {
 	retryAt time.Time // after a 429 on anything: no request before this
 }
 
+// Limits against a hostile host (card #116 part 3): it controls every byte we receive.
+const (
+	maxBody        = 4 << 20          // a REST body is cut here
+	maxLine        = 1 << 20          // an SSE line longer than this drops the stream
+	maxEvent       = 4 << 20          // ... and so does one event's data
+	maxWait        = 60 * time.Second // the longest Retry-After we honour
+	maxReconnects  = 500              // stream connections in one run, then the scout gives up
+	maxHeaderBytes = 64 << 10
+)
+
+var errRedirect = errors.New("redirect refused: the scout never follows a redirect")
+
+// newHTTPClient: no redirects (a redirect would carry X-Api-Key to wherever the host points, our tailnet
+// included), no proxy from the environment, bounded headers and timeouts.
+func newHTTPClient(timeout time.Duration) *http.Client {
+	tr := &http.Transport{
+		Proxy:                  nil,
+		MaxResponseHeaderBytes: maxHeaderBytes,
+		TLSHandshakeTimeout:    10 * time.Second,
+		ResponseHeaderTimeout:  15 * time.Second,
+		IdleConnTimeout:        60 * time.Second,
+		MaxIdleConnsPerHost:    4,
+		ForceAttemptHTTP2:      true,
+	}
+	return &http.Client{Timeout: timeout, Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return errRedirect }}
+}
+
+// checkBase accepts only an http(s) base URL with a host and nothing else (no user info, query or fragment).
+func checkBase(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", fmt.Errorf("bad --url: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("bad --url %q: only http and https", raw)
+	}
+	if u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		return "", fmt.Errorf("bad --url %q: want scheme://host[:port][/path]", raw)
+	}
+	return strings.TrimRight(u.Scheme+"://"+u.Host+u.EscapedPath(), "/"), nil
+}
+
+// allowedPath: the only requests the scout ever sends (the game API). Ids are numbers we format ourselves.
+var allowedPath = regexp.MustCompile(`^/(game/state|suppliers|leaderboard|teams/me|stream|auction/bid|contracts|contracts/\d+|stores/\d+|stores/\d+/pricing|admin/supplier-links)$`)
+
 func newAPI(base, key, admin string, maxRPS float64, rec *scoutlog.Writer) *api {
 	gap := time.Duration(float64(time.Second) / maxRPS)
 	return &api{base: strings.TrimRight(base, "/"), key: key, admin: admin, rec: rec, gap: gap,
-		hc: &http.Client{Timeout: 10 * time.Second}}
+		hc: newHTTPClient(10 * time.Second), sc: newHTTPClient(0)}
 }
 
 func (a *api) auth(req *http.Request) {
@@ -77,6 +126,9 @@ func (a *api) pace(ctx context.Context) error {
 // call sends one request and records it (kind "rest" for reads, "act" for writes). It returns the status
 // (0 = transport error), the body, and the transport error.
 func (a *api) call(ctx context.Context, method, path string, body any, note string) (int, []byte, error) {
+	if !allowedPath.MatchString(path) {
+		return 0, nil, fmt.Errorf("refused: %q is not a game API path", path)
+	}
 	if err := a.pace(ctx); err != nil {
 		return 0, nil, err
 	}
@@ -105,7 +157,10 @@ func (a *api) call(ctx context.Context, method, path string, body any, note stri
 			Ms: time.Since(sent).Milliseconds(), Note: note})
 		return 0, nil, err
 	}
-	data, rerr := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	data, rerr := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if len(data) > maxBody {
+		data, rerr = data[:maxBody], fmt.Errorf("body over %d bytes: cut", maxBody)
+	}
 	resp.Body.Close()
 	recv := time.Now()
 	a.clock(sent, recv, resp.Header.Get("Date"))
@@ -131,6 +186,7 @@ func (a *api) backoff(resp *http.Response, body []byte) {
 	} else if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
 		wait = time.Duration(s) * time.Second
 	}
+	wait = min(wait, maxWait)
 	a.gapMu.Lock()
 	a.retryAt = time.Now().Add(wait + 100*time.Millisecond)
 	a.gapMu.Unlock()
@@ -194,7 +250,13 @@ func (e errBusy) Error() string { return fmt.Sprintf("stream refused: HTTP %d", 
 func (a *api) stream(ctx context.Context, out chan<- event, maxPerMin int, idle time.Duration) {
 	var attempts []time.Time
 	backoff := time.Second
+	total := 0
 	for ctx.Err() == nil {
+		if total >= maxReconnects {
+			a.rec.Write(scoutlog.Record{Kind: "conn", Event: "gave-up", Note: fmt.Sprintf("%d stream connections", total)})
+			return
+		}
+		total++
 		now := time.Now()
 		kept := attempts[:0]
 		for _, t := range attempts {
@@ -229,7 +291,7 @@ func (a *api) stream(ctx context.Context, out chan<- event, maxPerMin int, idle 
 		wait := backoff
 		var busy errBusy
 		if errors.As(err, &busy) && busy.wait > wait {
-			wait = busy.wait
+			wait = min(busy.wait, maxWait)
 		}
 		if !sleep(ctx, wait) {
 			return
@@ -247,7 +309,7 @@ func (a *api) streamOnce(ctx context.Context, out chan<- event, idle time.Durati
 	}
 	a.auth(req)
 	req.Header.Set("Accept", "text/event-stream")
-	resp, err := (&http.Client{}).Do(req) // no overall timeout: the stream is long-lived; the watchdog bounds silence
+	resp, err := a.sc.Do(req)
 	if err != nil {
 		return err
 	}
@@ -283,7 +345,7 @@ func (a *api) streamOnce(ctx context.Context, out chan<- event, idle time.Durati
 			}
 		}
 	}()
-	return scoutlog.SSE(resp.Body, func(name string, data []byte) {
+	return scoutlog.SSELimited(resp.Body, maxLine, maxEvent, func(name string, data []byte) {
 		at := scoutlog.NowMs()
 		a.rec.Write(scoutlog.Record{T: at, Kind: "sse", Event: name, Data: data})
 		select {
