@@ -33,6 +33,7 @@ type Room struct {
 	// lineup, each episode draws a Sunday-like field from its seed (house count, distinct jittered opponents and
 	// their latencies; the per-house jitter and clock skew are not used by tune). Suite defaults to the room's.
 	Diverse string `json:"diverse,omitempty"`
+	Shares  string `json:"shares,omitempty"` // diverse: group shares, e.g. "rival:40+strong:0+llm:40+weak:20"
 }
 
 // presets are league's --preset settings (bot/cmd/league): keep the two in step.
@@ -236,6 +237,9 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 			if r.Suite == "" {
 				r.Suite = suite
 			}
+			if _, err := diverse.ParseShares(r.Shares); r.Shares != "" && err != nil {
+				return nil, fmt.Errorf("room %s: %w", r.Name, err)
+			}
 		}
 		if r.Suite != "" {
 			if _, ok := splits[r.Suite]; !ok {
@@ -313,8 +317,12 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 		}
 		var dg diverse.Game
 		if room.Diverse != "" {
+			shares := diverse.GroupShare
+			if room.Shares != "" {
+				shares, _ = diverse.ParseShares(room.Shares) // checked above
+			}
 			var err error
-			if dg, err = diverse.Generate(s); err != nil {
+			if dg, err = diverse.GenerateShares(s, shares); err != nil {
 				return nil, fmt.Errorf("room %s: %w", room.Name, err)
 			}
 			houses = dg.Houses

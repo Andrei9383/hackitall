@@ -58,7 +58,8 @@ sets.
   `--suite`, so control and diverse play the same maps. `--room-shares` is passed through.
   `team/reports/105/breakdown.py` splits a diverse A/B by house count, our network class, the number of spice
   snapshots, a rusher in the room, and the number of covaliu houses.
-- `tune --rooms diverse`: the two rooms at finals settings, T=500. Episodes draw the field, house count and
+- `tune --rooms diverse`: the two rooms at finals settings, T=500. A room JSON takes `"diverse"` and, optionally,
+  `"shares": "rival:40+strong:0+llm:40+weak:20"`. Episodes draw the field, house count and
   latencies (tune's eval does not use per-house jitter or skew). finalsRooms is unchanged.
 - **A/A = 0**:
   - two league runs with the same seed give byte-identical `--out` (12 games, diverse-likely, T=200);

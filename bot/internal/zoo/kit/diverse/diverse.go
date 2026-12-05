@@ -44,6 +44,18 @@ var groupOrder = []string{Rival, Strong, LLM, Weak}
 // SetShares replaces GroupShare from "group:share+group:share..." (shares in any unit; a group left out keeps its
 // share): rival:40+strong:0+llm:40+weak:20 seats no spice snapshot. For sensitivity runs; call before Generate.
 func SetShares(spec string) error {
+	next, err := ParseShares(spec)
+	if err != nil {
+		return err
+	}
+	for k, v := range next {
+		GroupShare[k] = v
+	}
+	return nil
+}
+
+// ParseShares reads "group:share+..." over the current GroupShare and returns the normalized shares.
+func ParseShares(spec string) (map[string]float64, error) {
 	next := map[string]float64{}
 	for k, v := range GroupShare {
 		next[k] = v
@@ -52,7 +64,7 @@ func SetShares(spec string) error {
 		k, v, ok := strings.Cut(strings.TrimSpace(part), ":")
 		x, err := strconv.ParseFloat(v, 64)
 		if _, known := GroupShare[k]; !ok || !known || err != nil || x < 0 {
-			return fmt.Errorf("room shares %q: want group:share with groups %v", part, groupOrder)
+			return nil, fmt.Errorf("room shares %q: want group:share with groups %v", part, groupOrder)
 		}
 		next[k] = x
 	}
@@ -61,12 +73,12 @@ func SetShares(spec string) error {
 		sum += v
 	}
 	if sum <= 0 {
-		return fmt.Errorf("room shares %q: all zero", spec)
+		return nil, fmt.Errorf("room shares %q: all zero", spec)
 	}
 	for k, v := range next {
-		GroupShare[k] = v / sum
+		next[k] = v / sum
 	}
-	return nil
+	return next, nil
 }
 
 // Cand is one pool entry: a strategy with an optional params file (relative to bot/), its group, and its
@@ -268,8 +280,11 @@ func Missing() []string {
 // seedSalt keeps the room's random stream apart from the game's other uses of its seed.
 const seedSalt = 0x105d17e75e
 
-// Generate draws game `seed`'s room. Deterministic: the same seed (and pool) gives the same room.
-func Generate(seed int64) (Game, error) {
+// Generate draws game `seed`'s room with GroupShare. Deterministic: the same seed (and pool) gives the same room.
+func Generate(seed int64) (Game, error) { return GenerateShares(seed, GroupShare) }
+
+// GenerateShares draws game `seed`'s room with the given group shares (ParseShares).
+func GenerateShares(seed int64, shares map[string]float64) (Game, error) {
 	once.Do(load)
 	if loadErr != nil {
 		return Game{}, loadErr
@@ -283,7 +298,7 @@ func Generate(seed int64) (Game, error) {
 	}
 	used := map[int]bool{}
 	for k := 0; k < g.Houses-1; k++ {
-		grp := pickGroup(rng, left)
+		grp := pickGroup(rng, left, shares)
 		var i int
 		if grp == "" { // every candidate seated: repeat one (its jitter still makes it another house)
 			i = rng.Intn(len(active))
@@ -302,11 +317,11 @@ func Generate(seed int64) (Game, error) {
 	return g, nil
 }
 
-func pickGroup(rng *rand.Rand, left map[string][]int) string {
+func pickGroup(rng *rand.Rand, left map[string][]int, shares map[string]float64) string {
 	total := 0.0
 	for _, grp := range groupOrder {
 		if len(left[grp]) > 0 {
-			total += GroupShare[grp]
+			total += shares[grp]
 		}
 	}
 	if total <= 0 {
@@ -319,10 +334,10 @@ func pickGroup(rng *rand.Rand, left map[string][]int) string {
 			continue
 		}
 		last = grp
-		if x < GroupShare[grp] {
+		if x < shares[grp] {
 			return grp
 		}
-		x -= GroupShare[grp]
+		x -= shares[grp]
 	}
 	return last
 }

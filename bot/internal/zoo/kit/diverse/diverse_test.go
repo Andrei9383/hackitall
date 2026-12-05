@@ -221,3 +221,24 @@ func TestBasesOverride(t *testing.T) {
 		t.Fatalf("snipermax not jittered around its preset: %s", out)
 	}
 }
+
+func TestGenerateSharesLeavesGlobalAlone(t *testing.T) {
+	sh, err := diverse.ParseShares("strong:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := diverse.GenerateShares(9, sh)
+	for _, st := range a.Field {
+		if st.Group == diverse.Strong {
+			t.Fatalf("strong seat %s with share 0", st.Label)
+		}
+	}
+	if diverse.GroupShare[diverse.Strong] != 0.25 {
+		t.Fatalf("GroupShare changed: %v", diverse.GroupShare)
+	}
+	b, _ := diverse.Generate(9)
+	c, _ := diverse.GenerateShares(9, diverse.GroupShare)
+	if !reflect.DeepEqual(b, c) {
+		t.Fatal("Generate != GenerateShares(GroupShare)")
+	}
+}
