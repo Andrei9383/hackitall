@@ -15,7 +15,10 @@ import (
 // Room is everything the profiler pulls out of one scout log.
 type Room struct {
 	Mode       string
-	Me         string
+	Me         string          // the first of our houses ("" = unknown)
+	Ours       map[string]bool // every house of ours (several seats: card #126)
+	Logs       int             // seat logs merged into this room
+	Marks      []Mark          // our strategies' marks: prober bids, window edges (card #126)
 	Game       string
 	Records    int
 	Bad        int
@@ -26,7 +29,8 @@ type Room struct {
 	MaxStores  int
 	Reconnects int
 	Visible    struct{ Prices, Revenue, Suppliers, Queued, Inventory bool }
-	DurCap     int // from our own refused contract, 0 = unknown
+	DurCap     int       // from our own refused contract, 0 = unknown
+	R          readsInfo // optional player reads: flags, outcomes, map, supplier links (reads.go)
 
 	Stores    map[int64]*StoreInfo
 	storeByNm map[string]int64
@@ -129,8 +133,18 @@ var storePath = regexp.MustCompile(`^/stores/(\d+)$`)
 var simplePath = regexp.MustCompile(`^/[a-z/-]+(/\d+)?(/pricing)?$`)
 var durLimit = regexp.MustCompile(`(?i)limit of (\d+) ticks`)
 
+func (r *Room) addOurs(name string) {
+	if name == "" {
+		return
+	}
+	if r.Me == "" {
+		r.Me = name
+	}
+	r.Ours[name] = true
+}
+
 func newRoom() *Room {
-	return &Room{Stores: map[int64]*StoreInfo{}, storeByNm: map[string]int64{}, ZoneName: map[int64]string{},
+	return &Room{Ours: map[string]bool{}, Stores: map[int64]*StoreInfo{}, storeByNm: map[string]int64{}, ZoneName: map[int64]string{},
 		Suppliers: map[int64]*SupInfo{}, roundByID: map[int64]*RoundObs{}, Teams: map[string]*Team{},
 		Lobby: map[string]bool{}}
 }
@@ -155,11 +169,21 @@ func (r *Room) team(name string) *Team {
 	return t
 }
 
-// Analyze builds the room from a log. It never fails on a payload it cannot read: it skips it.
-func Analyze(recs []scoutlog.Record, bad int) *Room {
+// Analyze builds the room from one log. It never fails on a payload it cannot read: it skips it.
+func Analyze(recs []scoutlog.Record, bad int) *Room { return AnalyzeAs(recs, bad, nil, 1) }
+
+// us reports whether a house is one of ours.
+func (r *Room) us(name string) bool { return name != "" && r.Ours[name] }
+
+// AnalyzeAs builds the room from (merged) records, with our houses known in advance (from Merge or --me).
+func AnalyzeAs(recs []scoutlog.Record, bad int, ours []string, logs int) *Room {
 	recs = cleanRecords(recs) // every string in the log is untrusted: see sanitize.go
 	r := newRoom()
-	r.Records, r.Bad = len(recs), bad
+	r.Records, r.Bad, r.Logs = len(recs), bad, logs
+	for _, n := range ours {
+		r.addOurs(n)
+	}
+	modes := map[string]int{}
 	if len(recs) > 0 {
 		r.SpanMs = recs[len(recs)-1].T - recs[0].T
 	}
@@ -171,10 +195,22 @@ func Analyze(recs []scoutlog.Record, bad int) *Room {
 		case "meta":
 			if rec.Event == "start" {
 				var m struct {
-					Mode string `json:"mode"`
+					Mode     string `json:"mode"`
+					Strategy string `json:"strategy"`
 				}
 				if json.Unmarshal(rec.Data, &m) == nil {
-					r.Mode = m.Mode
+					mode := m.Mode
+					if m.Strategy != "" {
+						mode += " " + m.Strategy
+					}
+					modes[mode]++
+				}
+			}
+			r.onMeta(rec.Event, rec.Data)
+			if rec.Event == "mark" {
+				var m map[string]any
+				if json.Unmarshal(rec.Data, &m) == nil {
+					r.Marks = append(r.Marks, Mark{T: rec.T, M: m})
 				}
 			}
 		case "conn":
@@ -254,6 +290,15 @@ func Analyze(recs []scoutlog.Record, bad int) *Room {
 			}
 		}
 	}
+	var ms []string
+	for m, n := range modes {
+		if n > 1 {
+			m = fmt.Sprintf("%s x%d", m, n)
+		}
+		ms = append(ms, m)
+	}
+	sort.Strings(ms)
+	r.Mode = strings.Join(ms, ", ")
 	r.zonesFromRounds()
 	for _, t := range r.Teams {
 		t.Spends = r.inferSpends(t)
@@ -357,7 +402,7 @@ func (r *Room) onRest(rec scoutlog.Record, phase string, tick int64, playing boo
 	case rec.Path == "/teams/me":
 		var m scoutlog.TeamMe
 		if json.Unmarshal(rec.Data, &m) == nil && m.TeamName != "" {
-			r.Me = m.TeamName
+			r.addOurs(m.TeamName)
 		}
 	case rec.Path == "/game/state":
 		var st scoutlog.State
@@ -405,7 +450,7 @@ func (r *Room) onRest(rec scoutlog.Record, phase string, tick int64, playing boo
 			if tick < 0 {
 				continue
 			}
-			if s.Pricing != nil && s.Owner != "" && s.Owner != r.Me {
+			if s.Pricing != nil && s.Owner != "" && !r.us(s.Owner) {
 				r.Visible.Prices = true
 			}
 			if s.Pricing != nil && s.Owner != "" {
@@ -460,6 +505,10 @@ func (r *Room) onRest(rec scoutlog.Record, phase string, tick int64, playing boo
 				t.Class = s.Classification
 			}
 		}
+	case rec.Path == "/game/map":
+		r.onMap(rec.Data)
+	case rec.Path == "/admin/supplier-links":
+		r.onLinks(rec.Data, tick)
 	case storePath.MatchString(rec.Path):
 		var d scoutlog.StoreDetail
 		if json.Unmarshal(rec.Data, &d) != nil || d.ID == 0 {
@@ -475,7 +524,7 @@ func (r *Room) onRest(rec scoutlog.Record, phase string, tick int64, playing boo
 			s.Owner = d.Owner
 		}
 		if tick >= 0 && d.Inventory != nil && d.Owner != "" {
-			if d.Owner != r.Me {
+			if !r.us(d.Owner) {
 				r.Visible.Inventory = true
 			}
 			n := 0
@@ -485,7 +534,7 @@ func (r *Room) onRest(rec scoutlog.Record, phase string, tick int64, playing boo
 			s.Stock[tick] = n
 		}
 		if tick >= 0 && d.Pricing != nil && d.Owner != "" {
-			if d.Owner != r.Me {
+			if !r.us(d.Owner) {
 				r.Visible.Prices = true
 			}
 			if len(*d.Pricing) == 0 {

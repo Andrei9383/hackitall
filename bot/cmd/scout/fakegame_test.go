@@ -43,6 +43,10 @@ type fakeGame struct {
 	rival  string
 	rivCap int64 // the rival outbids us by 500 up to this
 	taken  map[string]bool
+	// Visibility (the engine's game settings): public stores (prices in /game/state, inventory and prices in
+	// /stores/{id} for every store), supplier links for players (/admin/supplier-links answers 200, else 403),
+	// and whether /game/state reports the supplierAssociationsVisible flag at all (an older server may not).
+	public, links, noFlags bool
 
 	mu        sync.Mutex
 	reqs      []fakeReq
@@ -165,6 +169,28 @@ func (g *fakeGame) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	case path == "/game/state":
 		writeJSON(w, 200, g.state(ph, tick))
+	case path == "/game/map" && r.Method == http.MethodGet:
+		writeJSON(w, 200, map[string]any{"mapId": 7, "data": map[string]any{"name": "Fake Basin", "width": 4, "height": 3}})
+	case path == "/admin/supplier-links" && r.Method == http.MethodGet:
+		g.mu.Lock()
+		links, own := g.links, map[int64]string{}
+		for id, o := range g.owner {
+			own[id] = o
+		}
+		g.mu.Unlock()
+		if !links || ph == "FINISHED" { // like the engine: no active game after FINISHED, so its defaults
+			writeJSON(w, 403, map[string]string{"error": "Supplier links are not visible to this viewer"})
+			return
+		}
+		out := []map[string]any{}
+		for id, o := range own {
+			sup := 1
+			if tick > g.ticks/2 && o == g.rival {
+				sup = 2 // the rival switches drills halfway
+			}
+			out = append(out, map[string]any{"supplierId": sup, "storeId": id, "teamName": o, "status": "ACTIVE"})
+		}
+		writeJSON(w, 200, out)
 	case path == "/suppliers":
 		writeJSON(w, 200, []map[string]any{
 			{"id": 1, "name": "Cheap Drill", "productCategory": "PRODUCE", "qualityTier": "STANDARD", "pricePerUnit": 20, "capacityPerTick": 400, "usedCapacity": 30},
@@ -176,7 +202,12 @@ func (g *fakeGame) serve(w http.ResponseWriter, r *http.Request) {
 		for _, rd := range g.rounds {
 			if rd.store == id {
 				g.mu.Lock()
-				writeJSON(w, 200, map[string]any{"id": id, "name": rd.name, "rating": 3, "shelfCapacity": rd.shelf, "owner": g.owner[id]})
+				d := map[string]any{"id": id, "name": rd.name, "rating": 3, "shelfCapacity": rd.shelf, "owner": g.owner[id]}
+				if g.public || g.owner[id] == g.me {
+					d["inventory"] = []map[string]any{{"productCategory": "PRODUCE", "qualityTier": "STANDARD", "quantity": 40 + tick}}
+					d["pricing"] = []map[string]any{{"productCategory": "PRODUCE", "qualityTier": "STANDARD", "price": 30 + tick%3}}
+				}
+				writeJSON(w, 200, d)
 				g.mu.Unlock()
 				return
 			}
@@ -253,14 +284,23 @@ func (g *fakeGame) state(ph string, tick int) map[string]any {
 	defer g.mu.Unlock()
 	var stores []map[string]any
 	for _, rd := range g.rounds {
-		stores = append(stores, map[string]any{"id": rd.store, "name": rd.name, "rating": 3, "owner": g.owner[rd.store]})
+		st := map[string]any{"id": rd.store, "name": rd.name, "rating": 3, "owner": g.owner[rd.store], "pricing": nil}
+		if g.public && ph != "FINISHED" || g.owner[rd.store] == g.me {
+			st["pricing"] = []map[string]any{{"productCategory": "PRODUCE", "qualityTier": "STANDARD", "price": 30 + tick%3}}
+		}
+		stores = append(stores, st)
 	}
-	return map[string]any{"phase": ph, "gameName": "practice", "tick": tick,
+	m := map[string]any{"phase": ph, "gameName": "practice", "tick": tick, "storeRevenueVisible": false,
+		"storeRevenueSummaryVisible": false, "supplierAssociationsVisible": g.links && ph != "FINISHED",
 		"auctionSettings": map[string]any{"startingBalance": 100_000, "roundDurationSeconds": int(g.roundDur / time.Second),
 			"pollIntervalMs": 100, "bidCooldownMs": 100, "maxStoresPerTeam": 2, "minBid": 1, "maxBid": 1_000_000},
 		"zones": []map[string]any{{"id": 1, "name": "North", "population": 900, "storeIds": []int64{11, 12}},
 			{"id": 2, "name": "South", "population": 700, "storeIds": []int64{12, 13}}},
 		"stores": stores}
+	if g.noFlags {
+		delete(m, "supplierAssociationsVisible")
+	}
+	return m
 }
 
 func sse(w http.ResponseWriter, name string, v any) {

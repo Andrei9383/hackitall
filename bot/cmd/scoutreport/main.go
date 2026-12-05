@@ -1,10 +1,11 @@
-// Command scoutreport turns a scout log (bot/cmd/scout, card #116) into a markdown profile of every house in
-// the room: auction behaviour (stores, order, raises, timing, prices paid), inferred contract prepayments
+// Command scoutreport turns seat logs (bot/cmd/scout, cards #116 and #126) into a markdown profile of every house
+// in the room: auction behaviour (stores, order, raises, timing, prices paid), inferred contract prepayments
 // (timing, size, cadence, matching drills), revenue, rating trajectories, prices and stock when visible, net
-// worth curves and crash signs, plus a one-screen room summary.
+// worth curves and crash signs, a one-screen room summary, and how each rival reacted to our probes (the
+// prober's bids, the price and drill windows).
 //
 //	scoutreport --log scrim.jsonl > scrim.md
-//	scoutreport --log scrim.jsonl --out scrim.md
+//	scoutreport --log a.jsonl,b.jsonl --log c.jsonl --out scrim.md     several seats in the same game: merged
 //
 // Go rather than Python so that the parser is unit-tested with the rest of bot/ (go test ./...) and shares the
 // record format with the recorder (bot/internal/scoutlog).
@@ -19,23 +20,32 @@ import (
 )
 
 func main() {
-	logPath := flag.String("log", "", "scout JSONL log")
+	var logs listFlag
+	flag.Var(&logs, "log", "seat JSONL log; repeat it or separate with commas for several seats of the same game")
 	out := flag.String("out", "", "write the markdown here (default stdout)")
 	me := flag.String("me", "", "our team name, when the log does not say (spectator logs)")
 	flag.Parse()
-	if *logPath == "" {
+	logs = append(logs, flag.Args()...)
+	if len(logs) == 0 {
 		fmt.Fprintln(os.Stderr, "scoutreport: need --log")
 		os.Exit(2)
 	}
-	recs, bad, err := scoutlog.ReadFile(*logPath)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "scoutreport:", err)
-		os.Exit(1)
+	var all [][]scoutlog.Record
+	bad := 0
+	for _, p := range logs {
+		recs, b, err := scoutlog.ReadFile(p)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "scoutreport:", err)
+			os.Exit(1)
+		}
+		all = append(all, recs)
+		bad += b
 	}
-	room := Analyze(recs, bad)
+	recs, ours := Merge(all)
 	if *me != "" {
-		room.Me = *me
+		ours = append(ours, Clean(*me))
 	}
+	room := AnalyzeAs(recs, bad, ours, len(logs))
 	md := room.Render()
 	if *out == "" {
 		fmt.Print(md)

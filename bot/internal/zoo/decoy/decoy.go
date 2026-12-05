@@ -427,6 +427,13 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 // expires with nothing back. Deliveries above the free shelf space are lost. A cancel returns the unused part
 // minus a penalty (20 % by default). So: buy what sells, only where it fits, and nothing past the end.
 
+// Cap is the contract duration cap it learned (0 while unknown).
+func (b *Bot) Cap() int { return b.cap }
+
+// EstimatedEnd is its estimate of the game's last tick (the game length when known, else cap / CapFrac; a huge
+// number while the cap is unknown). Wrappers (card #126 windows) time their windows on it.
+func (b *Bot) EstimatedEnd(o *core.Obs) int64 { return b.endTick(o) }
+
 // endTick is its estimate of the last tick: the game length when known, else cap / CapFrac (the engine's cap is
 // floor(playingTicks x fraction), 0.1 by default, so this errs early when the fraction is the default). Once the
 // game runs past the estimate it only signs short contracts.
