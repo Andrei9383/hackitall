@@ -369,7 +369,7 @@ func (m *model) unitCost(ix *index) float64 {
 	if m.p.DurCap > 0 && d > m.p.DurCap {
 		d = m.p.DurCap
 	}
-	return float64(best+m.p.OfferPremium) * m.costFactor(d)
+	return float64(best+m.p.CostPremium) * m.costFactor(d) // CostPremium: OfferPremium before card #95
 }
 
 // monopolyPrice p* = (R + c) / 2.
@@ -559,7 +559,7 @@ func (m *model) workingCapital(ix *index) int64 {
 	p := m.monopolyPrice(ix)
 	r := m.reservation(ix)
 	units := m.neutralCustomers(ix) * m.dpc * math.Max(0, 1-p/r) * 1.5 // flow plus the first buffer
-	return int64(math.Ceil(units * float64(ix.minPrice+m.p.OfferPremium) * float64(m.p.WorkingCapitalTicks)))
+	return int64(math.Ceil(units * float64(ix.minPrice+m.p.CostPremium) * float64(m.p.WorkingCapitalTicks)))
 }
 
 // observe digests a completed tick for one of our stores: sales, demand calibration, zone average price.
