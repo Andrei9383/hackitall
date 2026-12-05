@@ -713,7 +713,17 @@ func (a *auction) onAuction(o *core.Obs) {
 			if pl := a.decide(r); pl != nil {
 				a.plans[r.ID] = pl
 				rtt := a.p.RTTMs
-				pl.nextAt = int64(float64(pl.endsAt) + a.serverOffset() - rtt - a.p.SnipeMarginMs)
+				margin := a.p.SnipeMarginMs
+				if a.p.BidLeadHiMs > 0 {
+					// trial imitation: one lead per round, the same for every seat (the six Razvan houses bid
+					// together), uniform on [BidLeadLoMs, BidLeadHiMs] from the round id
+					h := uint64(r.ID)*0x9E3779B97F4A7C15 + 0x632BE59BD9B4E019
+					h ^= h >> 31
+					h *= 0xBF58476D1CE4E5B9
+					h ^= h >> 29
+					margin = a.p.BidLeadLoMs + (a.p.BidLeadHiMs-a.p.BidLeadLoMs)*float64(h%10_000)/10_000
+				}
+				pl.nextAt = int64(float64(pl.endsAt) + a.serverOffset() - rtt - margin)
 				a.rep["plans"]++
 			}
 		} else if prev.HighBid != r.HighBid {
