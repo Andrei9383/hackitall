@@ -343,6 +343,21 @@ type Params struct {
 	// minus our quantity, plus one): a smaller one goes at the premium-free offer. Tick0Premium is separate.
 	PremEvidence bool `json:"premEvidence"`
 
+	// ---- premium only where priority pays (card #101) ----
+
+	// PremSwitch: a map-level switch read at the first supply call: on a map where supply is the binding
+	// constraint, the Scarce* premiums replace OfferPremium, BusyPremium and MaxPremium for the whole game.
+	// Scarce = the drills' total capacity is below what the served population buys at the monopoly price over
+	// the clearing drill's cost ((R + pc) / 2); or the cheap capacity is a sliver whose loss costs more than the
+	// margin left: the clearing drill is further above the cheapest drill than below the reservation price
+	// (pc - min > R - pc). Scarce* defaults: the premiums before card #95 (bot/params/c95-pre.json, tick 0 apart).
+	// On by default since card #101 (fires on starved and avg-trap-low only among the 84 suite maps; finals40,
+	// likely and the 21 gauntlet rooms play exactly as without it): team/reports/2026-12-05-101-premium-switch.md.
+	PremSwitch         bool  `json:"premSwitch"`
+	ScarceOfferPremium int64 `json:"scarceOfferPremium"`
+	ScarceBusyPremium  int64 `json:"scarceBusyPremium"`
+	ScarceMaxPremium   int64 `json:"scarceMaxPremium"`
+
 	// ---- conditional engine settings (card #97); both inert unless the game turns the setting on ----
 
 	// PhantomPriceGuard (publicStoreVisibility): a rival's posted price counts in the zone average only as far
@@ -478,6 +493,11 @@ func DefaultParams() Params {
 
 		CostPremium:  1,
 		PremEvidence: false,
+
+		PremSwitch:         true,
+		ScarceOfferPremium: 1,
+		ScarceBusyPremium:  2,
+		ScarceMaxPremium:   6,
 	}
 }
 
@@ -502,7 +522,8 @@ func (p Params) validate() error {
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
 		p.FirstStoreBudgetFrac > 1, p.RivalVolFactor < 0, p.RepHorizonGame < 0, p.NoSaleRescue < 0, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
-		p.UncontestedPremium < 0, p.MaxPremium < 0, p.CostPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
+		p.UncontestedPremium < 0, p.MaxPremium < 0, p.CostPremium < 0, p.PremDecayTicks < 1,
+		p.ScarceOfferPremium < 0, p.ScarceBusyPremium < 0, p.ScarceMaxPremium < 0, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
 		p.FreeCancelPct < 0, p.FreeCancelPct > 100,
 		p.AuctionRefTicks < 0, p.OverlapDiscount < 0, p.OverlapDiscount > 1.5,

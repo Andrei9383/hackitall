@@ -122,6 +122,10 @@
   "rivalCond": 0,
   "costPremium": 1,
   "premEvidence": false,
+  "premSwitch": true,
+  "scarceOfferPremium": 1,
+  "scarceBusyPremium": 2,
+  "scarceMaxPremium": 6,
   "phantomPriceGuard": false,
   "stuckQueueGuard": false
 }
