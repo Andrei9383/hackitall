@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -96,6 +97,7 @@ func TestReadsOffTheLoop(t *testing.T) {
 	d.watch(ctx)
 	now := time.Now()
 	d.handleEvent(ctx, auctionEv(1, "A", "OPEN", now.UnixMilli()+5000, now))
+	d.wakeAt = d.clock.Now() + 1000 // another round's bid is due in 1 s
 	d.handleEvent(ctx, auctionEv(1, "A", "CLOSED", now.UnixMilli()+5000, now))
 	if dt := time.Since(t0); dt > 100*time.Millisecond {
 		t.Fatalf("watchdog + CLOSED held the loop %v (reads take 600 ms)", dt)
@@ -275,4 +277,82 @@ func TestPollForPlayingAsync(t *testing.T) {
 	if st.n(core.WhyTick) != 1 {
 		t.Fatalf("tick calls %d", st.n(core.WhyTick))
 	}
+}
+
+// A round closes with no bid due soon: the leaderboard and the FALLBACK owner are read before the strategy's
+// call, as before card #65 (the strategy learns from each closed round once). Near a bid wake-up they come in
+// the background, the owner with a second call.
+func TestClosedReadsSyncUnlessNearWake(t *testing.T) {
+	s := newSlowServer()
+	s.state.Store(`{"phase":"AUCTION","gameName":"g","tick":0,
+		"auctionSettings":{"roundDurationSeconds":10,"bidCooldownMs":500,"maxStoresPerTeam":2},
+		"stores":[{"id":1,"name":"A","owner":"rival"},{"id":2,"name":"B","owner":null}],
+		"zones":[{"id":10,"name":"Z1","population":300}]}`)
+	st := &winnerStrategy{}
+	d, ctx := newSlowDriver(t, s, st)
+	auctionDriver(t, d)
+	now := time.Now()
+	fallback := func(id int64, store string) client.RawEvent {
+		return client.RawEvent{Name: "auction", LocalMs: now.UnixMilli(), Data: json.RawMessage(fmt.Sprintf(
+			`{"roundId":%d,"storeName":%q,"shelfCapacity":300,"currentHighBid":50,"currentLeader":"broke","endsAtEpochMs":%d,"status":"CLOSED","winOutcome":"FALLBACK","zoneNames":["Z1"]}`,
+			id, store, now.UnixMilli()))}
+	}
+	d.handleEvent(ctx, auctionEv(1, "A", "OPEN", now.UnixMilli()+5000, now))
+	d.handleEvent(ctx, fallback(1, "A"))
+	if s.hit("/leaderboard") != 1 || s.hit("/game/state") != 1 {
+		t.Fatalf("no wake-up near: leaderboard %d, game state %d, want 1 and 1 before the call", s.hit("/leaderboard"), s.hit("/game/state"))
+	}
+	if w := st.winner(1); w != "rival" {
+		t.Fatalf("the CLOSED call saw winner %q, want rival", w)
+	}
+
+	// Near a wake-up: the call comes first (winner unknown), then a second call once /game/state answered.
+	s.state.Store(`{"phase":"AUCTION","gameName":"g","tick":0,
+		"auctionSettings":{"roundDurationSeconds":10,"bidCooldownMs":500,"maxStoresPerTeam":2},
+		"stores":[{"id":1,"name":"A","owner":"rival"},{"id":2,"name":"B","owner":"other"}],
+		"zones":[{"id":10,"name":"Z1","population":300}]}`)
+	d.handleEvent(ctx, auctionEv(2, "B", "OPEN", now.UnixMilli()+5000, now))
+	d.wakeAt = d.clock.Now() + 800
+	calls := st.n(core.WhyAuction)
+	d.handleEvent(ctx, fallback(2, "B"))
+	if st.n(core.WhyAuction) != calls+1 || st.winner(2) != "" {
+		t.Fatalf("near a wake-up: calls %d -> %d, winner %q", calls, st.n(core.WhyAuction), st.winner(2))
+	}
+	for st.winner(2) == "" {
+		select {
+		case a := <-d.asyncCh:
+			d.onAsync(ctx, a)
+		case <-time.After(3 * time.Second):
+			t.Fatal("the FALLBACK owner never reached the strategy")
+		}
+	}
+	if st.winner(2) != "other" {
+		t.Fatalf("winner %q, want other", st.winner(2))
+	}
+}
+
+// winnerStrategy records the latest winner it saw for each closed round.
+type winnerStrategy struct {
+	recStrategy
+	mu2 sync.Mutex
+	won map[int64]string
+}
+
+func (s *winnerStrategy) Act(o *core.Obs) ([]core.Action, int64) {
+	s.recStrategy.Act(o)
+	s.mu2.Lock()
+	defer s.mu2.Unlock()
+	if s.won == nil {
+		s.won = map[int64]string{}
+	}
+	for _, r := range o.Closed {
+		s.won[r.ID] = r.Winner
+	}
+	return nil, 0
+}
+
+func (s *winnerStrategy) winner(id int64) string {
+	s.mu2.Lock()
+	defer s.mu2.Unlock()
+	return s.won[id]
 }

@@ -791,23 +791,39 @@ func (d *Driver) onAuction(ctx context.Context, a *client.AuctionEvent, recv tim
 	if _, ok := d.w.storeByNm[a.StoreName]; !ok {
 		d.refresh(ctx, false) // a store we have not seen: reload the map
 	} else if d.w.Phase == core.Lobby {
-		// The auction just started: starting balances were assigned now. The first round has ~10 s to go: the
-		// balance is read now (bounded), the rivals' balances in the background.
-		mctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		if me, err := d.c.Me(mctx); err == nil {
+		// The auction just started: starting balances were assigned now.
+		if me, err := d.c.Me(ctx); err == nil {
 			d.w.ApplyMe(me)
 		}
-		cancel()
-		d.startAsync(ctx, asyncLeaderboard)
+		if lb, err := d.c.Leaderboard(ctx); err == nil {
+			d.w.ApplyLeaderboard(lb)
+		}
 	}
 	r := d.w.ApplyAuction(a, d.clock.Now())
 	if !r.Open {
-		// In the background (card #65): with several rounds open (ZONE_PARALLEL) another round's decisive bid
-		// may be due, and a slow GET here used to hold the loop (10 s client timeout).
-		d.startAsync(ctx, asyncLeaderboard)
-		if r.Outcome == "FALLBACK" && r.StoreID != 0 {
-			d.fallbacks[r.ID] = true
-			d.startAsync(ctx, asyncFallback)
+		if d.nearWake() {
+			// Another round's decisive bid is due (several rounds open, ZONE_PARALLEL): the reads go to the
+			// background (card #65); a slow GET here used to hold the loop (10 s client timeout) past the bid.
+			// The strategy sees this close now and the FALLBACK owner in a second call (applyFallback).
+			d.startAsync(ctx, asyncLeaderboard)
+			if r.Outcome == "FALLBACK" && r.StoreID != 0 {
+				d.fallbacks[r.ID] = true
+				d.startAsync(ctx, asyncFallback)
+			}
+		} else {
+			// No bid due soon: read now, so that the call below sees the balances and the FALLBACK owner (the
+			// strategy learns from each closed round once).
+			if lb, err := d.c.Leaderboard(ctx); err == nil {
+				d.w.ApplyLeaderboard(lb)
+			}
+			if r.Outcome == "FALLBACK" {
+				if gs, err := d.c.GameState(ctx); err == nil {
+					d.w.ApplyGameState(gs)
+					if r.StoreID != 0 {
+						r.Winner = d.w.stores[r.StoreID].Owner
+					}
+				}
+			}
 		}
 		if d.w.OpenRounds() == 0 {
 			// Maybe the last round: poll for PLAYING so that we act at tick 0.
