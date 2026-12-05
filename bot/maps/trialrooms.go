@@ -36,7 +36,10 @@ type TrialRoom struct {
 	// Config: every game setting, complete (the trial game's export for g2/g3; the finals preset for sunday).
 	Config core.GameConfig
 	// Preset: "finals" when Config is the league/tune finals preset at T=500 (tune sets it by its preset table).
-	Preset     string
+	Preset string
+	// Set: "" = card #132's trialfield set (tune --rooms trialfield; keep it unchanged, benchmarks depend on it);
+	// "scrim" = card #143's rooms (tune --rooms trialscrim).
+	Set        string
 	HideTicks  bool // the game length is not told (the trial server did not send it, nor will the finals)
 	MapVisible bool // every store's zones are known before the auction (the trial server sent zones[].storeIds)
 }
@@ -50,7 +53,7 @@ func (r TrialRoom) Lineup() string {
 	return strings.Join(parts, "+")
 }
 
-// FieldSize is the number of houses of the field (19: us makes 20).
+// FieldSize is the number of houses of the field (19 in the 20-house rooms, 11 / 12 in the scrim rooms; us makes one more).
 func (r TrialRoom) FieldSize() int {
 	n := 0
 	for _, s := range r.Field {
@@ -123,6 +126,39 @@ var sundayField = []TrialSeat{
 	{"vanilla-gemini-v3", 3}, {"vanilla-gemini-v2", 3}, {"vanilla-opus-v3", 3}, {"vanilla-opus-v2", 3},
 }
 
+// Card #143: the rival-hosted scrimmages (team/reports/trial/scout1.md, scout2.md; zoo2.md), re-seated with the
+// newest imitations; us takes our decoy's seat "Yolooo 1".
+//
+//	S1 (t24, 12 houses): Andrei 1-3 = trial-andrei:3; Diana 1, Wildcard 2 = trial-regular-s1:2 (Team A v2 = Regular's
+//	   code, one bid 1.0-1.6 s before the end); Diana 2 = trial-regular-r (Regular's ladder); Moto 2 = trial-moto2; Moto 1 = trial-moto1; ioan 1 = trial-teamd-s1; EduardNita 1 (ph0en1x's
+//	   decoy, 200k) = decoy; Wildcard 1 did not connect = absent.
+//	S2 (t26, 13 houses): Diana 1, Wildcard 2 = trial-regular-s2:2; Diana 2 = trial-regular-r; Andrei 2 =
+//	   trial-andrei-s2; Andrei 1, 3 = trial-andrei:2; Moto 2 = trial-moto2-s2; Moto 1 = trial-moto1; Razvan Nord / Sud
+//	   = ra7van-scrim:2; Wildcard 1 = trial-wildcard1; EduardNita 1 = trial-ph-ladder-r (its trial id-11 code).
+//
+// "-r" = the trial family with its price curve on R (3 x average list) instead of the cheapest drill (CurveRefR in
+// zoo/trialfield): the real houses priced ~36 on all five maps; the -r copies do too (zoo2.md).
+var (
+	scrimS1Field = []TrialSeat{
+		{"trial-andrei", 3}, {"trial-regular-s1", 2}, {"trial-regular-r", 1}, {"trial-moto2", 1}, {"trial-moto1", 1}, {"trial-teamd-s1", 1},
+		{"decoy", 1}, {"absent", 1},
+	}
+	scrimS2Field = []TrialSeat{
+		{"trial-regular-s2", 2}, {"trial-regular-r", 1}, {"trial-andrei-s2", 1}, {"trial-andrei", 2},
+		{"trial-moto2-s2", 1}, {"trial-moto1", 1}, {"ra7van-scrim", 2}, {"trial-wildcard1", 1}, {"trial-ph-ladder-r", 1},
+	}
+)
+
+// sundayV2Field: one house per team in its newest observed version (ph0en1x as `ph`: its trial benchmark or sniper,
+// the two variants that won trial games and never showed in a scrim) + 11 vanilla one-shots.
+func sundayV2Field(ph string) []TrialSeat {
+	return []TrialSeat{
+		{ph, 1}, {"ra7van-scrim", 1}, {"trial-regular-s2", 1}, {"trial-andrei-s2", 1}, {"trial-moto2-s2", 1},
+		{"trial-teamd-r", 1}, {"trial-teame-r", 1}, {"trial-wildcard1", 1},
+		{"vanilla-gemini-v3", 3}, {"vanilla-opus-v3", 3}, {"vanilla-gemini-v2", 3}, {"vanilla-opus-v2", 2},
+	}
+}
+
 // TrialRooms returns every trialfield room, in a fixed order.
 func TrialRooms() []TrialRoom {
 	g2, g3 := trialConfig("t40a"), trialConfig("t40c")
@@ -147,6 +183,21 @@ func TrialRooms() []TrialRoom {
 	for _, s := range sunSuites {
 		out = append(out, room("trialfield-sunday-"+s, "trialfield-sunday on suite "+s+" only", sundayField, []string{s}, sun, "finals"))
 	}
+	// card #143: the scrimmage rooms and the Sunday v2 mix (tune --rooms trialscrim)
+	scrim := func(r TrialRoom) TrialRoom { r.Set = "scrim"; return r }
+	v2Suites := []string{"trial", "triallike", "finals40", "trial-scrim"}
+	out = append(out,
+		scrim(room("trialfield-scrim-t24", "scrimmage S1 (t24 'T Twenty-Four', 12 houses, 2 s ticks, 10 s rounds); us in our decoy's seat",
+			scrimS1Field, []string{"trial-t24"}, trialConfig("t24"), "")),
+		scrim(room("trialfield-scrim-t26", "scrimmage S2 (t26 'T Twenty-Six', 13 houses, 2 s ticks, 10 s rounds); us in our decoy's seat",
+			scrimS2Field, []string{"trial-t26"}, trialConfig("t26"), "")),
+		scrim(room("trialfield-sunday-v2", "one house per team, newest versions (ph0en1x = trial-ph-bench-r) + 11 vanilla bots, finals settings, suites trial/triallike/finals40/trial-scrim in turn",
+			sundayV2Field("trial-ph-bench-r"), v2Suites, sun, "finals")),
+		scrim(room("trialfield-sunday-v2-sniper", "trialfield-sunday-v2 with ph0en1x = trial-ph-sniper-r",
+			sundayV2Field("trial-ph-sniper-r"), v2Suites, sun, "finals")),
+		scrim(room("trialfield-sunday-v2-scrim", "trialfield-sunday-v2 on suite trial-scrim only (t24 + t26 with 20 houses)",
+			sundayV2Field("trial-ph-bench-r"), []string{"trial-scrim"}, sun, "finals")),
+	)
 	return out
 }
 

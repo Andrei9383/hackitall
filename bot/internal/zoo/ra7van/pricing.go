@@ -99,6 +99,9 @@ func (pr *pricing) decide1(prices map[int64]int64, forecasts map[int64]int) {
 				p = int64(pyRound(float64(p) * [3]float64{0.94, 1.0, 1.06}[k]))
 			}
 		}
+		if pr.p.RatingContest && p < freeze && remaining > endgame { // v3 fix: contested-zone rating
+			p = pr.contestPrice(sid, p, avail, u, t, end, ratings)
+		}
 		// overflow guard (pricing.py:85-95)
 		if p < freeze && remaining > endgame {
 			wp := pr.est.willingFor(sid, float64(p), t+1, ratings)
@@ -350,8 +353,14 @@ func (pr *pricing) mpcPrice(sid int64, u, R float64, remaining int64, ratings ma
 		}
 	}
 	if hasCur && cur < freeze {
-		if curV, ok := cache[cur]; ok && bestV <= curV*(1+pr.p.PriceChangeMinGain)+1e-9 {
-			bestP = cur
+		if curV, ok := cache[cur]; ok {
+			hold := bestV <= curV*(1+pr.p.PriceChangeMinGain)+1e-9
+			if pr.p.PriceHoldTicks > 0 { // v3: hold only when the gain is under a fraction of one tick's profit
+				hold = bestV-curV <= pr.p.PriceHoldTicks*math.Abs(curV)/float64(max(1, remaining))+1e-9
+			}
+			if hold {
+				bestP = cur
+			}
 		}
 	}
 	return bestP

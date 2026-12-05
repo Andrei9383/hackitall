@@ -118,3 +118,41 @@ def test_cli_json(tmp_path):
     out = tmp_path / "r.json"
     assert svh.main([str(tmp_path / "g"), str(tmp_path / "s.jsonl"), "--quiet", "--json", str(out)]) == 0
     assert json.loads(out.read_text())["auction"]["seen_share"] == 0.75
+
+
+def test_score_report(tmp_path, capsys):
+    """--report: scoutreport's own --json digest (card #140) scored against the export."""
+    make_export(tmp_path / "g")
+    make_scout(tmp_path / "s.jsonl")
+    # true ms before the end: round 1 bids at 01.000 and 04.000 (end 05.000) -> 4000 and 1000; round 2 at 09.250 -> 1000
+    digest = {"durCap": 5, "gameTicks": [50, 59], "replayTicks": [], "phantoms": ["Ghost 1"], "houses": ["Team A 2", "Team A 1"],
+              "rounds": [{"id": 1, "index": 0, "timing": "open+close", "clockStep": 0, "obs": [
+                  {"leader": "Team A 1", "amount": 1000, "t": 0, "left": 4050, "atClose": False, "lo": 0, "hi": 0},
+                  {"leader": "Team A 2", "amount": 1500, "t": 0, "left": 900, "atClose": False, "lo": 0, "hi": 0}]},
+                  {"id": 2, "index": 1, "timing": "open+close", "clockStep": -1400, "obs": [
+                      {"leader": "Team A 1", "amount": 800, "t": 0, "left": 1500, "atClose": False, "lo": 900, "hi": 2300}]}],
+              "spends": {"Team A 2": [{"Tick": 1, "Amount": 1100}], "Team A 1": [{"Tick": 2, "Amount": 300}, {"Tick": 4, "Amount": -160}]},
+              "latency": {}, "shelves": {}}
+    rep = tmp_path / "rep.json"
+    rep.write_text(json.dumps(digest))
+    out = tmp_path / "r.json"
+    assert svh.main([str(tmp_path / "g"), str(tmp_path / "s.jsonl"), "--report", str(rep), "--json", str(out)]) == 0
+    Q = json.loads(out.read_text())["report"]
+    T = Q["timing"]
+    assert T["after_no_step_ms"]["n"] == 2 and T["after_no_step_ms"]["mae"] == 75.0
+    assert T["after_step_rounds_ms"]["n"] == 1 and T["step_range_inside"] == 1 and T["step_rounds_flagged"] == 1
+    C = Q["duration_cap"]
+    assert C["before"] is None and C["after"] == 5  # the 32-character Clean() cut the number off
+    P = Q["spend"]
+    assert P["after_exact"] == P["after_ticks"] == 3 and P["net_refunds_lower_bound_every_house"]
+    assert P["report_buy_ticks"] == 2 and P["drill_matches_after"] == 0
+    H = Q["houses"]
+    assert H["true_phantoms"] == ["Ghost 1"] and H["after_profiled_not_in_game"] == [] and H["after_phantoms_named"] == ["Ghost 1"]
+    text = capsys.readouterr().out
+    assert "scoutreport --json vs host truth" in text and "Duration cap / game length: truth cap" in text
+
+
+def test_go_clean_cuts_the_cap():
+    msg = "Contract duration must not exceed the limit of 50 ticks"
+    assert svh.go_clean(msg) == "Contract duration must not excee"
+    assert svh.go_clean("a  [b](c)  d") == "a bc d"

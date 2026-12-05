@@ -17,6 +17,13 @@ type roundPlan struct {
 	attempts     int
 	inFlight     bool
 	nextAt       int64 // local ms of the next attempt (0 = none planned)
+	// v3 (v3.go)
+	sentAt  int64   // local ms of the bid in flight (its measured round trip feeds the send-lead estimator)
+	sendSrv float64 // > 0: server time of the first send (the local time is re-read from the clock while waiting)
+	bargain bool
+	v2      bool    // amount_v2: the amount is set at the snipe from the visible high
+	m       float64 // ... as high x (1 + m)
+	floor   int64   // ... and at least this when nobody has bid yet
 }
 
 type auction struct {
@@ -38,12 +45,19 @@ type auction struct {
 	rep           map[string]float64
 	consensus     map[int64]float64 // v2: consensusScore cache
 	consensusN    int
+	// v3 (v3.go)
+	clock     *clockSync
+	dr        *deadlineRtt
+	roundHist map[int64][]histPt
+	lateJumps []float64
+	bigPrices []float64
 }
 
 func newAuction(p *Params, w *world, est *estimators, rep map[string]float64) *auction {
 	return &auction{p: p, w: w, est: est, plans: map[int64]*roundPlan{}, seen: map[int64]core.Round{},
 		closedDone: map[int64]bool{}, balances: map[string]int64{}, lastChange: map[int64]int64{},
-		rivalFracs: map[string][]float64{}, roundBalances: map[int64]map[string]int64{}, rep: rep}
+		rivalFracs: map[string][]float64{}, roundBalances: map[int64]map[string]int64{}, rep: rep,
+		clock: newClockSync(p.ClockDriftV3), dr: &deadlineRtt{reserve: amReserveMin}, roundHist: map[int64][]histPt{}}
 }
 
 func (a *auction) capStores() int {
@@ -553,6 +567,13 @@ func (a *auction) reserveNeeded(n int) int64 {
 	if a.p.ReserveMinFrac > 0 { // v2: relative to the starting cash
 		minPer = int64(a.p.ReserveMinFrac * float64(b0))
 	}
+	if a.p.ReserveV2 { // v3 fix: one shortest useful contract at a realistic demand, at most 20 % of b0
+		per := max(int64(a.p.ReserveMinFrac*float64(b0)), int64(est/1.3*u*reserveBootTicksV2))
+		if b0 > 0 {
+			return min(per*int64(n), int64(reserveMaxFracV2*float64(b0)))
+		}
+		return per * int64(n)
+	}
 	per := max(minPer, int64(est*u*float64(a.p.ReserveBootTicks)))
 	if a.p.ReserveMaxFrac > 0 && b0 > 0 { // v2: never more than this share of the starting cash
 		return min(per*int64(n), int64(a.p.ReserveMaxFrac*float64(b0)))
@@ -632,12 +653,29 @@ func (a *auction) decide(r core.Round) *roundPlan {
 	}
 	threshold := a.p.MinValueRatioToBid + a.p.PatienceBonus*math.Max(0, 1-progress/0.6) // v2: patience
 	if !must && ratio < threshold {
+		if a.p.BargainBids && need >= a.capStores() && ratio >= a.p.BargainMinRatio { // v3
+			return a.bargainPlan(r.ID, sid, r.EndsAtMs, free, balance, ratio)
+		}
 		a.rep["auction_skip"]++
 		return nil
 	}
+	b0 := a.w.set.StartingBalance
+	if b0 == 0 {
+		b0 = balance
+	}
+	bigRule, bigStore := false, false
+	if a.p.BigStoreBudget && need >= 1 && !must { // v3 fix: one big + one cheap
+		if c, big, ok := a.bigStoreCap(sid, need, free, b0, cashCap); ok {
+			cashCap, bigRule, bigStore = c, true, big
+		}
+	}
 	capv := cashCap
-	if !must {
+	if !must && !(bigRule && bigStore) {
 		capv = int64(float64(cashCap) * math.Max(0.3, math.Min(1, ratio)))
+	}
+	if bigRule && capv <= 0 {
+		a.rep["auction_skip_keep_for_big"]++
+		return nil
 	}
 	if a.p.ArbitrageStrength > 0 && !must { // v2: value arbitrage against the 'sort and snipe' crowd
 		ids := make([]int64, 0, len(mv))
@@ -650,6 +688,9 @@ func (a *auction) decide(r core.Round) *roundPlan {
 			vs[i], cs[i] = mv[k], a.consensusScore(k)
 		}
 		arb := math.Max(0.6, math.Min(1.4, 1+a.p.ArbitrageStrength*(percentile(myV, vs)-percentile(a.consensusScore(sid), cs))))
+		if a.p.BigStoreBudget && a.isBig(sid) {
+			arb = math.Max(1, arb) // v3 fix: the crowd rating a top store highly is no reason to pay less
+		}
 		lim := capv
 		if free > 0 {
 			lim = free
@@ -687,7 +728,19 @@ func (a *auction) decide(r core.Round) *roundPlan {
 	if a.p.SmartAmount { // v2: what beats the expected best rival bid, not a share of our cap
 		amount = max(mb, min(capv, a.predictedRivalBid(must)+a.p.BidIncrement))
 	}
-	return &roundPlan{round: r.ID, store: sid, endsAt: r.EndsAtMs, cap: capv, amount: amount}
+	pl := &roundPlan{round: r.ID, store: sid, endsAt: r.EndsAtMs, cap: capv, amount: amount}
+	if a.p.AmountV2 { // v3 fix: the amount is decided at the snipe from the visible high
+		vals := make([]float64, 0, len(mv))
+		for _, v := range mv {
+			vals = append(vals, v)
+		}
+		pl.v2, pl.m, pl.amount = true, a.amountMargin(), mb
+		if must || percentile(myV, vals) >= abTopQuality {
+			pl.m = math.Min(amountMMax, pl.m*amountMustMult)
+			pl.floor = int64(float64(capv) * amountFlr)
+		}
+	}
+	return pl
 }
 
 // onAuction digests the rounds in the Obs (on_auction_event, auction.py:316-359). now = local ms.
@@ -696,11 +749,15 @@ func (a *auction) onAuction(o *core.Obs) {
 	for _, r := range o.Open {
 		prev, ok := a.seen[r.ID]
 		a.seen[r.ID] = r
+		if a.p.AmountV2 && (!ok || prev.HighBid != r.HighBid || prev.Leader != r.Leader) {
+			a.roundHist[r.ID] = append(a.roundHist[r.ID], histPt{float64(now), r.HighBid, r.Leader})
+		}
 		if !ok {
 			if r.Leader == "" && r.HighBid == 0 {
 				start := float64(r.EndsAtMs) - a.roundMs()
 				if off := float64(now) - start; off > -60_000 && off < 60_000 {
 					a.offsets = append(a.offsets, off)
+					a.clock.add(float64(now), start)
 				}
 			}
 			a.refreshBalances()
@@ -723,7 +780,12 @@ func (a *auction) onAuction(o *core.Obs) {
 					h ^= h >> 29
 					margin = a.p.BidLeadLoMs + (a.p.BidLeadHiMs-a.p.BidLeadLoMs)*float64(h%10_000)/10_000
 				}
-				pl.nextAt = int64(float64(pl.endsAt) + a.serverOffset() - rtt - margin)
+				if a.p.AdaptiveMargin && a.p.BidLeadHiMs == 0 {
+					pl.sendSrv = float64(pl.endsAt) - a.sendLeadMs(float64(pl.endsAt), float64(now))
+					pl.nextAt = a.sendAt(pl.sendSrv, float64(now))
+				} else {
+					pl.nextAt = int64(float64(pl.endsAt) + a.serverOffsetAt(float64(now)) - rtt - margin)
+				}
 				a.rep["plans"]++
 			}
 		} else if prev.HighBid != r.HighBid {
@@ -754,7 +816,19 @@ func (a *auction) onAuction(o *core.Obs) {
 			leader, high = r.Winner, r.PricePaid
 		}
 		a.observeBid(r.ID, leader, high)
+		if a.p.AmountV2 {
+			a.recordJump(r.ID, r.EndsAtMs, high, leader, float64(now))
+		}
+		if a.p.BigStoreBudget {
+			a.recordBigPrice(r.StoreID, high, leader)
+		}
 		if pl := a.plans[r.ID]; pl != nil {
+			if !pl.done && pl.attempts == 0 && pl.nextAt != 0 && !pl.inFlight { // woke after the close
+				a.rep["snipe_missed"]++
+				if a.p.ClockDriftV3 && a.p.AdaptiveMargin {
+					a.dr.onBid(0, true)
+				}
+			}
 			pl.done = true
 		}
 	}
@@ -779,6 +853,9 @@ func (a *auction) snipe(o *core.Obs, acts *[]core.Action) int64 {
 		if pl.done || pl.inFlight || pl.nextAt == 0 {
 			continue
 		}
+		if pl.sendSrv > 0 && pl.attempts == 0 { // the clock is re-read while waiting
+			pl.nextAt = a.sendAt(pl.sendSrv, float64(now))
+		}
 		if now < pl.nextAt {
 			if wake == 0 || pl.nextAt < wake {
 				wake = pl.nextAt
@@ -798,6 +875,9 @@ func (a *auction) snipe(o *core.Obs, acts *[]core.Action) int64 {
 			continue
 		}
 		amount := max(pl.amount, st.HighBid+a.p.BidIncrement)
+		if pl.v2 {
+			amount = a.snipeAmount(pl, st.HighBid)
+		}
 		if amount > pl.cap {
 			a.rep["bid_skip_over_cap"]++
 			pl.done = true
@@ -806,6 +886,7 @@ func (a *auction) snipe(o *core.Obs, acts *[]core.Action) int64 {
 		pl.attempts++
 		pl.inFlight = true
 		pl.nextAt = 0
+		pl.sentAt = now
 		a.lastBid = now
 		*acts = append(*acts, core.Action{Kind: core.Bid, Round: id, Amount: amount, Tag: "r7-bid"})
 		a.rep["bids"]++
@@ -820,12 +901,15 @@ func (a *auction) result(o *core.Obs, r core.Result) {
 		return
 	}
 	pl.inFlight = false
+	if a.p.AdaptiveMargin {
+		a.dr.onBid(float64(o.NowMs-pl.sentAt), r.Code == "ROUND_EXPIRED") // the measured bid round trip
+	}
 	if r.OK {
 		pl.done = true
 		return
 	}
 	now := float64(o.NowMs)
-	off := a.serverOffset()
+	off := a.serverOffsetAt(now)
 	rtt := a.p.RTTMs
 	left := float64(pl.endsAt) - (now - off)
 	cd := a.cooldownMs()
@@ -849,7 +933,9 @@ func (a *auction) result(o *core.Obs, r core.Result) {
 		a.lastBid = int64(now + wait - cd)
 		pl.nextAt = o.NowMs
 	case "ROUND_EXPIRED":
-		a.p.SnipeMarginMs = math.Min(600, a.p.SnipeMarginMs+60)
+		if !a.p.AdaptiveMargin {
+			a.p.SnipeMarginMs = math.Min(600, a.p.SnipeMarginMs+60)
+		}
 		pl.done = true
 	case "INSUFFICIENT_FUNDS":
 		a.refreshBalances()
