@@ -88,5 +88,16 @@
   "freedSlotPLose": 0.08,
   "exactQueueCancel": false,
   "softEndgame": false,
-  "queuedVisibility": true
+  "queuedVisibility": true,
+
+  "softHiddenHorizon": true,
+  "censoredRatingUpdate": true,
+  "asymCapDip": true,
+  "jointOwnZones": true,
+  "zeroStockMaxShield": true,
+  "usePublicPrice": true,
+  "stockoutInvertCal": false,
+  "publicCalibrate": false,
+  "edgeRiding": false,
+  "rivalDrainWeight": 0
 }

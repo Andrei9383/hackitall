@@ -108,6 +108,14 @@ type track struct {
 	salesEWMA float64
 	predEWMA  float64
 	custLast  int // customers at the last recorded tick
+
+	// card #59
+	upProbe   int64 // StockoutInvertCal: probe up from this price at the next tick with stock (0 = none)
+	capTicks  int   // EdgeRiding: consecutive ticks ending at the rating cap
+	dipTick   int64 // EdgeRiding: the last tick that ended just below the cap after being at it
+	lastSell  int64 // the last selling (non-shield) price in force
+	edgeTick  int64 // EdgeRiding: the tick the last +1 edge step was chosen for
+	edgePrice int64
 }
 
 const (
@@ -186,16 +194,25 @@ type model struct {
 	tracks        map[int64]*track
 
 	penPct int // cancel penalty (percent) used for planning: the prior until calibrated (supply.go)
+
+	ticksHinted bool // PlayingTicks came before any duration cap: an operator's hint, not an estimate
+
+	// card #59 (world.go): calibrated hidden settings and public observations.
+	maxResv     float64 // a zero-sale price proves the reservation price is at most this; 0 = no bound
+	rewardScale float64 // fulfillmentRewardScale measured from public ratings; 0 = default
+	penScale    float64 // stockoutPenaltyScale measured from public ratings; 0 = default
+	pub         *publicState
 }
 
 func newModel(p *Params) *model {
-	return &model{p: p, dpc: core.DefDemandPerCustomer, tracks: map[int64]*track{}, penPct: p.PenaltyPrior}
+	return &model{p: p, dpc: core.DefDemandPerCustomer, tracks: map[int64]*track{}, penPct: p.PenaltyPrior,
+		pub: newPublicState()}
 }
 
 func (m *model) track(id int64) *track {
 	t := m.tracks[id]
 	if t == nil {
-		t = &track{priceNext: -1, probeTick: -1, starvedTick: -1, refTick: -1}
+		t = &track{priceNext: -1, probeTick: -1, starvedTick: -1, refTick: -1, dipTick: -1000, edgeTick: -1}
 		m.tracks[id] = t
 	}
 	return t
@@ -203,10 +220,14 @@ func (m *model) track(id int64) *track {
 
 // reservation price: where willing demand reaches zero.
 func (m *model) reservation(ix *index) float64 {
+	r := core.DefElasticityK * ix.avgPrice
 	if m.resv > 0 {
-		return m.resv
+		r = m.resv
 	}
-	return core.DefElasticityK * ix.avgPrice
+	if m.maxResv > 0 && r > m.maxResv {
+		r = m.maxResv // a price at which nobody bought (StockoutInvertCal)
+	}
+	return r
 }
 
 // maxDur is the longest contract the server accepts, 0 if not known yet.
@@ -218,15 +239,52 @@ func (m *model) maxDur(o *core.Obs) int {
 }
 
 // totalTicks is the game length and whether it is known (hint or derived from the duration cap).
+// With SoftHiddenHorizon, a length that is only the estimate "cap / 0.1" (no hint; the drivers put that
+// estimate in PlayingTicks themselves) expands once play runs past it: the game has not ended, so it is
+// longer (card #59 N1: with maxContractDurationFraction 0.05 the estimate is half the game).
 func (m *model) totalTicks(o *core.Obs) (int, bool) {
-	if o.Set.PlayingTicks > 0 {
-		return o.Set.PlayingTicks, true
+	t, known, _ := m.horizon(o)
+	return t, known
+}
+
+// horizon is the game length, whether PlayingTicks gave it, and whether it is only an estimate.
+func (m *model) horizon(o *core.Obs) (total int, known, soft bool) {
+	d := m.maxDur(o)
+	if o.Set.PlayingTicks > 0 && d == 0 {
+		m.ticksHinted = true // a length before any duration cap: the operator's hint
 	}
-	if d := m.maxDur(o); d > 0 {
+	switch {
+	case o.Set.PlayingTicks > 0:
+		total, known = o.Set.PlayingTicks, true
+		soft = !m.ticksHinted && d > 0 && isCapEstimate(o.Set.PlayingTicks, d)
+	case d > 0:
 		// cap = floor(T x 0.1) by default: T is within [10 cap, 10 cap + 9]; take the low end (never plan past it).
-		return int(math.Round(float64(d) / core.DefMaxDurFraction)), false
+		total, soft = int(math.Round(float64(d)/core.DefMaxDurFraction)), true
+	default:
+		total, soft = m.p.DefaultTicks, true
 	}
-	return m.p.DefaultTicks, false
+	if soft && m.p.SoftHiddenHorizon {
+		if tick := int(o.Tick); tick >= total {
+			// Still playing past the estimate: plan for a stretch beyond now that grows with the game.
+			total = maxInt(total, tick+maxInt(2*maxInt(d, 5), tick/4))
+		}
+	}
+	return total, known, soft
+}
+
+// isCapEstimate: t is what a driver derives from the duration cap d (it truncates, we round).
+func isCapEstimate(t, d int) bool {
+	f := float64(d) / core.DefMaxDurFraction
+	return t == int(f) || t == int(math.Round(f))
+}
+
+// lastTick: the next shopping is the last one of the game, for sure (an estimated length never says so).
+func (m *model) lastTick(o *core.Obs) bool {
+	t, _, soft := m.horizon(o)
+	if soft && m.p.SoftHiddenHorizon {
+		return false
+	}
+	return t-int(o.Tick) <= 1
 }
 
 func (m *model) ticksLeft(o *core.Obs) int {
@@ -347,7 +405,9 @@ func (m *model) storeProfitPerTick(ix *index, cust float64, shelf int) float64 {
 }
 
 // customers of a store at the given rating: per zone, total, the derivative of the total with respect to the
-// rating, and the number of other owned stores it shares zones with.
+// rating, and the number of other owned stores it shares zones with. With JointOwnZones our own other stores
+// still share the customers (the engine's formula) but are not rivals: the derivative counts only customers
+// taken from other houses, and rivals counts only their stores.
 func (m *model) customers(ix *index, st *core.Store, rating float64) (per []zc, total int, dCdr float64, rivals int) {
 	seen := map[int64]bool{}
 	for _, zid := range st.Zones {
@@ -355,24 +415,31 @@ func (m *model) customers(ix *index, st *core.Store, rating float64) (per []zc, 
 		if z == nil {
 			continue
 		}
-		others := 0.0
+		others, rivalRating := 0.0, 0.0
 		for _, sid := range z.Stores {
 			if sid == st.ID {
 				continue
 			}
 			if r := ix.store[sid]; r != nil && r.Owner != "" {
 				others += r.Rating
+				if m.p.JointOwnZones && (r.Owner == ix.o.Me || ix.isMine(sid)) {
+					continue
+				}
+				rivalRating += r.Rating
 				if !seen[sid] {
 					seen[sid] = true
 					rivals++
 				}
 			}
 		}
+		if !m.p.JointOwnZones {
+			rivalRating = others
+		}
 		c := core.Customers(z.Population, rating, rating+others)
 		per = append(per, zc{zid, c})
 		total += c
 		if sum := rating + others; sum > 0 {
-			dCdr += float64(z.Population) * others / (sum * sum)
+			dCdr += float64(z.Population) * rivalRating / (sum * sum)
 		}
 	}
 	return
@@ -510,17 +577,23 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 	for _, c := range t.custNext {
 		custTotal += c.cust
 	}
-	if price >= shieldFrom && sold == 0 && avail > 0 && stock == avail && custTotal > 0 &&
+	if m.maxResv > 0 && sold > 0 && price > 0 && float64(price) >= m.maxResv {
+		m.maxResv = 0 // someone bought at or above the zero-sale bound: it was wrong
+	}
+	if price >= shieldFrom && price < maxLegalPrice && sold == 0 && avail > 0 && stock == avail && custTotal > 0 &&
 		avail >= m.defaultWilling(ix, t.custNext) {
 		// Held at the shield with a full tick of demand on the shelf by the default demand line: as below,
 		// the model is likely wrong (engine #20: 400 units held at 500 for 340 ticks).
 		m.noSaleTick(t)
 	}
 	if price < 0 || price >= shieldFrom {
+		t.capTicks = 0
 		return sold, destroyed, false
 	}
+	t.lastSell = price
 	limited := stock == 0 // the shelf ran dry: demand was at least what we sold
-	stockedOut = limited && m.willing(ix, t.custNext, price) > sold
+	willingEst := m.willing(ix, t.custNext, price)
+	stockedOut = limited && willingEst > sold
 	// Nothing sold at a price the model calls a selling price, stock left over: the model is wrong (engine
 	// #20: a demand line fitted too steep put the reservation price above the real one, and zero-sale samples
 	// cannot correct a fit that rejects flat data; a rivals' average estimated below our cost made every
@@ -528,6 +601,12 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 	// NoSaleRescue such ticks both are relearned from the defaults (finalPrice also caps the price).
 	if !limited && sold == 0 && stock == avail && custTotal > 0 {
 		m.noSaleTick(t)
+		// Nobody was willing at this price (with stock, anyone willing buys): the reservation price is at most
+		// a fraction of a unit above it. Only when the server confirms the price was the one in force.
+		if my := ix.mine[id]; m.p.StockoutInvertCal && my != nil && my.Price == price && price > 0 &&
+			(m.maxResv <= 0 || float64(price) < m.maxResv) {
+			m.maxResv = float64(price)
+		}
 	} else if sold > 0 {
 		t.noSale = 0
 	}
@@ -543,15 +622,30 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 		}
 	}
 
+	ful := (1 - core.DefFulfillmentTarget) * m.fulfillReward()
+	if limited {
+		ful = m.fulDelta(willingEst, sold)
+	}
+	scale := m.ratingDeltaScale()
+	if m.p.StockoutInvertCal && limited && sold > 0 && custTotal > 0 && rating < t.prevRating-0.005 &&
+		rating > core.DefMinRating+1e-9 && float64(willingEst) <= float64(avail)*1.05 {
+		m.invertStockout(ix, id, t, price, sold, rating, custTotal, scale)
+	}
+
+	// Edge riding state: consecutive ticks at the cap, and the last dip just below it.
+	switch {
+	case rating >= core.DefMaxRating-1e-9:
+		t.capTicks++
+	case rating >= core.DefMaxRating-0.01 && t.prevRating >= core.DefMaxRating-1e-9:
+		t.capTicks, t.dipTick = 0, ix.o.Tick
+	default:
+		t.capTicks = 0
+	}
+
 	// Rating change = fulfillment term + price term. With stock left the fulfillment term is exactly the
 	// bonus for serving everyone; the rest is 0.05 x (zone average - price) / zone average.
 	if sold > 0 && rating > core.DefMinRating+1e-9 && rating < core.DefMaxRating-1e-9 {
-		ful := (1 - core.DefFulfillmentTarget) * core.DefFulfillReward
-		if limited {
-			ful = core.FulfillmentDelta(m.willing(ix, t.custNext, price), sold,
-				core.DefFulfillmentTarget, core.DefFulfillReward, core.DefStockoutPenalty)
-		}
-		x := (rating - t.prevRating - ful) / core.DefRatingDeltaScale
+		x := (rating - t.prevRating - ful) / scale
 		switch {
 		case math.Abs(x) < 1e-6 && t.avg > 0 && math.Abs(float64(price)-t.avg) <= math.Max(1, 0.02*t.avg) && t.rivalsNext > 0:
 			// No price effect, but our price is (about) the zone average we expected: a rival selling at
@@ -577,8 +671,107 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 				}
 			}
 		}
+	} else if m.p.CensoredRatingUpdate && sold > 0 && !limited && t.rivalsNext > 0 {
+		m.censoredRating(ix, id, t, price, sold, rating, ful, scale)
 	}
 	return sold, destroyed, stockedOut
+}
+
+// censorNudge is the share of the distance to a censored bound the rivals' average moves in one tick.
+const censorNudge = 0.35
+
+// censoredRating learns from a rating held at its cap or floor (card #59): the price term x was at least
+// (cap) or at most (floor) what the clamp hides, x0 = (rating - previous - fulfillment) / scale. At the cap
+// the zone average is at least p / (1 - x0 / w) (w = our units' share in contested zones) and the rivals'
+// average at least the one explaining x0: estimates below are raised toward it (without this the estimate
+// only ever moved when a dumper pulled us below 5.0, so it stayed biased low). At the floor the bound is an
+// upper one and the estimates shrink at least 5% a tick, so the price comes down and the rating climbs off
+// 0.5 instead of freezing there.
+func (m *model) censoredRating(ix *index, id int64, t *track, price int64, sold int, rating, ful, scale float64) {
+	x0 := (rating - t.prevRating - ful) / scale
+	w := m.contestedShare(ix, id, t, price)
+	if w <= 0 {
+		return
+	}
+	cur := t.rivalAvg
+	if cur <= 0 {
+		cur = m.p.PriorAvgFrac * m.reservation(ix)
+	}
+	ra := m.rivalAverage(ix, id, t, price, sold, x0)
+	if rating >= core.DefMaxRating-1e-9 {
+		if x0/w < 1 {
+			if lb := float64(price) / (1 - x0/w); t.avg > 0 && t.avg < lb {
+				t.avg = lb
+			}
+		}
+		if ra > 0 && cur < ra {
+			t.rivalAvg = cur + censorNudge*(ra-cur)
+		}
+		return
+	}
+	floor := 0.5 * m.unitCost(ix)
+	nw := 0.95 * cur
+	if ra > 0 && cur > ra {
+		nw = math.Min(nw, cur+censorNudge*(ra-cur)) // above the bound: faster
+	}
+	t.rivalAvg = math.Max(floor, nw)
+	if t.avg > 0 {
+		t.avg = math.Max(floor, 0.95*t.avg)
+	}
+}
+
+// contestedShare is the share of our expected units sold in zones where another house sells too.
+func (m *model) contestedShare(ix *index, id int64, t *track, price int64) float64 {
+	r := m.reservation(ix)
+	total, contested := 0.0, 0.0
+	for _, c := range t.custNext {
+		q := float64(core.WillingDemand(c.cust, m.dpc, price, r))
+		total += q
+		if z := ix.zone[c.zone]; z != nil && m.zoneHasRival(ix, z, id) {
+			contested += q
+		}
+	}
+	if total <= 0 {
+		return 0
+	}
+	return contested / total
+}
+
+// zoneHasRival: another owned store in the zone (with JointOwnZones: another house's).
+func (m *model) zoneHasRival(ix *index, z *core.Zone, id int64) bool {
+	for _, sid := range z.Stores {
+		st := ix.store[sid]
+		if sid == id || st == nil || st.Owner == "" {
+			continue
+		}
+		if m.p.JointOwnZones && (st.Owner == ix.o.Me || ix.isMine(sid)) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// invertStockout: the rating fell on a tick the shelf ran dry although the model expected (almost) enough
+// stock. The drop is the stockout penalty plus the price term: fulfilled = target + (drop - price term) /
+// penalty scale, so the real willing demand was sold / fulfilled. The demand per customer is raised to
+// match, and the next tick with stock probes 15% higher for a clean (non-stockout) sample.
+func (m *model) invertStockout(ix *index, id int64, t *track, price int64, sold int, rating float64, custTotal int, scale float64) {
+	r := m.reservation(ix)
+	if r <= 0 || float64(price) >= r {
+		return
+	}
+	est := 0.0
+	if t.avg > 0 && t.rivalsNext > 0 {
+		est = scale * m.contestedShare(ix, id, t, price) * (t.avg - float64(price)) / t.avg
+	}
+	f := core.DefFulfillmentTarget + (rating-t.prevRating-est)/m.stockoutPen()
+	f = math.Max(0.05, math.Min(0.79, f))
+	willing := float64(sold) / f
+	if dpc := willing / float64(custTotal) / (1 - float64(price)/r); dpc > m.dpc {
+		m.dpc = math.Min(dpc, 50)
+	}
+	t.upProbe = price
 }
 
 // noSaleTick counts a tick of stock and no sale; every NoSaleRescue of them the demand line and the
@@ -649,21 +842,47 @@ func (m *model) rivalAverage(ix *index, id int64, t *track, price int64, sold in
 	if sold <= 0 || r <= 0 || price <= 0 {
 		return 0
 	}
-	type zq struct{ q, nr float64 }
+	// Per zone: our units q, the rivals' customers nr, and (JointOwnZones) our other stores' units at their
+	// known prices, which take part in the average without being rivals.
+	type zq struct{ q, nr, ownQ, ownV float64 }
 	var zs []zq
 	total := 0.0
 	for _, c := range t.custNext {
 		q := float64(core.WillingDemand(c.cust, m.dpc, price, r))
-		nr := 0.0
-		if z := ix.zone[c.zone]; z != nil {
-			for _, sid := range z.Stores {
-				if st := ix.store[sid]; sid != id && st != nil && st.Owner != "" {
-					nr = math.Max(0, float64(z.Population-c.cust))
-					break
+		z := zq{q: q}
+		if zn := ix.zone[c.zone]; zn != nil {
+			if m.p.JointOwnZones {
+				rest := zn.Population - c.cust
+				for _, o2 := range ix.owned {
+					t2 := m.tracks[o2]
+					if o2 == id || t2 == nil || !zoneHas(zn, o2) {
+						continue
+					}
+					for _, c2 := range t2.custNext {
+						if c2.zone != c.zone {
+							continue
+						}
+						rest -= c2.cust
+						if p2 := t2.priceNext; p2 > 0 && float64(p2) < r {
+							u := float64(core.WillingDemand(c2.cust, m.dpc, p2, r))
+							z.ownQ += u
+							z.ownV += u * float64(p2)
+						}
+					}
+				}
+				if m.zoneHasRival(ix, zn, id) {
+					z.nr = math.Max(0, float64(rest))
+				}
+			} else {
+				for _, sid := range zn.Stores {
+					if st := ix.store[sid]; sid != id && st != nil && st.Owner != "" {
+						z.nr = math.Max(0, float64(zn.Population-c.cust))
+						break
+					}
 				}
 			}
 		}
-		zs = append(zs, zq{q, nr})
+		zs = append(zs, z)
 		total += q
 	}
 	if total <= 0 {
@@ -676,23 +895,30 @@ func (m *model) rivalAverage(ix *index, id int64, t *track, price int64, sold in
 	}
 	vol := make([]float64, len(zs))
 	for iter := 0; iter < 3; iter++ {
-		reach := 0.0
+		reach, own := 0.0, 0.0
 		for i, z := range zs {
 			vol[i] = m.p.RivalVolFactor * z.nr * m.dpc * math.Max(0.02, 1-a/r)
-			if vol[i] > 0 && z.q > 0 {
+			if z.q <= 0 {
+				continue
+			}
+			switch {
+			case vol[i] > 0:
 				reach += z.q / total
+			case z.ownQ > 0:
+				avg := (z.ownV + z.q*p) / (z.ownQ + z.q)
+				own += z.q / total * (1 - p/avg)
 			}
 		}
-		if reach == 0 || x >= reach-1e-9 {
+		if reach == 0 || x >= reach+own-1e-9 {
 			return 0
 		}
 		f := func(a float64) float64 {
 			sum := 0.0
 			for i, z := range zs {
-				if vol[i] <= 0 || z.q <= 0 {
+				if z.q <= 0 || (vol[i] <= 0 && z.ownQ <= 0) {
 					continue
 				}
-				avg := (vol[i]*a + z.q*p) / (vol[i] + z.q)
+				avg := (vol[i]*a + z.ownV + z.q*p) / (vol[i] + z.ownQ + z.q)
 				sum += z.q / total * (1 - p/avg)
 			}
 			return sum
@@ -713,4 +939,13 @@ func (m *model) rivalAverage(ix *index, id int64, t *track, price int64, sold in
 		a = (lo + hi) / 2
 	}
 	return a
+}
+
+func zoneHas(z *core.Zone, id int64) bool {
+	for _, sid := range z.Stores {
+		if sid == id {
+			return true
+		}
+	}
+	return false
 }
