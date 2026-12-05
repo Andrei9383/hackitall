@@ -154,8 +154,8 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 			queuedAt[c.SupplierID] = true
 		}
 	}
-	slots := contractSlots(s.p.SupContractBudget, s.supplySubmitted, live, T-t)
-	nSign := 0
+	sup := &supplyTick{cash: cash, ordered: ordered, queuedAt: queuedAt, rushing: rushing,
+		slots: contractSlots(s.p.SupContractBudget, s.supplySubmitted, live, T-t)}
 	for _, st := range o.Mine {
 		cust, shared := s.customers(o, st.ID)
 		maxDemand := cust * s.cfgD
@@ -231,89 +231,106 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 		if s.p.SupProtectShelf {
 			room = deliveryHeadroom(o.Contracts, s.pending, cancelled, st.ID, st.Shelf, inv, t, T)
 		}
-		// orderStock's chunk loop: spice.go:681-708 (a34e81f), b727769 supply.go:53-134 (clod flags; all off =
-		// the a34e81f loop).
-		for need > 0 && slots > 0 {
-			qty := min(need, s.p.ChunkQty)
-			want := qty
+		acts = append(acts, s.orderStock(st.ID, need, dur, room, t, sups, sup)...)
+	}
+	return acts
+}
+
+// supplyTick is what one tick's orders share across stores (b727769 supply.go:23-30).
+type supplyTick struct {
+	cash     float64
+	ordered  map[int64]int
+	queuedAt map[int64]bool
+	rushing  map[int64]bool
+	slots    int
+	nSign    int
+}
+
+// orderStock is the chunk loop of orderStock: spice.go:681-708 (a34e81f), b727769 supply.go:48-134 (clod flags;
+// all off = the a34e81f loop). need and dur were computed by the caller (supply.go:34-47); room is the shelf, or
+// deliveryHeadroom with SupProtectShelf.
+func (s *Strategy) orderStock(store int64, need, dur int, room int64, t int64, sups []core.Supplier, sup *supplyTick) []core.Action {
+	var acts []core.Action
+	for need > 0 && sup.slots > 0 {
+		qty := min(need, s.p.ChunkQty)
+		want := qty
+		if s.p.SupSplitOrders {
+			want = 1
+		}
+		sp := cheapestFree(sups, sup.ordered, want)
+		if s.p.SupContractBudget > 0 {
 			if s.p.SupSplitOrders {
-				want = 1
+				qty = need
+			} else if whole := cheapestFree(sups, sup.ordered, need); whole != nil {
+				qty, sp = need, whole
 			}
-			sp := cheapestFree(sups, ordered, want)
-			if s.p.SupContractBudget > 0 {
-				if s.p.SupSplitOrders {
-					qty = need
-				} else if whole := cheapestFree(sups, ordered, need); whole != nil {
-					qty, sp = need, whole
-				}
-			}
-			full := sp == nil
-			chunkDur := dur
-			if full {
-				if s.p.QueueOverbid <= 0 && s.p.SupRushPremium <= 0 {
-					break
-				}
-				sp = cheapest(sups)
-				qty = min(qty, sp.Capacity)
-				qd, ok := queueChunk(true, queuedAt[sp.ID], dur)
-				if !ok {
-					break
-				}
-				chunkDur = qd
-			} else {
-				qty = min(qty, sp.Capacity-sp.Used-ordered[sp.ID])
-			}
-			contested := rushing[sp.ID] || queuedAt[sp.ID]
-			offer := offerPrice(sp.Price, full, queuedAt[sp.ID], s.p)
-			if s.p.SupRushPremium > 0 {
-				offer = rushOffer(sp.Price, s.lastPrice[st.ID], contested, s.p.SupRushPremium)
-				if full && offer == sp.Price && s.p.QueueOverbid <= 0 {
-					break
-				}
-			}
-			d := chunkDur
-			if !contested && s.p.SupQuietDuration > 0 {
-				d = max(3, int(math.Ceil(float64(chunkDur)*s.p.SupQuietDuration)))
-			}
-			if s.p.SupProtectShelf {
-				qty = min(qty, int(room/2))
-				if qty <= 0 {
-					break
-				}
-				d = min(d, int(room/int64(qty))+1)
-			}
-			budget := cash * s.p.CashForStock
-			if cost := float64(offer) * float64(qty) * float64(d); cost > budget {
-				d = int(budget / (float64(offer) * float64(qty)))
-				if d < 3 {
-					qty = int(budget / (float64(offer) * 3))
-					d = 3
-				}
-			}
-			if qty <= 0 || d < 3 {
+		}
+		full := sp == nil
+		chunkDur := dur
+		if full {
+			if s.p.QueueOverbid <= 0 && s.p.SupRushPremium <= 0 {
 				break
 			}
-			nSign++
-			tag := fmt.Sprintf("g%d-%d", t, nSign)
-			acts = append(acts, core.Action{Kind: core.Sign, Supplier: sp.ID, Store: st.ID, Qty: qty, Price: offer, Dur: d, Tag: tag})
-			s.rep["contracts_signed"]++
-			if full {
-				s.rep["queue_jumps"]++
+			sp = cheapest(sups)
+			qty = min(qty, sp.Capacity)
+			qd, ok := queueChunk(true, sup.queuedAt[sp.ID], dur)
+			if !ok {
+				break
 			}
-			if offer > sp.Price {
-				s.rep["offers_over_list"]++
-			}
-			ordered[sp.ID] += qty
-			slots--
-			if full {
-				queuedAt[sp.ID] = true
-			}
-			s.pending = append(s.pending, sub{store: st.ID, qty: qty, dur: d, tick: t, tag: tag})
-			cash -= float64(offer) * float64(qty) * float64(d)
-			room -= int64(qty) * int64(d-1)
-			s.supplySubmitted++
-			need -= qty
+			chunkDur = qd
+		} else {
+			qty = min(qty, sp.Capacity-sp.Used-sup.ordered[sp.ID])
 		}
+		contested := sup.rushing[sp.ID] || sup.queuedAt[sp.ID]
+		offer := offerPrice(sp.Price, full, sup.queuedAt[sp.ID], s.p)
+		if s.p.SupRushPremium > 0 {
+			offer = rushOffer(sp.Price, s.lastPrice[store], contested, s.p.SupRushPremium)
+			if full && offer == sp.Price && s.p.QueueOverbid <= 0 {
+				break
+			}
+		}
+		d := chunkDur
+		if !contested && s.p.SupQuietDuration > 0 {
+			d = max(3, int(math.Ceil(float64(chunkDur)*s.p.SupQuietDuration)))
+		}
+		if s.p.SupProtectShelf {
+			qty = min(qty, int(room/2))
+			if qty <= 0 {
+				break
+			}
+			d = min(d, int(room/int64(qty))+1)
+		}
+		budget := sup.cash * s.p.CashForStock
+		if cost := float64(offer) * float64(qty) * float64(d); cost > budget {
+			d = int(budget / (float64(offer) * float64(qty)))
+			if d < 3 {
+				qty = int(budget / (float64(offer) * 3))
+				d = 3
+			}
+		}
+		if qty <= 0 || d < 3 {
+			break
+		}
+		sup.nSign++
+		tag := fmt.Sprintf("g%d-%d", t, sup.nSign)
+		acts = append(acts, core.Action{Kind: core.Sign, Supplier: sp.ID, Store: store, Qty: qty, Price: offer, Dur: d, Tag: tag})
+		s.rep["contracts_signed"]++
+		if full {
+			s.rep["queue_jumps"]++
+		}
+		if offer > sp.Price {
+			s.rep["offers_over_list"]++
+		}
+		sup.ordered[sp.ID] += qty
+		sup.slots--
+		if full {
+			sup.queuedAt[sp.ID] = true
+		}
+		s.pending = append(s.pending, sub{store: store, qty: qty, dur: d, tick: t, tag: tag})
+		sup.cash -= float64(offer) * float64(qty) * float64(d)
+		room -= int64(qty) * int64(d-1)
+		s.supplySubmitted++
+		need -= qty
 	}
 	return acts
 }
