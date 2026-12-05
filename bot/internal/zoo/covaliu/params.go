@@ -1,21 +1,32 @@
 // Package covaliu is a port of team covaliu's Spice Rush bot (github.com/CovaliuMihai-Sarmis/hackitall,
 // spicebot/, the code their live binary runs: cmd/bot -> internal/live -> internal/strat) to our core interface, as
-// a zoo opponent. Ported from d9ff9a4, then brought to their HEAD 8a00ea1 (2026-12-05 10:22Z): the only changes to
-// what their live bot runs are the +1 supplier premium (aa1e104) and Neighbor gated by NeighborMin 2 (12c906d),
-// which is inert until weak teams are known (from between-round intel, never in round 1). Analysis and every
-// approximation: team/reports/2026-12-05-rival-covaliu.md.
+// a zoo opponent. Ported from d9ff9a4 (card #75), brought to 8a00ea1 (#75), then to their HEAD 13e49ff (2026-12-05
+// 11:13Z, card #89). What their live bot runs changed twice after 8a00ea1:
+//   - d893444: DefaultConfig gains ContestAfterStuck, SplitOrders and CashShadow 1 (strat/brain.go:104-111 @13e49ff);
+//   - d893444: the live runner fills WeakTeams during the auction (live/auction.go:36-40, 432-470 @13e49ff): a team
+//     that took a lead > 2 s before a deadline and never in the last second is "weak", so Neighbor (ON since
+//     12c906d, gated by NeighborMin 2) acts from round 1. Ported as LiveWeak (not their name).
 //
-// Four registered names:
-//   - covaliu:      their DefaultConfig + DefaultAuctionOpts + live timing defaults at 8a00ea1 (what
-//     `spicebot --loop` runs: playbook/enabled.json is [], so their between-round intel never changes the config);
-//   - covaliu-d9ff: the same at d9ff9a4 (no supplier premium, no Neighbor);
-//   - covaliu-agg:  covaliu + playbook/aggressive_auction.json;
-//   - covaliu-cons: covaliu + playbook/conservative_auction.json.
+// DefaultAuctionOpts did not change (strat/auction.go:94-102 @13e49ff). Their fix "live bot ignored auction knobs
+// from --cfg" (0387257) only matters when a knob is set: since then config.local.json / --cfg can switch any
+// AuctionOpts knob on Sunday without a new build. Analysis: team/reports/2026-12-05-rival-covaliu-v2.md (#89) on top
+// of team/reports/2026-12-05-rival-covaliu.md (#75).
 //
-// Params (JSON, unknown fields refused) use their Config / AuctionOpts field names, so their playbook files load
-// as they are, plus the live-runner timing knobs and two perturbation knobs (TokenFrac, LeadShiftMs) that are
-// not theirs: they exist so a lineup can test perturbed copies (covaliu@bot/params/zoo/x.json). TokenFrac 0 is
-// their AuctionOpts.NoTokenBid (OFF at 8a00ea1).
+// Registered names:
+//   - covaliu:         their DefaultConfig + DefaultAuctionOpts + live runner at 13e49ff (what `spicebot --loop` runs:
+//     playbook/enabled.json is [], ZIUA_CONCURSULUI.md:44);
+//   - covaliu-8a00:    the same at 8a00ea1 (the old `covaliu`, card #75);
+//   - covaliu-d9ff:    the same at d9ff9a4 (no supplier premium, no Neighbor);
+//   - covaliu-agg / covaliu-cons: covaliu + playbook/aggressive_auction.json / conservative_auction.json;
+//   - knob variants, each one of their OFF knobs as their own A/B queue or archetype sets it (cmd/sim/main.go,
+//     tuning/ab/queue-c3.sh @13e49ff): covaliu-notoken (NoTokenBid, their A/B "tokenbid" wins 3/3 cells),
+//     covaliu-open (OpenOnly), covaliu-opentok (OpenOnly + NoTokenBid, "the likely Sunday combo", RESEARCH.md),
+//     covaliu-zone (ZonePlan 0.3, A/B "zoneplan"), covaliu-maxwant (archetype eOneStore), covaliu-late (eLateOnly).
+//
+// Params (JSON, unknown fields refused) use their Config / AuctionOpts field names, so their playbook files and A/B
+// configs load as they are, plus the live-runner timing knobs, LiveWeak, and two perturbation knobs (TokenFrac,
+// LeadShiftMs) that are not theirs: they exist so a lineup can test perturbed copies (covaliu@bot/params/zoo/x.json).
+// TokenFrac 0 behaves like their NoTokenBid.
 package covaliu
 
 import (
@@ -25,7 +36,7 @@ import (
 	"hackitall/bot/internal/core"
 )
 
-// Params = their strat.Config (brain.go:11-85) + strat.AuctionOpts (auction.go:12-34) + live timing.
+// Params = their strat.Config (strat/brain.go:11-85) + strat.AuctionOpts (strat/auction.go:12-90 @13e49ff) + live timing.
 type Params struct {
 	// pricing
 	RatingHorizon float64 `json:"RatingHorizon"`
@@ -44,7 +55,7 @@ type Params struct {
 	SupplierSafety float64 `json:"SupplierSafety"`
 	EndAtTPlus1    bool    `json:"EndAtTPlus1"`
 
-	// supplier queue knobs (all OFF in their DefaultConfig)
+	// supplier queue knobs (PremiumK/Contest* ON since aa1e104, ContestAfterStuck/SplitOrders since d893444)
 	ContestUtil       float64 `json:"ContestUtil"`
 	ContestTicks      int64   `json:"ContestTicks"`
 	ContestShortDur   int64   `json:"ContestShortDur"`
@@ -72,7 +83,7 @@ type Params struct {
 	FailsafeMargin  int     `json:"FailsafeMargin"`
 	FailsafeKeep    int64   `json:"FailsafeKeep"`
 
-	// testing / experiments (all OFF in their DefaultConfig)
+	// testing / experiments (OFF in their DefaultConfig, but CashShadow 1 since d893444)
 	FixedPrice int64   `json:"FixedPrice"`
 	NoT1Fix    bool    `json:"NoT1Fix"`
 	PredTicks  int64   `json:"PredTicks"`
@@ -80,7 +91,7 @@ type Params struct {
 	CashShadow float64 `json:"CashShadow"`
 	CapBound   bool    `json:"CapBound"`
 
-	// AuctionOpts (DefaultAuctionOpts, auction.go:43: ExactCap, ExactFailsafe, GuarFrac 1, Jitter 37)
+	// AuctionOpts (DefaultAuctionOpts, strat/auction.go:94-102 @13e49ff: ExactCap, ExactFailsafe, GuarFrac 1, Jitter 37, Neighbor, NeighborMin 2)
 	ExactCap      bool    `json:"ExactCap"`
 	ExactFailsafe bool    `json:"ExactFailsafe"`
 	GuarFrac      float64 `json:"GuarFrac"`
@@ -90,6 +101,28 @@ type Params struct {
 	Neighbor      bool    `json:"Neighbor"`
 	WeakW         float64 `json:"WeakW"`
 	NeighborMin   int     `json:"NeighborMin"` // 8a00ea1: Neighbor only once weak teams own >= this many stores
+
+	// AuctionOpts knobs, all OFF in DefaultAuctionOpts at 13e49ff (strat/auction.go:28-89 @13e49ff).
+	NoTokenBid       bool    `json:"NoTokenBid"`       // no token bid on a skipped store (returns 0)
+	Monopoly         float64 `json:"Monopoly"`         // value bonus for a store in a zone where we own one
+	AdaptivePatience bool    `json:"AdaptivePatience"` // selective field -> no tokens, share x PatienceShare
+	PatienceMin      int     `json:"PatienceMin"`
+	PatienceU        float64 `json:"PatienceU"`
+	PatienceP        float64 `json:"PatienceP"`
+	PatienceShare    float64 `json:"PatienceShare"`
+	OpenOnly         bool    `json:"OpenOnly"`    // bid once when the round opens, never snipe (live/auction.go:359-399)
+	InferWeak        bool    `json:"InferWeak"`   // weak = spending like the reference bot (0.3 x balance or 1)
+	ExpectSold       bool    `json:"ExpectSold"`  // unsold-yet stores weigh their observed chance of selling
+	ExpectPrior      float64 `json:"ExpectPrior"` // virtual sales per half (0 = 3)
+	MaxWant          int     `json:"MaxWant"`     // want at most this many stores
+	LateOnly         float64 `json:"LateOnly"`    // no bids (but the failsafe) while rounds left > LateOnly x stores
+	MultiZone        float64 `json:"MultiZone"`   // value x (1 + MultiZone) for a store in 2+ zones
+	ZonePlan         float64 `json:"ZonePlan"`    // last slot reserved for a rival-free zone of ours (auction_plan.go)
+	ZonePlanSkip     float64 `json:"ZonePlanSkip"`
+
+	// LiveWeak (not their name): the live runner's in-auction weak-team detection (d893444, live/auction.go:432-470
+	// @13e49ff) fills the view's WeakTeams. ON at 13e49ff; their intel would override it from round 2, never here.
+	LiveWeak bool `json:"LiveWeak"`
 
 	// Live timing (live/auction.go, cmd/bot/main.go:41, api/client.go:41-58).
 	SafetyMs        float64 `json:"SafetyMs"`        // initial snipe safety margin (--safety-ms, default 50)
@@ -109,8 +142,8 @@ type Params struct {
 	LeadShiftMs float64 `json:"LeadShiftMs"` // added to the snipe lead: > 0 fires earlier, < 0 later
 }
 
-// DefaultParams is their DefaultConfig (brain.go:87-105 at 8a00ea1) + DefaultAuctionOpts (auction.go:70-78 at
-// 8a00ea1) + live defaults.
+// DefaultParams is their DefaultConfig (strat/brain.go:87-113 @13e49ff) + DefaultAuctionOpts (strat/auction.go:94-102
+// @13e49ff, unchanged since 8a00ea1) + live defaults (LiveWeak since d893444).
 func DefaultParams() Params {
 	return Params{
 		RatingHorizon: 55, RatingWeight: 3.08, PriorAvgFrac: 0.39, EMA: 0.36,
@@ -120,9 +153,12 @@ func DefaultParams() Params {
 		FailsafeFrac: 0.26, ScarceRatio: 1.03, ScarceSkip: 0.0, ScarceShareBase: 0.375, ScarceShareHi: 0.49,
 		FailsafeMargin: 2, FailsafeKeep: 3000,
 		PremiumK: 1, ContestUtil: 0.7, ContestTicks: 3, // aa1e104: +1 over list on contested drills and at ticks 0-2
+		ContestAfterStuck: true, SplitOrders: true, // d893444 (A/B "supplyall")
+		CashShadow: 1, // d893444 (A/B "cashshadow": neutral, insurance after an expensive auction)
 
 		ExactCap: true, ExactFailsafe: true, GuarFrac: 1, Jitter: 37,
 		Neighbor: true, NeighborMin: 2, // 12c906d
+		LiveWeak: true, // d893444
 
 		SafetyMs: 50, SafetyMinMs: 25, SafetyMaxMs: 600, SafetyUpMs: 60, SafetyDownMs: 8,
 		CoarseExtraMs: 40, CriticalExtraMs: 120, DefaultRTTMs: 60, PollMs: 250, Probe: true, SureWinAtOpen: true,
@@ -135,15 +171,34 @@ func DefaultParams() Params {
 const (
 	presetAggressive   = `{"ShareBase": 1.45, "ShareHi": 1.0, "Alpha": 0.9, "SkipQuantile": 0.7, "FailsafeFrac": 0.35, "ScarceShareBase": 0.5, "ScarceShareHi": 0.65}`
 	presetConservative = `{"ShareBase": 0.9, "ShareLo": 0.15, "Alpha": 0.6, "SkipQuantile": 0.9, "ScarceShareBase": 0.3, "ScarceShareHi": 0.4}`
+	// Their defaults at 8a00ea1 (2026-12-05 10:22Z), before d893444: card #75's `covaliu`.
+	preset8a00 = `{"ContestAfterStuck": false, "SplitOrders": false, "CashShadow": 0, "LiveWeak": false}`
 	// Their defaults at d9ff9a4 (2026-12-05 09:18Z), before aa1e104 and 12c906d.
-	presetD9ff = `{"PremiumK": 0, "ContestUtil": 0, "ContestTicks": 0, "Neighbor": false, "NeighborMin": 0}`
+	presetD9ff = `{"PremiumK": 0, "ContestUtil": 0, "ContestTicks": 0, "Neighbor": false, "NeighborMin": 0,
+		"ContestAfterStuck": false, "SplitOrders": false, "CashShadow": 0, "LiveWeak": false}`
+
+	// Knob variants as their own A/B queues and archetypes set them (13e49ff): tuning/ab/queue-c3.sh:9-12 and
+	// cmd/sim/main.go:86-87 (eOneStore, eLateOnly).
+	presetNoToken = `{"NoTokenBid": true}`
+	presetOpen    = `{"OpenOnly": true}`
+	presetOpenTok = `{"OpenOnly": true, "NoTokenBid": true}`
+	presetZone    = `{"ZonePlan": 0.3}`
+	presetMaxWant = `{"MaxWant": 1, "SkipQuantile": 0.9, "NoTokenBid": true, "Alpha": 1.0}`
+	presetLate    = `{"LateOnly": 0.3, "NoTokenBid": true}`
 )
 
 func init() {
 	register("covaliu", "")
+	register("covaliu-8a00", preset8a00)
 	register("covaliu-d9ff", presetD9ff)
 	register("covaliu-agg", presetAggressive)
 	register("covaliu-cons", presetConservative)
+	register("covaliu-notoken", presetNoToken)
+	register("covaliu-open", presetOpen)
+	register("covaliu-opentok", presetOpenTok)
+	register("covaliu-zone", presetZone)
+	register("covaliu-maxwant", presetMaxWant)
+	register("covaliu-late", presetLate)
 }
 
 func register(name, preset string) {
