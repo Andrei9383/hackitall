@@ -43,6 +43,7 @@ type ladder struct {
 	high     map[int64]int64          // store -> top rival bid seen on its round
 	ids      map[string]int64         // store name -> id (evaluation)
 	inflNow  float64                  // rivals' spendable cash / customers still for sale, this call
+	st       *ladderStats             // what the wins say (stats)
 	cache    map[int64]float64        // store -> ladder price, for cacheKey
 	cacheKey [4]int64
 }
@@ -213,42 +214,6 @@ func (s *Spice) ladderObserve(o *core.Obs, ix *index, v *auctionView) {
 	}
 }
 
-// roomFit: log price = a + b log q over the rivals' wins (b within [0.3, 1.2]); ok = false with fewer than 4.
-func (ld *ladder) roomFit() (a, b float64, ok bool) {
-	var xs, ys []float64
-	for _, w := range ld.wins {
-		if w.price > 1 && w.q > 0 {
-			xs, ys = append(xs, math.Log(w.q)), append(ys, math.Log(w.price))
-		}
-	}
-	if len(xs) < 4 {
-		return 0, 0, false
-	}
-	n := float64(len(xs))
-	var sx, sy, sxx, sxy float64
-	for i := range xs {
-		sx, sy, sxx, sxy = sx+xs[i], sy+ys[i], sxx+xs[i]*xs[i], sxy+xs[i]*ys[i]
-	}
-	b = 1
-	if d := n*sxx - sx*sx; d > 1e-9 {
-		b = (n*sxy - sx*sy) / d
-	}
-	b = math.Min(1.2, math.Max(0.3, b))
-	a = (sy - b*sx) / n
-	return a, b, true
-}
-
-// regimePPC: the median price per customer of the rivals' wins made with this many stores (n samples).
-func (ld *ladder) regimePPC(stores int) (float64, int) {
-	var xs []float64
-	for _, w := range ld.wins {
-		if w.stores == stores {
-			xs = append(xs, w.price/w.q)
-		}
-	}
-	return median(xs), len(xs)
-}
-
 // ladderRoom: the cash of the rivals that can still buy (cash of each with a free slot) and the expected
 // customers of every store still for sale (not ours).
 func (s *Spice) ladderRoom(o *core.Obs, ix *index, v *auctionView) (cash, cust float64) {
@@ -269,78 +234,125 @@ func (s *Spice) ladderRoom(o *core.Obs, ix *index, v *auctionView) (cash, cust f
 	return cash, cust
 }
 
-// regimeShare: the median price / cash-before of the rivals' wins made with this many stores (-1: all).
-func (ld *ladder) regimeShare(stores int) (float64, int) {
-	var xs []float64
-	for _, w := range ld.wins {
-		if (stores < 0 || w.stores == stores) && w.cash > 0 {
-			xs = append(xs, w.price/w.cash)
-		}
-	}
-	return median(xs), len(xs)
+// ladderStats is what the rivals' wins say, recomputed when a win is added.
+type ladderStats struct {
+	n          int        // wins digested
+	ppc        [2]float64 // median price per customer of wins made with 0 / >= 1 store
+	nppc       [2]int
+	share      [3]float64 // median price / cash-before of wins made with 0 / >= 1 / any store
+	nshare     [3]int
+	fitA, fitB float64 // log price = a + b log customers (b within [0.3, 1.2])
+	fitOK      bool    // at least 4 wins
+	lambda     float64 // median price / (customers x rivals' cash / customers left)
+	nLambda    int
 }
 
-// lambda: the median of price / (customers x rivals' cash / customers left) over the rivals' wins (n samples).
-func (ld *ladder) lambda() (float64, int) {
-	var xs []float64
+func (ld *ladder) stats() *ladderStats {
+	if ld.st != nil && ld.st.n == len(ld.wins) {
+		return ld.st
+	}
+	st := &ladderStats{n: len(ld.wins)}
+	var ppc [2][]float64
+	var share [3][]float64
+	var lam, xs, ys []float64
 	for _, w := range ld.wins {
-		if w.infl > 0 && w.q > 0 {
-			xs = append(xs, w.price/(w.q*w.infl))
+		k := 0
+		if w.stores > 0 {
+			k = 1
+		}
+		if w.q > 0 {
+			ppc[k] = append(ppc[k], w.price/w.q)
+			if w.price > 1 {
+				xs, ys = append(xs, math.Log(w.q)), append(ys, math.Log(w.price))
+			}
+			if w.infl > 0 {
+				lam = append(lam, w.price/(w.q*w.infl))
+			}
+		}
+		if w.cash > 0 {
+			share[k] = append(share[k], w.price/w.cash)
+			share[2] = append(share[2], w.price/w.cash)
 		}
 	}
-	return median(xs), len(xs)
+	for k := 0; k < 2; k++ {
+		st.ppc[k], st.nppc[k] = median(ppc[k]), len(ppc[k])
+	}
+	for k := 0; k < 3; k++ {
+		st.share[k], st.nshare[k] = median(share[k]), len(share[k])
+	}
+	st.lambda, st.nLambda = median(lam), len(lam)
+	if n := float64(len(xs)); n >= 4 {
+		var sx, sy, sxx, sxy float64
+		for i := range xs {
+			sx, sy, sxx, sxy = sx+xs[i], sy+ys[i], sxx+xs[i]*xs[i], sxy+xs[i]*ys[i]
+		}
+		st.fitB = 1
+		if d := n*sxx - sx*sx; d > 1e-9 {
+			st.fitB = (n*sxy - sx*sy) / d
+		}
+		st.fitB = math.Min(1.2, math.Max(0.3, st.fitB))
+		st.fitA, st.fitOK = (sy-st.fitB*sx)/n, true
+	}
+	ld.st = st
+	return st
 }
 
-// rivalBidCond (C2, RivalCond=1): one rival's bid on a store with q customers, conditioned on its store count.
-// own = its own prices per customer (all made before it held a store), room = the room's (auction v2).
-func (s *Spice) rivalBidCond(t *core.Team, own []float64, room, q float64) (bid float64, seen bool) {
+// rivalBidModel: one rival's bid on a store (q customers) under rival model `model`, given its store count and
+// cash; ok = false when the model has too little data (auction v2's bid applies). ownMed = the median of its
+// own prices per customer (0 = none; all made before it held a store).
+func (s *Spice) rivalBidModel(model, stores int, cash, ownMed, room, q float64) (bid float64, ok bool) {
+	if q <= 0 {
+		return 0, false
+	}
 	ld := s.ladderState()
-	p0, n0 := ld.regimePPC(0)
-	p1, n1 := ld.regimePPC(1)
-	switch {
-	case len(own) > 0 && q > 0:
-		bid, seen = median(own)*q, true
-		if t.Stores >= 1 && n0 >= 2 && n1 >= 2 && p0 > 0 {
-			bid *= p1 / p0 // its own price was paid with no store; with one it pays what one-store winners pay
-		}
-	case q > 0 && t.Stores == 0 && n0 >= 2:
-		bid = p0 * q
-	case q > 0 && t.Stores >= 1 && n1 >= 2:
-		bid = p1 * q
-	case room > 0 && q > 0:
-		bid = room * q
+	st := ld.stats()
+	k := 0
+	if stores > 0 {
+		k = 1
 	}
-	return bid, seen
+	switch model {
+	case 1:
+		switch {
+		case ownMed > 0:
+			bid = ownMed * q
+			if k == 1 && st.nppc[0] >= 2 && st.nppc[1] >= 2 && st.ppc[0] > 0 {
+				bid *= st.ppc[1] / st.ppc[0] // its own price was paid with no store; with one it pays what one-store winners pay
+			}
+		case st.nppc[k] >= 2:
+			bid = st.ppc[k] * q
+		case room > 0:
+			bid = room * q
+		}
+		return bid, bid > 0
+	case 2:
+		if st.fitOK {
+			return math.Exp(st.fitA + st.fitB*math.Log(q)), true
+		}
+	case 3:
+		sh, n := st.share[k], st.nshare[k]
+		if n < 2 {
+			sh, n = st.share[2], st.nshare[2]
+		}
+		if n >= 2 && cash > 0 && !math.IsInf(cash, 1) {
+			return sh * cash, true
+		}
+	case 4:
+		if st.nLambda >= 2 && ld.inflNow > 0 {
+			return st.lambda * q * ld.inflNow, true
+		}
+	}
+	return 0, false
 }
 
 // ladderRivalBid is the hook in v2Rivals: a rival's predicted bid under the model in force; ok = false keeps
 // auction v2's.
 func (s *Spice) ladderRivalBid(t *core.Team, own []float64, room, q float64) (bid float64, seen, ok bool) {
 	m := s.ladderModelNow()
-	switch m.rival {
-	case 1:
-		bid, seen = s.rivalBidCond(t, own, room, q)
-		return bid, seen, bid > 0
-	case 2:
-		if a, b, fit := s.ladderState().roomFit(); fit && q > 0 {
-			return math.Exp(a + b*math.Log(q)), len(own) > 0, true
-		}
-	case 3:
-		ld := s.ladderState()
-		sh, n := ld.regimeShare(t.Stores)
-		if n < 2 {
-			sh, n = ld.regimeShare(-1)
-		}
-		if n >= 2 && t.Balance > 0 {
-			return sh * float64(t.Balance), len(own) > 0, true
-		}
-	case 4:
-		ld := s.ladderState()
-		if lam, n := ld.lambda(); n >= 2 && q > 0 && ld.inflNow > 0 {
-			return lam * q * ld.inflNow, len(own) > 0, true
-		}
+	if m.rival == 0 {
+		return 0, false, false
 	}
-	return 0, false, false
+	bid, ok = s.rivalBidModel(m.rival, t.Stores, float64(t.Balance), median(own), room, q)
+	return bid, len(own) > 0, ok
 }
 
 // ladderPrices: the predicted top rival bid of every store still for sale (not ours), under model m.
@@ -352,11 +364,10 @@ func (s *Spice) ladderPrices(o *core.Obs, ix *index, v *auctionView, m ladderMod
 		open[o.Open[i].StoreID] = true
 	}
 	type item struct {
-		id     int64
-		st     *core.Store
-		q, pi  float64
-		open   bool
-		rivals []rivalBid
+		id    int64
+		q, pi float64
+		open  bool
+		top   float64 // auction v2's top predicted bid (walk 0)
 	}
 	var items []item
 	for i := range o.Stores {
@@ -364,9 +375,13 @@ func (s *Spice) ladderPrices(o *core.Obs, ix *index, v *auctionView, m ladderMod
 		if x.Owner != "" || v.closed[x.ID] || v.ourStores[x.ID] {
 			continue
 		}
-		pi := s.v2Pi(ix, v, x)
-		items = append(items, item{id: x.ID, st: x, q: s.m.expectedCustomers(ix, x, v.closed), pi: pi, open: open[x.ID],
-			rivals: s.v2Rivals(o, ix, v, x, H, pi)})
+		it := item{id: x.ID, q: s.m.expectedCustomers(ix, x, v.closed), pi: s.v2Pi(ix, v, x), open: open[x.ID]}
+		if m.walk == 0 {
+			if rs := s.v2Rivals(o, ix, v, x, H, it.pi); len(rs) > 0 {
+				it.top = rs[0].bid
+			}
+		}
+		items = append(items, it)
 	}
 	out := make(map[int64]float64, len(items))
 	if m.walk == 0 {
@@ -379,19 +394,27 @@ func (s *Spice) ladderPrices(o *core.Obs, ix *index, v *auctionView, m ladderMod
 		}
 		for i, it := range items {
 			p := minBid
-			if i >= g && len(it.rivals) > 0 {
-				p = math.Max(minBid, it.rivals[0].bid)
+			if i >= g {
+				p = math.Max(minBid, it.top)
 			}
 			out[it.id] = p
 		}
 		return out
 	}
-	// The ladder: rivals' slots and cash, consumed store by store.
-	type riv struct {
-		slots int
-		cash  float64
+	// The ladder: each rival's slots, cash and store count, consumed store by store; its bid follows its state.
+	w := s.v2State()
+	room := median(w.room)
+	prior := 0.35 * H
+	priorCap := math.Inf(1)
+	if sb := o.Set.StartingBalance; sb > 0 {
+		priorCap = 0.45 * float64(sb)
 	}
-	base := map[string]riv{}
+	type riv struct {
+		name          string
+		slots, stores int
+		cash, ownMed  float64
+	}
+	var base []riv
 	maxS := maxStores(o)
 	for i := range o.Teams {
 		t := &o.Teams[i]
@@ -400,19 +423,36 @@ func (s *Spice) ladderPrices(o *core.Obs, ix *index, v *auctionView, m ladderMod
 		}
 		cash := math.Inf(1)
 		if v.ri.known {
+			if t.Balance < int64(minBid) {
+				continue
+			}
 			cash = float64(t.Balance)
 		}
-		base[t.Name] = riv{maxS - t.Stores, cash}
+		base = append(base, riv{name: t.Name, slots: maxS - t.Stores, stores: t.Stores, cash: cash, ownMed: median(w.ppc[t.Name])})
 	}
-	lam, nLam := s.ladderState().lambda()
-	infl := m.rival == 4 && nLam >= 2
+	bidOf := func(r *riv, it *item) float64 {
+		b, ok := s.rivalBidModel(m.rival, r.stores, r.cash, r.ownMed, room, it.q)
+		if !ok {
+			switch {
+			case r.ownMed > 0 && it.q > 0:
+				b = r.ownMed * it.q
+			case room > 0 && it.q > 0:
+				b = room * it.q
+			default:
+				b = math.Min(prior*it.pi, priorCap)
+			}
+		}
+		return math.Min(b, r.cash)
+	}
+	st := s.ladderState().stats()
+	infl := m.rival == 4 && st.nLambda >= 2
+	rs := make([]riv, len(base))
 	walk := func(order []int, sum map[int64]float64) {
-		rs := make(map[string]riv, len(base))
+		copy(rs, base)
 		cashLeft, custLeft := 0.0, 0.0
-		for k, x := range base {
-			rs[k] = x
-			if x.cash >= minBid && !math.IsInf(x.cash, 1) {
-				cashLeft += x.cash
+		for _, r := range rs {
+			if !math.IsInf(r.cash, 1) {
+				cashLeft += r.cash
 			}
 		}
 		for i := range items {
@@ -420,44 +460,32 @@ func (s *Spice) ladderPrices(o *core.Obs, ix *index, v *auctionView, m ladderMod
 		}
 		for _, i := range order {
 			it := &items[i]
-			best, bestName := minBid, ""
-			if infl && custLeft > 0 && cashLeft > 0 {
-				// Inflation ladder: the price follows the cash and the customers still on the board.
-				p := lam * it.q * cashLeft / custLeft
-				for _, rb := range it.rivals {
-					if x, ok := rs[rb.name]; ok && x.slots > 0 && x.cash >= minBid && math.Min(p, x.cash) > best {
-						best, bestName = math.Min(p, x.cash), rb.name
-					}
-				}
-				custLeft -= it.q
-				if bestName != "" {
-					x := rs[bestName]
-					x.slots--
-					x.cash -= best
-					cashLeft -= best
-					if x.slots <= 0 {
-						cashLeft -= x.cash
-					}
-					rs[bestName] = x
-				}
-				sum[it.id] += best
-				continue
-			}
-			custLeft -= it.q
-			for _, rb := range it.rivals {
-				x, ok := rs[rb.name]
-				if !ok || x.slots <= 0 || x.cash < minBid {
+			best, bi := minBid, -1
+			for j := range rs {
+				r := &rs[j]
+				if r.slots <= 0 || r.cash < minBid {
 					continue
 				}
-				if b := math.Min(rb.bid, x.cash); b > best {
-					best, bestName = b, rb.name
+				var b float64
+				if infl && custLeft > 0 && cashLeft > 0 {
+					b = math.Min(st.lambda*it.q*cashLeft/custLeft, r.cash) // the price follows the cash and customers left
+				} else {
+					b = bidOf(r, it)
+				}
+				if b > best {
+					best, bi = b, j
 				}
 			}
-			if bestName != "" {
-				x := rs[bestName]
-				x.slots--
-				x.cash -= best
-				rs[bestName] = x
+			custLeft -= it.q
+			if bi >= 0 {
+				r := &rs[bi]
+				r.slots--
+				r.stores++
+				r.cash -= best
+				cashLeft -= best
+				if r.slots <= 0 && !math.IsInf(r.cash, 1) {
+					cashLeft -= r.cash
+				}
 			}
 			sum[it.id] += best
 		}

@@ -138,7 +138,7 @@ func TestRivalCondStoreCount(t *testing.T) {
 	}
 	// Cash share: the median share of winners with its store count.
 	s = mustNew(t, `{"rivalCond": 3}`)
-	s.ladderState().wins = ld.wins
+	s.ladderState().wins = append([]ladderWin(nil), ld.wins...)
 	if bid, _, _ := s.ladderRivalBid(one, nil, 70, 200); math.Abs(bid-90_000*4_000/90_000.0) > 1e-6 {
 		t.Fatalf("cash share: %.0f", bid)
 	}
