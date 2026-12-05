@@ -80,6 +80,7 @@ type LadderPred struct {
 type LadderDecision struct {
 	Cap, Worth float64
 	Bid        bool
+	Amount     int64 // the decisive bid it would send (v2Amount), 0 = none
 }
 
 // LadderSnap is the probe's view of one auction call.
@@ -560,12 +561,20 @@ func (s *Spice) ladderProbe(o *core.Obs, ix *index, v *auctionView) {
 	}
 	if b := s.bids[r.ID]; !believedLeading(o, r, b) && !(b != nil && b.dead) {
 		base := effectiveBase(o, r, b)
+		keep := s.rng
+		defer func() { s.rng = keep }()
 		for _, lm := range ladderModels {
 			m := lm.m
 			ld.force, ld.cache = &m, nil
 			c := s.bidCap(o, ix, v, r)
 			w, _ := s.v2Worth(o, ix, v, st)
-			snap.Decision[lm.name] = LadderDecision{Cap: float64(c), Worth: w, Bid: c >= base}
+			d := LadderDecision{Cap: float64(c), Worth: w, Bid: c >= base}
+			if d.Bid {
+				s.rng = rand.New(rand.NewSource(r.ID)) // the optimizer's tie jitter, without touching ours
+				legacy := base + int64(math.Round(s.p.SnipeShade*float64(c-base)))
+				d.Amount = s.v2Amount(o, ix, v, r, b, base, c, legacy)
+			}
+			snap.Decision[lm.name] = d
 		}
 	} else {
 		snap.Decision = nil

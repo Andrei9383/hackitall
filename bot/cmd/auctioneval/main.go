@@ -439,6 +439,9 @@ func part2(out []*gameData) {
 	flipSkipToBid := map[string]int{}
 	capDiff := map[string]*acc{}
 	nDec := 0
+	amtDiff := map[string]*acc{}
+	winFlips, gainWins, wins := map[string]int{}, map[string]int{}, map[string]int{}
+	paid := map[string]float64{}
 	for _, g := range out {
 		if g == nil {
 			continue
@@ -446,6 +449,12 @@ func part2(out []*gameData) {
 		name := map[int64]string{}
 		for nm, id := range g.ids {
 			name[id] = nm
+		}
+		firstPreds := map[int64][]spice.LadderPred{}
+		for _, sn := range g.probes {
+			if len(sn.Preds) > 0 && firstPreds[sn.Round] == nil {
+				firstPreds[sn.Round] = sn.Preds
+			}
 		}
 		first := map[int64]bool{}
 		last := map[int64]spice.LadderSnap{}
@@ -499,9 +508,39 @@ func part2(out []*gameData) {
 				}
 			}
 		}
-		for _, sn := range last {
+		for rid, sn := range last {
 			nDec++
 			base := sn.Decision["M0"]
+			// The open store's outcome: the top rival bid on it (its winning price, or what spice saw).
+			var top float64
+			var openPi float64
+			for _, p := range firstPreds[rid] {
+				if p.Open {
+					top, _ = targetOf(g, name[p.StoreID], p.StoreID)
+					openPi = p.Pi
+				}
+			}
+			_ = openPi
+			baseWin := base.Bid && float64(base.Amount) > top
+			for m, d := range sn.Decision {
+				win := d.Bid && float64(d.Amount) > top
+				if amtDiff[m] == nil {
+					amtDiff[m] = &acc{}
+				}
+				if d.Bid && base.Bid {
+					amtDiff[m].add(float64(d.Amount - base.Amount))
+				}
+				if win != baseWin {
+					winFlips[m]++
+					if win {
+						gainWins[m]++
+					}
+				}
+				if win {
+					paid[m] += float64(d.Amount)
+					wins[m]++
+				}
+			}
 			for m, d := range sn.Decision {
 				models[m] = true
 				if capDiff[m] == nil {
@@ -557,6 +596,14 @@ func part2(out []*gameData) {
 		}
 		fmt.Printf("%-6s flips %4d (%5.1f%%): bid->skip %3d, skip->bid %3d; cap - M0 cap %+7.0f ±%.0f\n", m, flips[m],
 			100*float64(flips[m])/math.Max(1, float64(nDec)), flipBidToSkip[m], flipSkipToBid[m], capDiff[m].mean(), capDiff[m].ci())
+	}
+	fmt.Println("\nBID AMOUNT at that look (vs the top rival bid on the store; static: the room's bids as they were):")
+	for _, m := range ms {
+		if amtDiff[m] == nil {
+			continue
+		}
+		fmt.Printf("%-6s amount - M0 amount %+7.0f ±%5.0f; would win %4d rounds (%d flips vs M0, %d gained), mean price %.0f\n", m,
+			amtDiff[m].mean(), amtDiff[m].ci(), wins[m], winFlips[m], gainWins[m], paid[m]/math.Max(1, float64(wins[m])))
 	}
 	for _, m := range ms {
 		if a := abs[key{m, "all", -1}]; a != nil {
