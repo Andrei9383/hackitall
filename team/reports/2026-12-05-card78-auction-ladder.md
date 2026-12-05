@@ -1,7 +1,7 @@
 # Card #78: future stores as a depletion ladder, rival bids conditioned on store count / cash share
 
 Branch `card/78`. Flags are default off (`ladderPrice 0`, `rivalCond 0`): with both off spice is bit-exact with main
-(same scores, 2-game check after the #85 merge). Code: `bot/internal/spice/auction_ladder.go` (new) and four hooks:
+(same scores in a 2-game check, after the #85 merge and again after the last main sync, 6041ac1). Code: `bot/internal/spice/auction_ladder.go` (new) and four hooks:
 `spice.go` (field), `auction.go` (observe and probe), `auction_guard.go` `v2Worth` (`ladderAltPrice`) and `v2Rivals`
 (`ladderRivalBid`). Params: `ladderPrice`, `ladderOrders`, `rivalCond` (end of `params.go`). Offline evaluation:
 `bot/cmd/auctioneval`. Paired A/B in mixed rooms: `team/reports/card78_abpair.py`.
@@ -10,8 +10,8 @@ Branch `card/78`. Flags are default off (`ladderPrice 0`, `rivalCond 0`): with b
 
 | claim | verdict | evidence |
 |---|---|---|
-| (a) v2Worth prices every alternative at today's top predicted rival bid | holds, with one exception | `auction_guard.go` v2Worth: the `g = S-1-F` lowest-pi alternatives are priced at the minimum bid, the rest at `rs[0].bid` of `v2Rivals` (main ~l.707-716; after #85 the same loop is inlined) |
-| (b) a rival's bid = its own median price per customer x customers, else the room's, capped by cash | holds | `v2Rivals` (main l.629-666) |
+| (a) v2Worth prices every alternative at today's top predicted rival bid | holds, with one exception | `auction_guard.go` v2Worth: the `g = S-1-F` lowest-pi alternatives are priced at the minimum bid, the rest at `rs[0].bid` of `v2Rivals` (~l.705-716 before #85; #85 inlined the same loop) |
+| (b) a rival's bid = its own median price per customer x customers, else the room's, capped by cash | holds | `v2Rivals` (~l.629-666 before #85) |
 | quality-adjusted prices fall over the sale | broadly holds, not monotone | auctioneval part 1: high early (DNQ-fear phase), flat in the middle, collapse at the end |
 | condition on each rival's store count (C2) | wrong | the winner's store count does not move the price per customer; model MC predicts worse than M0 (MAE 17.9k vs 16.8k) |
 | covaliu's 66k bids can be predicted from its balance | partly | after its first win, its own share x cash (RivalCond 6) predicts its next bid; no learned model predicts the first 66k (no history). Measured: open-store MAE on covaliu's wins M0 15.1k, M6 14.4k (finals40, no-token) |
@@ -129,6 +129,10 @@ at T=50, -73 % at T=500); a few elsewhere (likely org-8 g0: SS paid 95k for one 
 Runs: covaliu 5816-5839, gta67 6070-6081, mixed 6082-6087. Covaliu's own room alone (finals40, pooled over T): S0
 +0.24 %, SQ +0.66 %, SS +2.19 % [+0.62, +3.76]; none recovers the 6-7 % covaliu costs spice against control.
 
+**4b. Faulty rivals (#81 zoo: faulty-crash, -onestore, -noserve, -timeout rooms + control), seeds 78700, T=200, 64
+games:** SQ finals40 +2.13 % [+0.48, +3.78] (every room positive, faulty-timeout +0.4 %), likely +8.68 % [+4.58,
++12.78]; SS finals40 +1.57 % [-0.18, +3.32], likely +10.74 % [+6.39, +15.09]. Tails SQ 15/14 and 11/36. Runs 6226-6229.
+
 **5. Raising the first-store budget (the "raise the cap on top targets" idea), `firstStoreBudgetFrac 0.75`,
 covaliu rooms + control, seeds 78100, 64 games:** finals40 T=50 -6.1 % [-8.5, -3.6], T=200 -5.5 % [-8.5, -2.5], pooled
 **-5.61 % [-8.08, -3.14]** (control -8.3 %, covaliu -6.3 %, no-token -1.7 %); likely T=50 -1.75 % [-3.00, -0.50]
@@ -161,8 +165,9 @@ Risks:
 - Rule 2: saboteur's smoke says keep rule 2 on with the ladder (they add up). guardReachLadder (card/72) calls
   `ladderAltPrice`; its name and signature are unchanged.
 - Idle or crashed rivals (#81): SQ, like main, still counts a rival with a free slot and cash as a bidder (at the room
-  fit, capped by its cash). Excluding rivals never seen leading or winning (S7) cost 1.7 points on finals40 in zoo rooms,
-  so that filter is not the fix. Re-test on #81's faulty-* rooms once merged.
+  fit, capped by its cash). In #81's faulty rooms SQ is still +2.1 % on finals40 (all rooms positive), so this is not
+  a loss against the baseline. Excluding rivals never seen leading or winning (S7) cost 1.7 points on finals40 in zoo
+  rooms: that filter is not the fix.
 - CPU: the ladder adds about 0.17 s CPU per 20-house game in sim (0.36 -> 0.70 s for 2 games). That is well under 1 ms
   per auction call, negligible against the 250 ms poll.
 
