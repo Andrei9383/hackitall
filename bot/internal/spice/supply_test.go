@@ -173,7 +173,7 @@ func contested() *core.Obs {
 // A drill that queued us gets a higher offer, stepping toward the clearing price, never above MaxPremium nor
 // the price at which the unit is still profitable; the drill order then prefers the cheaper alternative.
 func TestOfferEscalationBound(t *testing.T) {
-	s := mustNew(t, "")
+	s := mustNew(t, prePremiums) // the escalation needs room above the flat premiums: the pre-#95 premiums
 	o := contested()
 	ix := newIndex(o)
 	if pc := s.clearingPrice(o, ix); pc != 22 {
@@ -223,8 +223,8 @@ func TestTickZeroOffer(t *testing.T) {
 	o := contested()
 	o.Tick = 0
 	s.sx.init()
-	if off := s.offer(o, &o.Suppliers[0], 22); off != 20 {
-		t.Fatalf("tick 0, contested 18: 18+2, got %d", off)
+	if off := s.offer(o, &o.Suppliers[0], 22); off != 18+s.p.Tick0Premium {
+		t.Fatalf("tick 0, contested 18: 18+%d, got %d", s.p.Tick0Premium, off)
 	}
 	if off := s.offer(o, &o.Suppliers[0], 19); off != 19 {
 		t.Fatalf("tick 0 offer above the clearing price: %d", off)

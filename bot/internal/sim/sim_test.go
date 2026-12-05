@@ -479,3 +479,37 @@ func TestStoreResultsAddUpToScore(t *testing.T) {
 		t.Fatalf("owned %d, reservation %v, min price %d", owned, r.Reservation, r.MinPrice)
 	}
 }
+
+// Card #95 telemetry: the premium of a contract at its first activation pass is idle (it would have activated at
+// the listed price too), decisive (only thanks to the premium) or missed (it did not activate); results unchanged.
+func TestPremiumTelemetry(t *testing.T) {
+	g, hs := oneStoreGame(t, 3, 100)
+	sign := func(h int, qty int, price int64) *contract {
+		r := g.apply(hs[h], core.Action{Kind: core.Sign, Supplier: 1, Store: int64(h + 1), Qty: qty, Price: price, Dur: 5}, 0, nil)
+		if !r.OK {
+			t.Fatalf("sign: %+v", r)
+		}
+		return g.contracts[len(g.contracts)-1]
+	}
+	sign(0, 30, 52) // premium 2: fits beside the others at 50 too -> idle
+	sign(1, 40, 50)
+	g.step()
+	if hs[0].tel.PremiumSpend != 2*30*5 || hs[0].tel.PremiumT0 != 2*30*5 || hs[0].tel.PremiumIdle != 2*30*5 ||
+		hs[0].tel.PremiumDecisive != 0 || hs[0].tel.PremiumMissed != 0 || hs[1].tel.PremiumSpend != 0 {
+		t.Fatalf("idle: %+v / %+v", hs[0].tel, hs[1].tel)
+	}
+	// 30 free: a 20 at the listed price signed first, a 25 at +3 later. At 50 the 25 would queue behind the 20.
+	sign(1, 20, 50)
+	late := sign(2, 25, 53)
+	g.step()
+	if late.status != cActive || hs[2].tel.PremiumDecisive != 3*25*5 || hs[2].tel.PremiumIdle != 0 ||
+		hs[2].tel.PremiumT0Decisive != 0 {
+		t.Fatalf("decisive: status %d %+v", late.status, hs[2].tel)
+	}
+	// Nothing free: a +9 offer waits anyway -> missed.
+	top := sign(0, 10, 59)
+	g.step()
+	if top.status != cQueued || hs[0].tel.PremiumMissed != 9*10*5 {
+		t.Fatalf("missed: status %d %+v", top.status, hs[0].tel)
+	}
+}
