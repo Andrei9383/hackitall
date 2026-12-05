@@ -990,8 +990,8 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 		shortDur := 3
 		qLo := q
 		if s.p.OverflowSizing {
-			qHat, lo, qHi := s.m.demandEst(tr, pl)
-			qLo = lo
+			qHat, _, qHi := s.m.demandEst(tr, pl)
+			qLo = qHat
 			stockAfter = math.Max(0, avail1-qHat)
 			bStar := s.p.BufferTicks*qHat + float64(qRenew)
 			if pl.shelf > 0 {
