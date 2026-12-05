@@ -88,6 +88,22 @@ in the same range. **spice does not degrade under the DB scales relative to the 
 | #6042 | 83000 | finals40 | 50 | ScaleCalibrate + RewardCalibrate | +0.26% | [-0.31, +0.83] | 2/3 |
 | #6043 | 83000 | finals40 | 500 | ScaleCalibrate + RewardCalibrate | +0.13% | [-0.30, +0.56] | 3/4 |
 
+Rival rooms (covaliu:4, gta67:4, from main 00e813d, plus control; seeds 83500 held out; 32 games/room; candidate
+`c83-scalecal-reward.json` vs spice), after `lab sync` (0444b06):
+
+| run | scales | suite | T | control | covaliu | gta67 | all rooms total | tails us/base |
+|---|---|---|---|---|---|---|---|---|
+| #6089 | DB | likely | 50 | | +3.5% [+0.4, +6.6] | +3.4% [+0.7, +6.2] | **+4.5%** [+0.7, +8.3] | 5/5 |
+| #6090 | DB | likely | 500 | +0.8% [-1.3, +3.0] | +1.5% [-0.8, +3.8] | +0.5% [-0.1, +1.1] | +1.0% [-0.5, +2.4] | 6/6 |
+| #6091 | DB | finals40 | 50 | | -0.0% [-0.8, +0.7] | +0.4% [-0.3, +1.0] | +0.5% [-0.1, +1.2] | 0/0 |
+| #6092 | DB | finals40 | 500 | | -0.3% [-1.3, +0.7] | -0.1% [-0.7, +0.6] | -0.3% [-0.9, +0.4] | 3/2 |
+| #6093-6096 | default | likely/finals40 | 50/500 | | 0.0 | 0.0 | 0.00% .. +0.07% | equal |
+| #6097/6098 | default (descent2) | likely/finals40 | 200 | | 0.0 | 0.0 | 0.00% exactly | equal |
+
+In gta67's shared zones (the demand-learning test #76 suggested), the gain is +3.4% at T=50 and +0.5% (n.s.) at
+T=500. At T=500 with these rivals the gain is about half the 7-room figure (+1.0% against +2.1%), and the interval
+includes 0.
+
 Under the default scales (no `--set`) ScaleCalibrate + RewardCalibrate change nothing measurable: likely T=200
 -0.01% [-0.04, +0.01] (#6044), finals40 T=200 +0.01% [-0.01, +0.02] (#6045). Scenarios: +0.69% [-0.36, +1.74]
 (#6046, seeds 83000+, 230 games) and +0.89% [-1.50, +3.28] (#6047, seeds 83500+). Organizers/scarce are identical;
@@ -233,7 +249,8 @@ All flags are off by default. `bot/params/default.json` == `DefaultParams()`, an
   question is moot. As insurance against custom scales, **merge with `scaleCalibrate` + `rewardCalibrate` ON**
   (`c83-scalecal-reward.json`). Under the DB scales: likely +2.1..6.8% total, confirmed on held-out seeds 83500 at
   T=50/200/500 (every CI above 0). finals40 +0.1..0.3% (n.s.). With the default scales: ±0.01% (it measures what
-  the constants already assume). Scenarios: +0.7% / +0.9% (n.s.). RIVALS_LINE
+  the constants already assume). Scenarios: +0.7% / +0.9% (n.s.). Rival rooms
+  (covaliu:4 and gta67:4, below) are smaller but point the same way.
   Risk: in the shifted scenario family 1-2 games per 230 fall below -25% (the base has as many or more), and the
   rank there is worse in one of the two runs (2.98 vs 2.77). The calibration trusts exact rating arithmetic
   (fulfillment target 0.8 assumed; a server with another target would mis-calibrate). On the live server the
