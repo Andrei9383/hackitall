@@ -31,6 +31,7 @@ type Spice struct {
 	net         netStats // card #65: bid RTT samples and broadcast jitter (auction.go)
 	gd          *guard   // auction_guard.go (card #49); nil until first used
 	flagLost    int      // card #96: flagged rounds lost (whaleflag.go)
+	ld          *ladder  // auction_ladder.go (card #78); nil until first used
 
 	// pricing
 	assume     map[int64]int64 // the price each of our stores is expected to charge at the next shopping (this call)
