@@ -141,6 +141,7 @@ def main() -> int:
     ap.add_argument("--md", action="store_true", help="markdown tables")
     ap.add_argument("--rooms", action="store_true", help="also print every room row (default: ALL + axes + losses)")
     ap.add_argument("--json", default="", help="write every number here")
+    ap.add_argument("--ranks", action="store_true", help="also print the mean rank and DNQ count per group")
     ap.add_argument("--exclude", default="", help="comma list of room-name parts (e.g. m3): adds an ALL-x row without them")
     a = ap.parse_args()
 
@@ -187,6 +188,16 @@ def main() -> int:
                 print(f"| {key.strip()} | {n} | " + " | ".join(cells) + " |")
             else:
                 print(f"{key:22s} {n:5d}  " + "  ".join(f"{fmt_d(rows[k]):>22s}" for k in show))
+        if a.ranks:
+            cols = [ref] + show
+            print("\nmean rank (DNQ games) per group:")
+            print(f"{'group':22s} " + " ".join(f"{labels[k]:>14s}" for k in cols))
+            for key in order:
+                if rank(key) == 2 and not a.rooms:
+                    continue
+                g = groups[key]
+                print(f"{key:22s} " + " ".join(
+                    f"{st.mean(e['rank'][k] for e in g):9.2f} ({sum(e['dnq'][k] for e in g):2d})" for k in cols))
         tl = "  ".join(f"{labels[k]}: rank {stats(eps, ref, k)['rank']:.2f} dnq {stats(eps, ref, k)['dnq']} "
                        f"tails {stats(eps, ref, k)['tl']}/{stats(eps, ref, k)['th']}" for k in show)
         print(f"   ({labels[ref]} rank {st.mean(e['rank'][ref] for e in eps):.2f}; per variant: {tl})")
