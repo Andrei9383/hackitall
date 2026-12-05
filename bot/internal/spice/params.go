@@ -284,6 +284,19 @@ type Params struct {
 	// Scale unseen-rival participation in v2Amount by store rank (high on top remaining stores, low on
 	// mediocre stores) so we don't shade away top stores to unseen snipers.
 	RankAwarePart bool `json:"rankAwarePart"`
+
+	// ---- pricing robustness (card #83) ----
+
+	// Calibrate the hidden rating scales (stockoutPenaltyScale from the tick-1 drops, fulfillmentRewardScale
+	// from sole sellers' rises) from public ratings, without PublicCalibrate's rival price inference.
+	ScaleCalibrate bool `json:"scaleCalibrate"`
+	// Priors of the hidden settings, used until (or instead of) a measurement; 0 = the engine default. For an
+	// operator who is told the round's settings (also how the value of knowing them is measured).
+	RewardScalePrior   float64 `json:"rewardScalePrior"`   // fulfillmentRewardScale (default 0.02)
+	PenScalePrior      float64 `json:"penScalePrior"`      // stockoutPenaltyScale (default 0.05)
+	DeltaScalePrior    float64 `json:"deltaScalePrior"`    // ratingDeltaScale (default 0.05)
+	ElasticityKPrior   float64 `json:"elasticityKPrior"`   // demandElasticityK (default 3)
+	DemandPerCustPrior float64 `json:"demandPerCustPrior"` // demandPerCustomer (default 1.5)
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -399,6 +412,8 @@ func DefaultParams() Params {
 		HighPenGuard:     true,
 		Slot1BudgetGuard: true,
 		RankAwarePart:    true,
+
+		ScaleCalibrate: false,
 	}
 }
 
@@ -434,7 +449,8 @@ func (p Params) validate() error {
 		p.HiddenTargetMs < 0, p.HiddenTargetMs > 2000, p.AuctionHorizon <= 0, p.SealedBidSigma <= 0,
 		p.WinProbPrior <= 0, p.WinProbPrior > 1,
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
-		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight):
+		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
+		p.RewardScalePrior < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil
