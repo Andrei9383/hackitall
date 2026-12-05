@@ -250,6 +250,30 @@ func (m *model) profitPerCustomer(ix *index, p float64) float64 {
 	return m.dpc * math.Max(0, 1-p/r) * (p - m.unitCost(ix))
 }
 
+// storeProfitPerTick (card #60, N3b): the profit per tick of a store with cust customers and a shelf of shelf
+// units, at its best price. Unconstrained, the monopoly price p* = (r + c) / 2 sells q* = P (1 - p*/r) units
+// (P = cust x demand per customer). A store sells at most its shelf per tick: when q* > shelf, profit
+// (p - c) min(q(p), shelf) is highest where q(p) = shelf, at p = r (1 - shelf/P) (>= p*). With
+// AuctionShelfCap off or the shelf unknown (0) it is cust x profitPerCustomer(p*), as before.
+func (m *model) storeProfitPerTick(ix *index, cust float64, shelf int) float64 {
+	r, c := m.reservation(ix), m.unitCost(ix)
+	if r <= 0 || cust <= 0 {
+		return 0
+	}
+	p := (r + c) / 2
+	if !m.p.AuctionShelfCap || shelf <= 0 {
+		return cust * m.profitPerCustomer(ix, p) // bit-identical to main
+	}
+	pool := cust * m.dpc
+	q := pool * math.Max(0, 1-p/r)
+	if q <= float64(shelf) {
+		return q * math.Max(0, p-c)
+	}
+	bind := r * (1 - float64(shelf)/pool)
+	bind = math.Min(math.Max(bind, p), r)
+	return float64(shelf) * math.Max(0, bind-c)
+}
+
 // customers of a store at the given rating: per zone, total, the derivative of the total with respect to the
 // rating, and the number of other owned stores it shares zones with.
 func (m *model) customers(ix *index, st *core.Store, rating float64) (per []zc, total int, dCdr float64, rivals int) {

@@ -76,11 +76,15 @@ const (
 	rule3 = `{"guardRoomPrice": true}`
 )
 
-// mustGuard: a spice with params on top of bot/params/guard-off.json, so that each rule is tested alone and
-// mustGuard(t, "") is the bot without any guard rule (main before card #57 turned rules 1 and 3 on).
+// mustGuard: a spice with params on top of bot/params/guard-off.json and auction-v2-off.json, so that each rule
+// is tested alone and mustGuard(t, "") is the bot without any guard rule (main before card #57 turned rules 1 and
+// 3 on) and without the auction v2 of card #60.
 func mustGuard(t *testing.T, params string) *Spice {
 	t.Helper()
 	m := readParamsMap(t, "../../params/guard-off.json")
+	for k, v := range readParamsMap(t, "../../params/auction-v2-off.json") { // card #60: the guard rules alone
+		m[k] = v
+	}
 	if params != "" {
 		var extra map[string]any
 		if err := json.Unmarshal([]byte(params), &extra); err != nil {
