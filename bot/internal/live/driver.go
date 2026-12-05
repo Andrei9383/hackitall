@@ -1058,7 +1058,7 @@ func (d *Driver) onAuction(ctx context.Context, a *client.AuctionEvent, recv tim
 		}
 	}
 	r := d.w.ApplyAuction(a, d.clock.Now())
-	if !r.Open && d.opt.FastTick0 && !d.tick0Done && d.w.AuctionOver() {
+	if !r.Open && d.opt.FastTick0 && !d.tick0Done && d.w.Phase != core.Playing && d.w.Phase != core.Finished && d.w.AuctionOver() {
 		// The last round closed: PLAYING has started (card #104). No read before the tick-0 call.
 		d.fastPlaying(ctx, "last-close")
 		return
