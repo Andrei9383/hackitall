@@ -113,6 +113,14 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 		}
 		houses = append(houses, sim.House{Name: fmt.Sprintf("o%d", k), Strategy: s, LatencyMs: e.lats[k+1]})
 	}
+	for k := range houses { // the network (tune --jitter / --clock-skew, card #139); none by default
+		if k < len(e.skews) {
+			houses[k].ClockSkewMs = e.skews[k]
+		}
+		if k < len(e.jits) {
+			houses[k].JitterMs = e.jits[k]
+		}
+	}
 	// Seat order from the seed (the server's roster order should not favour us).
 	r := rand.New(rand.NewSource(e.seed))
 	perm := r.Perm(len(houses))
@@ -124,7 +132,8 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 			usAt = to
 		}
 	}
-	res, err := sim.Run(e.m, e.cfg, seated, sim.Options{Seed: e.seed, MapVisible: e.room.Visible, HideTicks: e.hide})
+	res, err := sim.Run(e.m, e.cfg, seated, sim.Options{Seed: e.seed, MapVisible: e.room.Visible, HideTicks: e.hide,
+		JitterMs: netJitterMs})
 	if err != nil {
 		return outcome{}, fmt.Errorf("room %s, map %s: %w", e.room.Name, e.m.Name, err)
 	}

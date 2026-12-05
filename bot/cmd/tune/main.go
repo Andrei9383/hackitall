@@ -5,6 +5,7 @@
 //	tune --rooms trialfield ...         the fixed fields of trial-server imitations (league --room trialfield-*, card #132)
 //	tune --room room.json ...           tune for a believed room (opponent mix, settings) — e.g. after round 1
 //	tune --eval params/tuned-x.json     only compare a parameter file with --base on held-out episodes (per room)
+//	tune --variants base+a.json+b.json  paired total-score A/B of several files vs the first, per room (card #139)
 //	tune --space tune/space-spice.json  the search space (a JSON file: add new spice.Params fields there)
 //
 // Objective of a parameter set, over a fixed list of episodes (scenario × room, the same for every candidate,
@@ -60,7 +61,14 @@ func main() {
 	timeLimit := flag.Duration("time-limit", 0, "stop the search early so that the held-out judgement ends within this (e.g. 3h40m); 0 = no limit")
 	listRooms := flag.Bool("list-rooms", false, "print the rooms and how many episodes each gets, then exit")
 	workers := flag.Int("workers", 0, "parallel games (default $LAB_CPUS, else all cores)")
+	variantsSpec := flag.String("variants", "", "card #139: play these parameter files ([label=]file or base, + or comma list; partial files go on top of --base) "+
+		"as us on the same held-out episodes and print each one's paired total-score change vs the first, per room, with 95% CIs")
+	ticks := flag.Int("ticks", 0, "set every room's game length to this (0 = the rooms' own)")
+	jitter := flag.Int64("jitter", 0, "message jitter of every house, ms (league's default is 10; 0 = none, as tune always had)")
+	skew := flag.Int64("clock-skew", 0, "each house's clock is off by up to this many ms, uniform ± (league's default is 10; 0 = none)")
+	mapVariant := flag.Int64("map-variant", 1000, "held-out episodes play generated suite maps from this variant on (give shards different bases)")
 	flag.Parse()
+	netJitterMs, netSkewMs, testVariantBase = *jitter, *skew, *mapVariant
 
 	if *roomSet == "finals" && *roomFile == "" {
 		set := map[string]bool{}
@@ -91,6 +99,9 @@ func main() {
 		rooms, err = builtinRooms(*roomSet)
 	}
 	must(err)
+	if *ticks > 0 {
+		rooms = withTicks(rooms, *ticks)
+	}
 	var held []string
 	if *holdout != "" {
 		held = strings.Split(*holdout, ",")
@@ -109,6 +120,15 @@ func main() {
 	ev := &evaluator{workers: n}
 	start := time.Now()
 	defer func() { printThroughput(ev, start) }()
+
+	if *variantsSpec != "" {
+		vs, err := parseVariants(*variantsSpec, base)
+		must(err)
+		must(runVariants(vs, test, ev, map[string]any{"seed": *seed, "heldout": *heldout, "ticks": *ticks,
+			"jitter": *jitter, "clockSkew": *skew, "mapVariant": *mapVariant, "heldoutMaps": *heldMaps, "base": *baseFile,
+			"rooms": *roomFile + *roomSet}))
+		return
+	}
 
 	if *evalFile != "" {
 		if _, err := os.Stat(findFile(*evalFile)); err != nil {
