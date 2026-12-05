@@ -30,7 +30,7 @@ func TestLadderDefaultsOff(t *testing.T) {
 	if _, ok := s.ladderAltPrice(o, ix, &v, ix.store[2]); ok {
 		t.Fatal("defaults: the ladder must not price alternatives")
 	}
-	if _, _, ok := s.ladderRivalBid(&o.Teams[1], []float64{100}, 50, 100); ok {
+	if _, _, ok := s.ladderRivalBid(&o.Teams[1], []float64{100}, 50, 100, true); ok {
 		t.Fatal("defaults: the rival bid must be auction v2's")
 	}
 }
@@ -128,18 +128,18 @@ func TestRivalCondStoreCount(t *testing.T) {
 	ld.wins = []ladderWin{{stores: 0, price: 10_000, q: 100, cash: 100_000}, {stores: 0, price: 10_000, q: 100, cash: 100_000},
 		{stores: 1, price: 4_000, q: 100, cash: 90_000}, {stores: 1, price: 4_000, q: 100, cash: 90_000}}
 	one := &core.Team{Name: "r1", Stores: 1, Balance: 90_000}
-	bid, seen, ok := s.ladderRivalBid(one, []float64{100}, 70, 200)
+	bid, seen, ok := s.ladderRivalBid(one, []float64{100}, 70, 200, true)
 	if !ok || !seen || math.Abs(bid-200*100*0.4) > 1e-6 {
 		t.Fatalf("a one-store rival pays what one-store winners pay: bid %.0f seen %v ok %v", bid, seen, ok)
 	}
 	zero := &core.Team{Name: "r2", Stores: 0, Balance: 100_000}
-	if bid, _, _ := s.ladderRivalBid(zero, nil, 70, 200); math.Abs(bid-200*100) > 1e-6 {
+	if bid, _, _ := s.ladderRivalBid(zero, nil, 70, 200, true); math.Abs(bid-200*100) > 1e-6 {
 		t.Fatalf("a rival with no store pays what no-store winners pay: %.0f", bid)
 	}
 	// Cash share: the median share of winners with its store count.
 	s = mustNew(t, `{"rivalCond": 3}`)
 	s.ladderState().wins = append([]ladderWin(nil), ld.wins...)
-	if bid, _, _ := s.ladderRivalBid(one, nil, 70, 200); math.Abs(bid-90_000*4_000/90_000.0) > 1e-6 {
+	if bid, _, _ := s.ladderRivalBid(one, nil, 70, 200, true); math.Abs(bid-90_000*4_000/90_000.0) > 1e-6 {
 		t.Fatalf("cash share: %.0f", bid)
 	}
 }
@@ -185,7 +185,7 @@ func TestFitPhase(t *testing.T) {
 		ld.wins = append(ld.wins, ladderWin{stores: 0, q: 100 + 10*float64(i%3),
 			price: 20_000 * math.Exp(-1.5*ph) * (1 + 0.1*float64(i%3)), cash: 100_000, phase: ph})
 	}
-	if st := ld.stats(); !st.phOK || st.phC > -1 {
+	if st := ld.stats(0); !st.phOK || st.phC > -1 {
 		t.Fatalf("phase effect not found: %+v", st)
 	}
 }
@@ -197,11 +197,11 @@ func TestRivalCondOwnCashShare(t *testing.T) {
 	ld.wins = []ladderWin{{name: "r1", stores: 0, price: 66_000, q: 300, cash: 88_000},
 		{name: "r2", stores: 0, price: 20_000, q: 200, cash: 100_000}}
 	r1 := &core.Team{Name: "r1", Stores: 1, Balance: 22_000}
-	if bid, _, ok := s.ladderRivalBid(r1, []float64{220}, 70, 100); !ok || math.Abs(bid-0.75*22_000) > 1e-6 {
+	if bid, _, ok := s.ladderRivalBid(r1, []float64{220}, 70, 100, true); !ok || math.Abs(bid-0.75*22_000) > 1e-6 {
 		t.Fatalf("own share x cash now: %.0f ok %v", bid, ok)
 	}
 	r3 := &core.Team{Name: "r3", Stores: 0, Balance: 100_000}
-	if _, _, ok := s.ladderRivalBid(r3, nil, 70, 100); ok {
+	if _, _, ok := s.ladderRivalBid(r3, nil, 70, 100, true); ok {
 		t.Fatal("no win yet: auction v2's bid")
 	}
 }
@@ -214,11 +214,11 @@ func TestRivalCondActiveOnly(t *testing.T) {
 		{name: "r2", stores: 0, price: 20_000, q: 200, cash: 100_000}}
 	ld.act["r1"] = true
 	r1 := &core.Team{Name: "r1", Stores: 0, Balance: 100_000}
-	if bid, _, ok := s.ladderRivalBid(r1, nil, 70, 100); !ok || math.Abs(bid-25_000) > 1e-6 {
+	if bid, _, ok := s.ladderRivalBid(r1, nil, 70, 100, true); !ok || math.Abs(bid-25_000) > 1e-6 {
 		t.Fatalf("an active rival: median share 0.25 x cash: %.0f ok %v", bid, ok)
 	}
 	idle := &core.Team{Name: "idle", Stores: 0, Balance: 100_000}
-	if _, _, ok := s.ladderRivalBid(idle, nil, 70, 100); ok {
+	if _, _, ok := s.ladderRivalBid(idle, nil, 70, 100, true); ok {
 		t.Fatal("a rival never seen bidding keeps auction v2's bid")
 	}
 }

@@ -120,6 +120,8 @@
   "ladderPrice": 0,
   "ladderOrders": 48,
   "rivalCond": 0,
+  "ladderFitFloor": 0,
+  "ladderFitScope": 0,
   "whaleFlagFrac": 0,
   "whaleFlagCapMult": 1.5,
   "whaleFlagMaxSnipe": 0,

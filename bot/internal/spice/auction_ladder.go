@@ -94,7 +94,9 @@ type LadderPred struct {
 type LadderDecision struct {
 	Cap, Worth float64
 	Bid        bool
-	Amount     int64 // the decisive bid it would send (v2Amount), 0 = none
+	Amount     int64   // the decisive bid it would send (v2Amount), 0 = none
+	HPi        float64 // H x pi of the store on sale (Worth = HPi - the reference alternative's surplus; card #113)
+	Wanted     bool    // rule 2: among the best still for sale that we can hope to win (card #113)
 }
 
 // LadderSnap is the probe's view of one auction call.
@@ -290,6 +292,9 @@ type ladderStats struct {
 	nshare     [3]int
 	fitA, fitB float64 // log price = a + b log customers (b within [0.3, 1.2])
 	fitOK      bool    // at least 4 wins
+	robA, robB float64 // the same fit without the uncontested wins (LadderFitFloor, card #113)
+	robOK      bool    // at least 4 wins left
+	robN       int     // wins left in it
 	lambda     float64 // median price / (customers x rivals' cash / customers left)
 	nLambda    int
 	phA, phB   float64 // log price = phA + phB log customers + phC phase (phC within [-3, 0.5])
@@ -298,7 +303,8 @@ type ladderStats struct {
 	ownShare   map[string]float64 // rival -> median price / cash-before of its own wins
 }
 
-func (ld *ladder) stats() *ladderStats {
+// stats: floor = LadderFitFloor (constant in a game; 0 = no robust fit).
+func (ld *ladder) stats(floor float64) *ladderStats {
 	if ld.st != nil && ld.st.n == len(ld.wins) {
 		return ld.st
 	}
@@ -342,23 +348,57 @@ func (ld *ladder) stats() *ladderStats {
 	for k, xs := range own {
 		st.ownShare[k] = median(xs)
 	}
-	if n := float64(len(xs)); n >= 4 {
-		var sx, sy, sxx, sxy float64
+	st.fitA, st.fitB, st.fitOK = fitLogLog(xs, ys)
+	if floor > 0 {
+		// Card #113: without the wins far below the room's going rate per customer (uncontested leftovers):
+		// price per customer under floor x the upper quartile of the wins' prices per customer.
+		lp := make([]float64, len(xs))
 		for i := range xs {
-			sx, sy, sxx, sxy = sx+xs[i], sy+ys[i], sxx+xs[i]*xs[i], sxy+xs[i]*ys[i]
+			lp[i] = ys[i] - xs[i] // log(price per customer)
 		}
-		st.fitB = 1
-		if d := n*sxx - sx*sx; d > 1e-9 {
-			st.fitB = (n*sxy - sx*sy) / d
+		cut := math.Log(floor) + upperQuartile(lp) // robust while up to 3/4 of the wins are leftovers
+		var rx, ry []float64
+		for i := range xs {
+			if lp[i] >= cut {
+				rx, ry = append(rx, xs[i]), append(ry, ys[i])
+			}
 		}
-		st.fitB = math.Min(1.2, math.Max(0.3, st.fitB))
-		st.fitA, st.fitOK = (sy-st.fitB*sx)/n, true
+		st.robA, st.robB, st.robOK = fitLogLog(rx, ry)
+		st.robN = len(rx)
 	}
 	if len(xs) >= 6 {
 		st.phA, st.phB, st.phC, st.phOK = fitPhase(xs, ps, ys)
 	}
 	ld.st = st
 	return st
+}
+
+// upperQuartile: the 75th percentile (nearest rank below) of xs, 0 for none.
+func upperQuartile(xs []float64) float64 {
+	if len(xs) == 0 {
+		return 0
+	}
+	c := append([]float64(nil), xs...)
+	sort.Float64s(c)
+	return c[3*(len(c)-1)/4]
+}
+
+// fitLogLog: least squares y = a + b x over at least 4 points, b within [0.3, 1.2] (1 when x does not vary).
+func fitLogLog(xs, ys []float64) (a, b float64, ok bool) {
+	n := float64(len(xs))
+	if n < 4 {
+		return 0, 0, false
+	}
+	var sx, sy, sxx, sxy float64
+	for i := range xs {
+		sx, sy, sxx, sxy = sx+xs[i], sy+ys[i], sxx+xs[i]*xs[i], sxy+xs[i]*ys[i]
+	}
+	b = 1
+	if d := n*sxx - sx*sx; d > 1e-9 {
+		b = (n*sxy - sx*sy) / d
+	}
+	b = math.Min(1.2, math.Max(0.3, b))
+	return (sy - b*sx) / n, b, true
 }
 
 // fitPhase: least squares y = a + b x + c p, b within [0.3, 1.2] and c within [-3, 0.5] (refitted with the
@@ -398,13 +438,15 @@ func fitPhase(x, p, y []float64) (a, b, c float64, ok bool) {
 
 // rivalBidModel: one rival's bid on a store (q customers) under rival model `model`, given its store count and
 // cash; ok = false when the model has too little data (auction v2's bid applies). ownMed = the median of its
-// own prices per customer (0 = none; all made before it held a store).
-func (s *Spice) rivalBidModel(model int, name string, stores int, cash, ownMed, room, q float64) (bid float64, ok bool) {
+// own prices per customer (0 = none; all made before it held a store). amt: asked for the decisive bid's win
+// probability (v2Best via v2Rivals), not for an alternative store's price (the ladder walk, or v2Rivals from the
+// cap's paths when ladderPrice is 0); only LadderFitScope reads it.
+func (s *Spice) rivalBidModel(model int, name string, stores int, cash, ownMed, room, q float64, amt bool) (bid float64, ok bool) {
 	if q <= 0 {
 		return 0, false
 	}
 	ld := s.ladderState()
-	st := ld.stats()
+	st := ld.stats(s.p.LadderFitFloor)
 	k := 0
 	if stores > 0 {
 		k = 1
@@ -424,6 +466,12 @@ func (s *Spice) rivalBidModel(model int, name string, stores int, cash, ownMed, 
 		}
 		return bid, bid > 0
 	case 2:
+		if s.robustFit(amt) {
+			if st.robOK {
+				return math.Exp(st.robA + st.robB*math.Log(q)), true
+			}
+			return 0, false
+		}
 		if st.fitOK {
 			return math.Exp(st.fitA + st.fitB*math.Log(q)), true
 		}
@@ -447,7 +495,7 @@ func (s *Spice) rivalBidModel(model int, name string, stores int, cash, ownMed, 
 		if !ld.act[name] {
 			return 0, false // never seen leading or winning a round (idle, crashed, or not bidding): auction v2's bid
 		}
-		return s.rivalBidModel(3, name, stores, cash, ownMed, room, q)
+		return s.rivalBidModel(3, name, stores, cash, ownMed, room, q, amt)
 	case 6:
 		if sh, ok := st.ownShare[name]; ok && cash > 0 && !math.IsInf(cash, 1) {
 			return sh * cash, true
@@ -456,14 +504,29 @@ func (s *Spice) rivalBidModel(model int, name string, stores int, cash, ownMed, 
 	return 0, false
 }
 
+// robustFit: whether the room fit without the uncontested wins applies here (LadderFitFloor, LadderFitScope; amt =
+// asked for the decisive bid rather than for an alternative's price).
+func (s *Spice) robustFit(amt bool) bool {
+	if s.p.LadderFitFloor <= 0 {
+		return false
+	}
+	switch s.p.LadderFitScope {
+	case 1:
+		return amt
+	case 2:
+		return !amt
+	}
+	return true
+}
+
 // ladderRivalBid is the hook in v2Rivals: a rival's predicted bid under the model in force; ok = false keeps
-// auction v2's.
-func (s *Spice) ladderRivalBid(t *core.Team, own []float64, room, q float64) (bid float64, seen, ok bool) {
+// auction v2's. amt: see rivalBidModel.
+func (s *Spice) ladderRivalBid(t *core.Team, own []float64, room, q float64, amt bool) (bid float64, seen, ok bool) {
 	m := s.ladderModelNow()
 	if m.rival == 0 {
 		return 0, false, false
 	}
-	bid, ok = s.rivalBidModel(m.rival, t.Name, t.Stores, float64(t.Balance), median(own), room, q)
+	bid, ok = s.rivalBidModel(m.rival, t.Name, t.Stores, float64(t.Balance), median(own), room, q, amt)
 	return bid, len(own) > 0, ok
 }
 
@@ -489,7 +552,7 @@ func (s *Spice) ladderPrices(o *core.Obs, ix *index, v *auctionView, m ladderMod
 		}
 		it := item{id: x.ID, q: s.m.expectedCustomers(ix, x, v.closed), pi: s.v2Pi(ix, v, x), open: open[x.ID]}
 		if m.walk == 0 {
-			if rs := s.v2Rivals(o, ix, v, x, H, it.pi); len(rs) > 0 {
+			if rs := s.v2Rivals(o, ix, v, x, H, it.pi, false); len(rs) > 0 { // the cap's prices
 				it.top = rs[0].bid
 			}
 		}
@@ -543,7 +606,7 @@ func (s *Spice) ladderPrices(o *core.Obs, ix *index, v *auctionView, m ladderMod
 		base = append(base, riv{name: t.Name, slots: maxS - t.Stores, stores: t.Stores, cash: cash, ownMed: median(w.ppc[t.Name])})
 	}
 	bidOf := func(r *riv, it *item) float64 {
-		b, ok := s.rivalBidModel(m.rival, r.name, r.stores, r.cash, r.ownMed, room, it.q)
+		b, ok := s.rivalBidModel(m.rival, r.name, r.stores, r.cash, r.ownMed, room, it.q, false)
 		if !ok {
 			switch {
 			case r.ownMed > 0 && it.q > 0:
@@ -556,7 +619,7 @@ func (s *Spice) ladderPrices(o *core.Obs, ix *index, v *auctionView, m ladderMod
 		}
 		return math.Min(b, r.cash)
 	}
-	st := s.ladderState().stats()
+	st := s.ladderState().stats(s.p.LadderFitFloor)
 	infl := m.rival == 4 && st.nLambda >= 2
 	phased := m.rival == 5 && st.phOK
 	nBidders, owning0 := 0, 0
@@ -727,7 +790,8 @@ func (s *Spice) ladderProbe(o *core.Obs, ix *index, v *auctionView) {
 			ld.force, ld.cache = &m, nil
 			c := s.bidCap(o, ix, v, r)
 			w, _ := s.v2Worth(o, ix, v, st)
-			d := LadderDecision{Cap: float64(c), Worth: w, Bid: c >= base}
+			d := LadderDecision{Cap: float64(c), Worth: w, Bid: c >= base, HPi: s.v2Horizon(o) * s.v2Pi(ix, v, st),
+				Wanted: s.guardWanted(o, v, s.auctionStoreValue(ix, v, st))}
 			if d.Bid {
 				s.rng = rand.New(rand.NewSource(r.ID)) // the optimizer's tie jitter, without touching ours
 				legacy := base + int64(math.Round(s.p.SnipeShade*float64(c-base)))
