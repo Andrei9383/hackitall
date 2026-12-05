@@ -227,15 +227,8 @@ func (r *Room) flags(p *Profile, t *Team, revs []float64) []string {
 		if unpriced > 0 {
 			f = append(f, fmt.Sprintf("%s unpriced (sells for free) at %d ticks", s.Name, unpriced))
 		}
-		lo, hi := 9.0, 0.0
-		for tk, v := range s.Rating {
-			if s.OwnerAt[tk] != p.Name {
-				continue
-			}
-			lo, hi = math.Min(lo, v), math.Max(hi, v)
-		}
-		if hi > 0 && (lo <= 1.0 || hi-lo >= 1.5) {
-			f = append(f, fmt.Sprintf("%s rating collapse (%.2f..%.2f)", s.Name, lo, hi))
+		if peak, trough, last, ok := ratingDrawdown(s.Rating, s.OwnerAt, p.Name); ok && (peak-trough >= 1.5 || last <= 1.0) {
+			f = append(f, fmt.Sprintf("%s rating collapse (peak %.2f, later low %.2f, last %.2f)", s.Name, peak, trough, last))
 		}
 	}
 	return f
@@ -681,4 +674,31 @@ func maxf(xs []float64) float64 {
 		m = math.Max(m, x)
 	}
 	return m
+}
+
+// ratingDrawdown walks a store's ratings in tick order while owner holds it and returns the largest
+// peak-to-later-trough fall (peak, the low after it), the last rating, and whether any tick counted.
+// A rating that only climbs has peak == trough, so it is never called a collapse.
+func ratingDrawdown(rating map[int64]float64, ownerAt map[int64]string, owner string) (peak, trough, last float64, ok bool) {
+	ticks := make([]int64, 0, len(rating))
+	for tk := range rating {
+		if ownerAt[tk] == owner {
+			ticks = append(ticks, tk)
+		}
+	}
+	if len(ticks) == 0 {
+		return 0, 0, 0, false
+	}
+	sort.Slice(ticks, func(i, j int) bool { return ticks[i] < ticks[j] })
+	runPeak := rating[ticks[0]]
+	peak, trough = runPeak, runPeak
+	for _, tk := range ticks {
+		v := rating[tk]
+		runPeak = math.Max(runPeak, v)
+		if runPeak-v > peak-trough {
+			peak, trough = runPeak, v
+		}
+		last = v
+	}
+	return peak, trough, last, true
 }
