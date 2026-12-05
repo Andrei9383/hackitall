@@ -79,9 +79,21 @@ in the same range. **spice does not degrade under the DB scales relative to the 
 | #5525 | 83000 | likely | 500 | ScaleCalibrate | **+2.64%** | [+0.57, +4.72] | 8/10 |
 | #5875 | 83500 | likely | 200 | ScaleCalibrate | +1.66% | [-0.26, +3.58] | 8/9 |
 | #5528 | 83500 | likely | 500 | ScaleCalibrate | +0.38% | [-0.44, +1.20] | 11/10 |
-| REWARD_ROWS |
+| #6036 | 83000 | likely | 50 | ScaleCalibrate + RewardCalibrate (`c83-scalecal-reward.json`) | **+6.65%** | [+2.42, +10.88] | 2/2 |
+| #6037 | 83000 | likely | 200 | ScaleCalibrate + RewardCalibrate | **+3.62%** | [+1.51, +5.74] | 7/8 |
+| #6038 | 83000 | likely | 500 | ScaleCalibrate + RewardCalibrate | **+2.65%** | [+0.66, +4.65] | 8/10 |
+| #6039 | 83500 | likely | 50 | ScaleCalibrate + RewardCalibrate | **+6.77%** | [+1.10, +12.44] | 3/4 |
+| #6040 | 83500 | likely | 200 | ScaleCalibrate + RewardCalibrate | **+2.85%** | [+0.26, +5.44] | 7/9 |
+| #6041 | 83500 | likely | 500 | ScaleCalibrate + RewardCalibrate | **+2.14%** | [+0.01, +4.26] | 6/10 |
+| #6042 | 83000 | finals40 | 50 | ScaleCalibrate + RewardCalibrate | +0.26% | [-0.31, +0.83] | 2/3 |
+| #6043 | 83000 | finals40 | 500 | ScaleCalibrate + RewardCalibrate | +0.13% | [-0.30, +0.56] | 3/4 |
 
-Under the default scales (no `--set`) ScaleCalibrate changes nothing: it measures exactly 0.05, the constant it
+Under the default scales (no `--set`) ScaleCalibrate + RewardCalibrate change nothing measurable: likely T=200
+-0.01% [-0.04, +0.01] (#6044), finals40 T=200 +0.01% [-0.01, +0.02] (#6045). Scenarios: +0.69% [-0.36, +1.74]
+(#6046, seeds 83000+, 230 games) and +0.89% [-1.50, +3.28] (#6047, seeds 83500+). Organizers/scarce are identical;
+shifted is +2.8% / +3.4% with wide intervals, and 2 / 1 games below -25%.
+
+Under the default scales ScaleCalibrate alone also changes nothing: it measures exactly 0.05, the constant it
 replaces. finals40 T=200/500: 0.00% exactly (#5798/#5799). likely T=200/500: -0.03% [-0.10, +0.03] and
 -0.03% [-0.08, +0.02] (#5796/#5797).
 Scenarios (`paired_league.py --scenarios`, 240 games; the shifted family varies every scale): #5804 seeds 83000+
@@ -194,8 +206,42 @@ there is no incomplete-learning problem for it to solve (dpc and R end within ~0
 
 ## What was built
 
-BUILT
+All flags are off by default. `bot/params/default.json` == `DefaultParams()`, and main's behaviour is unchanged
+(the default-params runs above are bit-identical wherever no flag is involved).
+
+- `bot/internal/spice/learn.go` (new): demand-learning diagnostics (report keys `learn_*`, `nosale_ticks`,
+  `nosale_rescues`, `nosale_max_streak`, plus `avg_listed_price` in spice.go), priors, NoSaleDescent, RewardCalibrate.
+  Tests: `learn_test.go` (TestNoSaleDescent, TestSoldNothing).
+- Params (appended in params.go under "pricing robustness (card #83)"):
+  - `scaleCalibrate`: calibrateScales without PublicCalibrate's rival-price inference (world.go: observePublic).
+  - `rewardCalibrate`: reward-scale samples from lone sellers of the tick (needs scaleCalibrate for the penalty).
+  - `rewardScalePrior`, `penScalePrior`, `deltaScalePrior`, `elasticityKPrior`, `demandPerCustPrior`: priors of the
+    hidden settings (0 = engine default), for an operator who is told the round's settings.
+  - `noSaleDescent`, `noSaleDescentAfter`, `noSaleBoundCap`: zero-sale ticks as censored observations, then a
+    price descent.
+- Params files: `c83-scalecal.json`, `c83-scalecal-reward.json` (the candidate), `c83-descent.json` (v0, rejected),
+  `c83-descent2.json` (v2), `c83-oracle-db.json`, `c83-oracle-reward.json`, `c83-oracle-k22*.json` (measurement only).
+- Hooks outside learn.go: model.go (diag counters, zero-sample exclusion, `prior` defaults), world.go (3 lines),
+  pricing.go (2 lines in finishPrice: `noSaleCap`), spice.go (report).
+- Scripts: `team/reports/c83/diag_league.py`, `gauntlet_set.py` (gauntlet with `--set` game settings; on the lab
+  `--grid set=name:value+name:value`), `paired_league.py` (paired A/B of two "us" entries on any league games, e.g.
+  `--scenarios`).
 
 ## Recommendation
 
-RECO
+- **B5**: the server uses 0.02 / 0.05 unless the organizers type something else, so on expected settings the
+  question is moot. As insurance against custom scales, **merge with `scaleCalibrate` + `rewardCalibrate` ON**
+  (`c83-scalecal-reward.json`). Under the DB scales: likely +2.1..6.8% total, confirmed on held-out seeds 83500 at
+  T=50/200/500 (every CI above 0). finals40 +0.1..0.3% (n.s.). With the default scales: ±0.01% (it measures what
+  the constants already assume). Scenarios: +0.7% / +0.9% (n.s.). RIVALS_LINE
+  Risk: in the shifted scenario family 1-2 games per 230 fall below -25% (the base has as many or more), and the
+  rank there is worse in one of the two runs (2.98 vs 2.77). The calibration trusts exact rating arithmetic
+  (fulfillment target 0.8 assumed; a server with another target would mis-calibrate). On the live server the
+  feed's doubles must survive JSON (they do in the sim replay, #15).
+- **B4**: keep `noSaleDescent` off (v2 is neutral, ±0.2%, everywhere measured). It is a safe opt-in if a round
+  turns out to have a low reservation price (the store sells nothing for several ticks: watch `nosale_max_streak`).
+- **Operator**: if the organizers announce the rating scales, set `rewardScalePrior` / `penScalePrior`. Do **not**
+  set the demand priors without a measurement (k + dpc: -5.9% at T=500).
+- Follow-up: the reward scale is the setting that matters (the reward-only oracle equals the full oracle). Another
+  source of reward samples (our own store's price variation) would make RewardCalibrate work on maps where no
+  store is ever alone.
