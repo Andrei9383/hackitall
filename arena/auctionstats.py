@@ -18,6 +18,13 @@ two arms game by game (same seed, map and seating) and prints, per (T, room) and
   drained round (same house in the same game, us arm minus base arm).
 
 Last, LAB_METRIC lines (names prefixed as_ so they never collide with the gauntlet's). Stdlib only.
+
+    python3 arena/auctionstats.py --live DIR [--us us-1]
+
+reads instead our bot's own event log from an arena.py / rehearse.py --out DIR (real engine) and prints our bid
+results by code, the rounds we won and what we paid, and for each refusal or win how long before the deadline the
+answer reached us (endsAtEpochMs - log time: at localhost that is the landing time; through a proxy add the
+one-way delay back).
 """
 from __future__ import annotations
 
@@ -200,12 +207,64 @@ def print_row(label: str, r: dict, logged: bool):
     print(line)
 
 
+def live_stats(d: Path, us: str) -> int:
+    """Real-engine bid results of our house from its JSONL event log (card #79)."""
+    files = sorted(p for p in d.rglob("*.jsonl") if p.name.endswith(f"_{us}.jsonl"))
+    if not files:
+        print(f"auctionstats: no *_{us}.jsonl under {d}", file=sys.stderr)
+        return 1
+    codes: dict[str, int] = defaultdict(int)
+    late: dict[str, list[int]] = defaultdict(list)  # code -> ms before the deadline the answer arrived (last 1.5 s)
+    wins, paid, rounds = 0, 0, 0
+    for f in files:
+        ends: dict[int, int] = {}
+        closed: dict[int, tuple[str, int, str]] = {}
+        bids = []
+        for line in f.open():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("kind") == "event" and r.get("name") == "auction":
+                a = r.get("data") or {}
+                rid = a.get("roundId")
+                if a.get("endsAtEpochMs"):
+                    ends[rid] = a["endsAtEpochMs"]
+                if str(a.get("status", "")).upper() == "CLOSED":
+                    closed[rid] = (a.get("currentLeader") or "", a.get("currentHighBid") or 0, a.get("winOutcome") or "")
+            elif r.get("kind") == "action" and r.get("name") == "bid":
+                x = r.get("data") or {}
+                act = x.get("Action") or {}
+                bids.append((r.get("t", 0), act.get("Round"), x.get("Code") or ("OK" if x.get("OK") else "?")))
+        rounds += len(closed)
+        for rid, (leader, high, outcome) in closed.items():
+            if leader == us and outcome == "HIGH_BIDDER":
+                wins, paid = wins + 1, paid + high
+        for t, rid, code in bids:
+            codes[code] += 1
+            if rid in ends and 0 <= ends[rid] - t <= 1500:
+                late[code].append(ends[rid] - t)
+    print(f"live {d}: {len(files)} log(s), {rounds} closed rounds, won {wins} (paid {paid})")
+    for code, n in sorted(codes.items()):
+        xs = late.get(code, [])
+        print(f"  {code:16s} {n:4d}   in the last 1.5 s: {len(xs):3d}, answer ms before deadline median {median(xs):.0f}"
+              f" min {min(xs) if xs else 0}" if xs else f"  {code:16s} {n:4d}")
+    for code in ("OK", "BID_TOO_LOW", "ROUND_EXPIRED", "ROUND_CLOSED"):
+        print(f"LAB_METRIC as_live_{code.lower()}={codes.get(code, 0)}")
+    print(f"LAB_METRIC as_live_wins={wins}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("dir")
-    ap.add_argument("--us", default="spice-1", help="our house name in both arms (default spice-1)")
+    ap.add_argument("--us", default="", help="our house name (default spice-1, with --live us-1)")
+    ap.add_argument("--live", action="store_true", help="DIR is an arena.py / rehearse.py --out: our bot's own log")
     a = ap.parse_args(argv)
     d = Path(a.dir)
+    if a.live:
+        return live_stats(d, a.us or "us-1")
+    a.us = a.us or "spice-1"
     cells: dict[tuple[int, str], Acc] = {}
     pooled, per_t = Acc(), defaultdict(Acc)
     for p in sorted(d.glob("*-T*.jsonl")):
