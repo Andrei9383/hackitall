@@ -49,13 +49,15 @@ margin below; in the simulation with lobby Date headers rounds 0-3 land 110-1600
   aimed at `endsAt - lead` lands there on the drifting clock.
 - **Switches on only when the openings show it**: with an unsteady clock (Date bounds restarted in the last 2 min,
   never happens on a steady one) after 2 agreeing pairs (>= 1 %/s each) or one rising pair >= 2 %/s; otherwise only
-  with >= 4 significant pairs (|rate| >= 0.2 %/s and 3 sigma). Off = the pre-#137 estimate, bit for bit.
+  with >= 4 significant pairs (|rate| >= 0.2 %/s and 3 sigma). A step seen only in the openings turns it on only
+  on an unsteady clock (two late OPEN events in a row on a steady clock are not a step). Off = the pre-#137
+  estimate, bit for bit.
 - **Margin** `--clock-drift-margin` (default 50 ms): with the model on, bids land 50 ms earlier than the hidden target.
 - **Date steps** `--clock-date-steps` (default true): with the model on, a Date header proving the server is
   already below the line (a step back we have not seen in an opening yet) moves the estimate down to the stepped
   clock (+100 ms safety); a Date bound above the line moves it up. false = Date headers only ever make bids earlier.
-- **Unsteady margin** `--clock-unsteady-margin` (default 500 ms): before 3 fresh openings, while the Date bounds
-  keep restarting (>= 2 in 2 min: the server clock moves against ours), bids land 500 ms earlier. Never on a steady clock.
+- **Unsteady margin** `--clock-unsteady-margin` (default 500 ms): before 3 fresh openings, once the Date bounds
+  restarted (in the last 2 min: the server clock moved against ours), bids land 500 ms earlier. Never on a steady clock.
 - **Failsafe** (spice param `snipeMissWindow`, default 6): `snipeFailsafeN` (2) now counts the ROUND_EXPIRED misses
   among our last 6 snipe-timed bid results; an accepted bid sent before its snipe window (insurance, failsafe,
   flag, early recovery) no longer clears them. Before: any accepted bid reset the consecutive count, so on the
@@ -79,6 +81,12 @@ margin below; in the simulation with lobby Date headers rounds 0-3 land 110-1600
 - Steady clock (0 drift, three offsets, jitter 0-50 ms + 3 % spikes of 300-800 ms): the model never switches on;
   landing margins identical to the old estimator (`TestClockDriftSteadyBitIdentical`).
 - Slow drift -4.5 %/s, no steps: 0 late, 26/26 rounds within +-50 ms, with or without Date headers.
+- Steady clock, two OPEN events 400 ms late in a row: the model stays off, offset identical to the old one
+  (`TestClockDriftTwoLateOpensSteady`; it failed before the unsteady gate on step-only activation).
+- Short lobby on the drifting host (`TestClockDriftShortLobby`: 0, 3, 6, 12 s of Date headers before the
+  auction, or a restart mid-auction): the first round's bid is late in every seed (no fresh opening yet and the
+  Date bounds have not shown the drift); rounds 2-10 never. With 30-60 s of lobby the first round is safe (0/12);
+  21 s happened to fail 12/12 (a step inside the lobby hides the drift from the Date bounds).
 - The two recorded scrimmage auctions: table above (`TestClockDriftReplayScrims`).
 - Failsafe: `TestSnipeMissWindow`, `TestSnipeMarked`; the old rule still passes `TestAuctionRTTAndSnipeFailsafe`
   with `snipeMissWindow: 0`. `go test ./...` green.
@@ -105,8 +113,10 @@ RESULTS_PLACEHOLDER
 - A clock that runs slow and is stepped forward: the model follows the slow drift (tested), but a forward step
   inside a round is invisible until the next opening or Date header: that round can land late by up to the step.
   Nothing in the data shows forward steps.
-- Rounds 1-2 of an auction on an unsteady clock rest on the unsteady margin (500 ms) and on Date headers from the
-  lobby: if the bot starts in the middle of an auction with no lobby time, round 1 can be late.
+- **The first round of an auction on the drifting host** rests on Date headers from the lobby (the first OPEN is
+  never a clock sample): with under ~30 s of lobby, or after a restart mid-auction, its bid is likely late (as
+  before #137). Mitigation: start the bot at least a minute before the auction. Rounds 2-3 rest on the unsteady
+  margin and are safe in every simulation.
 - Two late OPEN events in a row tilt the line for one round (simulation: one round of 73 off by 72 ms, still
   inside the round thanks to the 50 ms margin).
 - Steps inside a round caught by neither a Date header nor an opening make that round's bid ~1.3 s early (safe,
@@ -115,7 +125,8 @@ RESULTS_PLACEHOLDER
 
 ## 7. Runbook paragraph for S8
 
-CLOCK DRIFT (card #137), first 3-4 auction rounds: bot.out shows `WARN server clock driftModel=true driftPpm=...
+CLOCK DRIFT (card #137): start the bot at least a minute before the auction (the lobby's Date headers are what
+protects the first round on a drifting host). First 3-4 auction rounds: bot.out shows `WARN server clock driftModel=true driftPpm=...
 stepMs=...` when the server's clock drifts (the scrimmage host: driftPpm ~45000-50000, stepMs ~1400-1600). The log's
 `driver/clock-open` lines have `model` (1 = following the drift), `steps`, `jump`, `restarts`. Nothing to do when
 it is on and `python3 arena/auctionstats.py --live ...` shows no late ROUND_EXPIRED. If late misses appear anyway
