@@ -138,6 +138,28 @@ def summary(rows: list[dict]) -> str:
     return "\n".join(out)
 
 
+def md_row(label: str, rows: list[dict]) -> str:
+    """One markdown table row: label | n | total change [95 %] | gate shares | won/lost, paid | customers | DNQ, 1-store."""
+    n = len(rows)
+    d = [r["v"] - r["b"] for r in rows]
+    mb = st.mean(r["b"] for r in rows)
+    md = st.mean(d)
+    hw = tval(n) * st.stdev(d) / math.sqrt(n) if n > 1 else float("nan")
+    lo, hi = 100 * (md - hw) / mb, 100 * (md + hw) / mb
+    tag = " **win**" if lo > 0 else " **LOSS**" if hi < 0 else ""
+    sh = "/".join(f"{100 * sum(gate(r, k) for r in rows) / n:.0f}" for k in ["standout", "afford", "heat", "on"])
+    won = sum(r["rep"].get("top1_won", 0) for r in rows)
+    lost = sum(r["rep"].get("top1_lost", 0) for r in rows)
+    paid = sum(r["rep"].get("top1_paid", 0) for r in rows)
+    lostp = sum(r["rep"].get("top1_lost_price", 0) for r in rows)
+    fired = [r for r in rows if gate(r, "on")]
+    cust = (f"{st.mean(r['bc'] for r in fired):.0f} -> {st.mean(r['vc'] for r in fired):.0f}" if fired else "-")
+    return (f"| {label} | {n} | {100 * md / mb:+.2f} [{lo:+.2f}, {hi:+.2f}]{tag} | {sh} | {won:.0f} @ "
+            f"{paid / won if won else 0:,.0f} / {lost:.0f} (to {lostp / lost if lost else 0:,.0f}) | {cust} | "
+            f"{sum(r['bs'] == 0 for r in rows)}/{sum(r['vs'] == 0 for r in rows)}, "
+            f"{sum(r['bs'] == 1 for r in rows)}/{sum(r['vs'] == 1 for r in rows)} |")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--label", default="")
@@ -168,6 +190,11 @@ def main() -> int:
                     by[r["l"]].append(r)
         for lab in sorted(by):
             print(f"== {lab}\n{summary(by[lab])}")
+        print("\n| room / variant | games | total score change % [95 %] | standout/afford/heat/on % of games |"
+              " top store won @ avg price / lost (to) | customers, fired games | DNQ, 1-store (base/var) |")
+        print("|---|---|---|---|---|---|---|")
+        for lab in sorted(by):
+            print(md_row(lab, by[lab]))
         return 0
     label = a.label or a.room or f"{a.mix}-{a.suite}"
     if a.ticks:

@@ -50,7 +50,19 @@ PLACEHOLDER_RESULTS
 
 ## 4. No-op when off
 
-PLACEHOLDER_NOOP
+Three independent checks:
+- **Cross-binary, defaults:** `league` built from `origin/main` (a7becd2, #131 merged) and from `card/148`, both
+  with `--lineup spice` (default params), 12 games each on trialfield-g3 + bench70 (T = 500) and on trial-m3 with
+  the mixed field, seed 148900: the per-game output files are **byte-identical** (every house, score, store and
+  report key). With `top1Frac 0` nothing in the new code runs (`top1Applies` returns first) and no report key is
+  written.
+- **Paired runs:** in every A/B below, each game where the gate never opened in the variant arm has a score
+  difference of **exactly 0** against the base (the "sanity" count; 0 exceptions over all runs). The variant only
+  departs from the base from the first round where the gate is on.
+- **Unit tests:** `TestTop1NoOpWhenOff` (bidCap, v2WorthGate, the floor and the report unchanged with
+  `top1Frac 0` even with every other top1 knob at its loosest), `TestTop1NeverWithStoreHeld` (a store held, a round
+  led, three slots: no change), plus `TestTop1GateConditions`, `TestTop1Heat`, `TestTop1LiftsCapAndFloor`.
+  `cd bot && go test ./...` passes.
 
 ## 5. Recommended between-round switch
 
