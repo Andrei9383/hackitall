@@ -960,12 +960,28 @@ func (s *Spice) jointPrices(o *core.Obs, ix *index, plans map[int64]*plan, group
 			bestP, bestS := a.price, total()
 			lo, hi, step := a.sr.span()
 			a.sr.scan(lo, hi, step, func(p int64) {
-				if _, w, _ := a.sr.eval(p, false); w <= 0 {
+				scA, w, _ := a.sr.eval(p, false)
+				if w <= 0 {
 					return
 				}
 				a.price, s.assume[a.id] = p, p
-				if v := total(); v > bestS+1e-9 {
-					bestS, bestP = v, p
+				sum := 0.0
+				for _, m := range ms {
+					if m.shield {
+						continue
+					}
+					if m == a {
+						sum += scA
+						continue
+					}
+					for i := range m.sr.zones {
+						s.refreshOwn(m.sr, &m.sr.zones[i])
+					}
+					sc, _, _ := m.sr.eval(m.price, false)
+					sum += sc
+				}
+				if sum > bestS+1e-9 {
+					bestS, bestP = sum, p
 				}
 			}, func() int64 { return bestP })
 			a.price, s.assume[a.id] = bestP, bestP
