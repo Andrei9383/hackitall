@@ -45,7 +45,8 @@ type guard struct {
 
 	v2 *v2room // card #60 (auction v2): what the room pays per customer, our win rate
 
-	top1 map[int64]int64 // card #148: round -> our decisive bid while the top-1 gate was on (report only)
+	top1     map[int64]int64 // card #148: round -> our decisive bid while the top-1 gate was on (report only)
+	top1Last top1Eval        // card #148: the gate's last evaluation (report only)
 }
 
 func (s *Spice) guardState() *guard {
@@ -879,7 +880,9 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 			altPi[i], altPrice[i] = a.pi, a.price
 		}
 		e := s.top1Gate(o, v, piNow, altPi, altPrice, free)
+		e.left, e.g = left, g
 		s.top1Mark(st, e)
+		s.guardState().top1Last = e // report only (top1Amount)
 		if top1 = e.on(); top1 && applySlotCap && s.p.Top1Frac > frac {
 			frac = s.p.Top1Frac
 		}

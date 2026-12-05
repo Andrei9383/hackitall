@@ -34,6 +34,8 @@ import (
 type top1Eval struct {
 	top, standout, afford, heat bool
 	ratio, cost2, budget2       float64
+	nacc                        int // report: acceptable alternatives predicted at <= 0.17 x (free - 2 wc)
+	left, g                     int // report: stores left (on sale or to come), guaranteed leftovers
 }
 
 func (e top1Eval) on() bool { return e.top && e.standout && e.afford && e.heat }
@@ -58,9 +60,15 @@ func (s *Spice) top1Gate(o *core.Obs, v *auctionView, piNow float64, altPi, altP
 	e.standout = e.ratio >= s.p.Top1Standout
 	e.budget2 = s.p.Top1Slot2Frac * float64(free-2*v.wc)
 	e.cost2 = math.Inf(1)
+	tight := 0.17 * float64(free-2*v.wc) // what is left for slot 2 after a ~72k top store (report only)
 	for i := 0; i < n; i++ {
-		if altPi[i] >= s.p.Top1AccFrac*pi3 && altPrice[i] < e.cost2 {
-			e.cost2 = altPrice[i]
+		if altPi[i] >= s.p.Top1AccFrac*pi3 {
+			if altPrice[i] < e.cost2 {
+				e.cost2 = altPrice[i]
+			}
+			if altPrice[i] <= tight {
+				e.nacc++
+			}
 		}
 	}
 	e.afford = e.budget2 > 0 && e.cost2 <= e.budget2
@@ -156,6 +164,10 @@ func (s *Spice) top1Amount(o *core.Obs, ix *index, v *auctionView, r *core.Round
 	}
 	if _, _, on := s.v2WorthGate(o, ix, v, st); !on {
 		return amount
+	}
+	if e := s.guardState().top1Last; e.on() { // report only: the state of the sale when the rule bids
+		s.rep["top1_on_left"], s.rep["top1_on_g"], s.rep["top1_on_nacc"] = float64(e.left), float64(e.g), float64(e.nacc)
+		s.rep["top1_on_closed"] = float64(len(o.Closed))
 	}
 	floor := int64(math.Ceil(s.p.Top1FloorFrac * float64(o.Set.StartingBalance)))
 	if floor > cap {
