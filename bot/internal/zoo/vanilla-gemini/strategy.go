@@ -58,6 +58,11 @@ type Strategy struct {
 	cancelsSent  int
 	pricesSent   int
 	refusalsSeen int
+
+	// Per-Act read-only observation maps (cleared before Act returns).
+	inAct     bool
+	storeByID map[int64]core.Store
+	zoneByID  map[int64]core.Zone
 }
 
 // New constructs a vanilla-gemini Strategy from optional JSON parameters and a seed.
@@ -99,6 +104,14 @@ func (s *Strategy) Act(o *core.Obs) ([]core.Action, int64) {
 	if o == nil || o.Phase == core.Finished {
 		return nil, 0
 	}
+	s.inAct = true
+	s.storeByID = nil
+	s.zoneByID = nil
+	defer func() {
+		s.inAct = false
+		s.storeByID = nil
+		s.zoneByID = nil
+	}()
 
 	if s.startingBalance == 0 {
 		if o.Set.StartingBalance > 0 {
@@ -219,7 +232,10 @@ func (s *Strategy) reservationPrice(o *core.Obs) (resPrice float64, minCost int6
 // estimateStoreDemand estimates willing demand at `price` for `storeID` and whether
 // it shares any zone with another owned store. During AUCTION, all stores in a zone
 // are treated as potential competitors at initial rating.
-func (s *Strategy) estimateStoreDemand(o *core.Obs, storeID int64, price int64, resPrice float64, assumeAllOwned bool) (int, bool) {
+func (s *Strategy) obsMaps(o *core.Obs) (map[int64]core.Store, map[int64]core.Zone) {
+	if s.inAct && s.storeByID != nil {
+		return s.storeByID, s.zoneByID
+	}
 	storeByID := make(map[int64]core.Store, len(o.Stores))
 	for _, st := range o.Stores {
 		storeByID[st.ID] = st
@@ -228,6 +244,15 @@ func (s *Strategy) estimateStoreDemand(o *core.Obs, storeID int64, price int64, 
 	for _, z := range o.Zones {
 		zoneByID[z.ID] = z
 	}
+	if s.inAct {
+		s.storeByID = storeByID
+		s.zoneByID = zoneByID
+	}
+	return storeByID, zoneByID
+}
+
+func (s *Strategy) estimateStoreDemand(o *core.Obs, storeID int64, price int64, resPrice float64, assumeAllOwned bool) (int, bool) {
+	storeByID, zoneByID := s.obsMaps(o)
 
 	st, ok := storeByID[storeID]
 	myRating := core.DefInitialRating

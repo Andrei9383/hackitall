@@ -813,10 +813,7 @@ func (s *Strategy) estimateClearingSupplierPrice(o *core.Obs, sortedSups []core.
 		return minCost
 	}
 	// Sum population of zones that actually have at least 1 owned store (more accurate on sparse maps).
-	storeByID := make(map[int64]core.Store, len(o.Stores))
-	for _, st := range o.Stores {
-		storeByID[st.ID] = st
-	}
+	storeByID := s.worldIdx(o).storeByID
 	totalPop := 0
 	for _, z := range o.Zones {
 		hasOwned := false

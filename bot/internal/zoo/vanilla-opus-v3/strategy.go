@@ -402,10 +402,19 @@ type auctionView struct {
 	ownFrac       float64
 	perZone       float64 // expected number of stores per zone: store-zone links are only learned round by round
 	zonesPerStore float64
+	cost          float64
+	p             float64
+	R             float64
+	ticks         float64
 }
 
 func (b *Bot) newAuctionView(o *core.Obs, ownFrac float64) *auctionView {
-	v := &auctionView{zones: zoneMap(o), stores: storeMap(o), ours: b.myStoreIDs(o), gone: map[int64]bool{}, ownFrac: ownFrac}
+	v := &auctionView{zones: zoneMap(o), stores: storeMap(o), ours: b.myStoreIDs(o), gone: make(map[int64]bool, len(o.Closed)), ownFrac: ownFrac}
+	avg, minP := supplierPrices(o)
+	v.cost = float64(minP) + float64(b.p.SupplyPremium)
+	v.p = float64(b.profitPrice(o, v.cost))
+	v.R = b.p.ElasticityK * avg
+	v.ticks = float64(b.playingTicks(o))
 	for _, r := range o.Open {
 		if r.Leader == o.Me && o.Me != "" {
 			v.ours[r.StoreID] = true
@@ -431,13 +440,48 @@ func (b *Bot) newAuctionView(o *core.Obs, ownFrac float64) *auctionView {
 	return v
 }
 
+func expectedZoneCustomers(z core.Zone, stID int64, stores map[int64]core.Store, av *auctionView) float64 {
+	if av == nil {
+		n := len(z.Stores)
+		if n == 0 {
+			n = 1
+		}
+		return float64(z.Population) / float64(n)
+	}
+	ours, others, unsold := 0.0, 0.0, 0.0
+	known := 0.0
+	for _, sid := range z.Stores {
+		if sid == stID {
+			continue
+		}
+		known++
+		s2 := stores[sid]
+		switch {
+		case av.ours[sid]:
+			ours++
+		case s2.Owner != "":
+			others++
+		case !av.gone[sid]:
+			unsold++
+		}
+	}
+	unseen := math.Max(0, av.perZone-1-known) // members of the zone not auctioned yet
+	n := ours + others + av.ownFrac*(unsold+unseen)
+	before := 0.0
+	if n > 0 {
+		before = ours / n
+	}
+	after := (ours + 1) / (n + 1)
+	return float64(z.Population) * (after - before)
+}
+
 // expectedCustomers a store would add to our houses: per zone, our share of the population with it minus
 // without it, with equal ratings, counting the stores owned by anyone and the expected owners of the unsold
 // ones. A second store in a zone we already serve alone adds nothing.
 func expectedCustomers(o *core.Obs, st core.Store, av *auctionView) float64 {
 	var zones map[int64]core.Zone
 	var stores map[int64]core.Store
-	if av != nil {
+	if av != nil && av.zones != nil {
 		zones, stores = av.zones, av.stores
 	} else {
 		zones, stores = zoneMap(o), storeMap(o)
@@ -448,39 +492,7 @@ func expectedCustomers(o *core.Obs, st core.Store, av *auctionView) float64 {
 		if !ok {
 			continue
 		}
-		if av == nil {
-			n := len(z.Stores)
-			if n == 0 {
-				n = 1
-			}
-			total += float64(z.Population) / float64(n)
-			continue
-		}
-		ours, others, unsold := 0.0, 0.0, 0.0
-		known := 0.0
-		for _, sid := range z.Stores {
-			if sid == st.ID {
-				continue
-			}
-			known++
-			s2 := stores[sid]
-			switch {
-			case av.ours[sid]:
-				ours++
-			case s2.Owner != "":
-				others++
-			case !av.gone[sid]:
-				unsold++
-			}
-		}
-		unseen := math.Max(0, av.perZone-1-known) // members of the zone not auctioned yet
-		n := ours + others + av.ownFrac*(unsold+unseen)
-		before := 0.0
-		if n > 0 {
-			before = ours / n
-		}
-		after := (ours + 1) / (n + 1)
-		total += float64(z.Population) * (after - before)
+		total += expectedZoneCustomers(z, st.ID, stores, av)
 	}
 	return total
 }
@@ -491,36 +503,64 @@ func (b *Bot) storeValue(o *core.Obs, st core.Store) float64 {
 }
 
 func (b *Bot) storeValueIn(o *core.Obs, st core.Store, av *auctionView) float64 {
-	return b.valueOf(o, st, expectedCustomers(o, st, av))
+	cust := expectedCustomers(o, st, av)
+	if av != nil && av.R > 0 {
+		return b.valueOfView(av, st, cust)
+	}
+	return b.valueOf(o, st, cust)
 }
 
-// remainingAvg: the mean value of the stores not sold yet. A store whose zones are not known yet (its round
-// has not opened) is a phantom: zonesPerStore zones, each zone's marginal share gain weighted by population.
-func (b *Bot) remainingAvg(o *core.Obs, av *auctionView) float64 {
+func (b *Bot) remainingStats(o *core.Obs, av *auctionView) (avgV, best float64) {
 	phantom := 0.0
 	if len(o.Zones) > 0 {
 		gain := 0.0
 		for _, z := range o.Zones {
-			gain += expectedCustomers(o, core.Store{ID: -1, Zones: []int64{z.ID}}, av)
+			if zz, ok := av.zones[z.ID]; ok {
+				gain += expectedZoneCustomers(zz, -1, av.stores, av)
+			}
 		}
 		phantom = gain / float64(len(o.Zones)) * av.zonesPerStore
 	}
 	sum, n := 0.0, 0
+	bestKnown := 0.0
 	for _, s := range o.Stores {
 		if s.Owner != "" || av.gone[s.ID] || av.ours[s.ID] {
 			continue
 		}
 		if len(s.Zones) > 0 {
-			sum += b.storeValueIn(o, s, av)
+			v := b.storeValueIn(o, s, av)
+			sum += v
+			if v > bestKnown {
+				bestKnown = v
+			}
 		} else {
-			sum += b.valueOf(o, s, phantom)
+			sum += b.valueOfView(av, s, phantom)
 		}
 		n++
 	}
-	if n == 0 {
-		return 0
+	if n > 0 {
+		avgV = sum / float64(n)
 	}
-	return sum / float64(n)
+	best = avgV
+	if bestKnown > best {
+		best = bestKnown
+	}
+	return avgV, best
+}
+
+// remainingAvg: the mean value of the stores not sold yet. A store whose zones are not known yet (its round
+// has not opened) is a phantom: zonesPerStore zones, each zone's marginal share gain weighted by population.
+func (b *Bot) remainingAvg(o *core.Obs, av *auctionView) float64 {
+	avgV, _ := b.remainingStats(o, av)
+	return avgV
+}
+
+func (b *Bot) valueOfView(av *auctionView, st core.Store, cust float64) float64 {
+	units := cust * b.p.DemandPerCustomer * math.Max(0, 1-av.p/av.R)
+	if st.Shelf > 0 && units > float64(st.Shelf) {
+		units = float64(st.Shelf)
+	}
+	return units * (av.p - av.cost) * av.ticks
 }
 
 // valueOf: profit over the game of a store with this many customers.
@@ -603,19 +643,8 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 
 	// Best store value on the map (for the quality filter), over the stores still for sale or open, and an
 	// average store (most stores' zones are not known before their round).
-	stores := storeMap(o)
-	avgV := b.remainingAvg(o, av)
-	best := avgV
-	for _, s := range o.Stores {
-		if s.Owner == "" {
-			if av.gone[s.ID] || av.ours[s.ID] {
-				continue
-			}
-			if v := b.storeValueIn(o, s, av); v > best {
-				best = v
-			}
-		}
-	}
+	stores := av.stores
+	_, best := b.remainingStats(o, av)
 
 	type cand struct {
 		r   core.Round
