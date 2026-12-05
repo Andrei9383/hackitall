@@ -64,7 +64,7 @@ func (m *model) fulDelta(willing, sold int) float64 {
 // observePublic digests the public part of a completed tick: rating scales and rivals' prices. It must run
 // once per tick, before our own stores are observed (they use the scales).
 func (m *model) observePublic(ix *index) {
-	if !m.p.PublicCalibrate && !m.p.ScaleCalibrate {
+	if !m.p.PublicCalibrate && !m.p.ScaleCalibrate && !m.p.RewardCalibrate {
 		return
 	}
 	if m.pub == nil {
@@ -134,6 +134,9 @@ func (m *model) calibrateScales(ix *index) {
 	}
 	if v, n := modeOf(ps.penSamples); n >= 1 && v > 0 && v <= 1 && (n >= 2 || len(ps.penSamples) == 1) {
 		m.penScale = v
+	}
+	if m.p.RewardCalibrate && o.Tick >= 2 {
+		m.rewardFromLoneSellers(ix) // card #83 (learn.go)
 	}
 	if v, n := modeOf(ps.rewardSamples); n >= 3 && v > 0 && v <= 1 {
 		m.rewardScale = v

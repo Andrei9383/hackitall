@@ -305,6 +305,9 @@ type Params struct {
 	NoSaleDescentAfter int `json:"noSaleDescentAfter"`
 	// With NoSaleDescent: also keep the store's price below the lowest price nobody bought at, after the descent.
 	NoSaleBoundCap bool `json:"noSaleBoundCap"`
+	// Calibrate fulfillmentRewardScale from stores that were the only seller of their zones this tick (every
+	// other owned store's rating change says it sold nothing); use with ScaleCalibrate (learn.go).
+	RewardCalibrate bool `json:"rewardCalibrate"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).

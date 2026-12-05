@@ -89,3 +89,72 @@ func (s *Spice) noSaleCap(ix *index, t *track, price int64, shield bool) (int64,
 	}
 	return price, shield
 }
+
+// ---- RewardCalibrate (card #83) ----
+//
+// The fulfillment reward scale matters (DB-changelog scales on the likely maps: knowing reward = 0.03 instead of
+// assuming 0.02 is worth +2.3..2.9% total score on held-out seeds), but the sole sellers calibrateScales needs do
+// not exist there (every zone has two owned stores or more). A store that is the only one *selling* in each of
+// its zones this tick has no price term either: its rise is (fulfilled - target) x reward, exactly
+// (1 - target) x reward when it served everyone. The other stores' public ratings show they sold nothing: their
+// change is exactly 0 (nobody willing at their price) or exactly -target x stockoutPenaltyScale (willing demand,
+// empty shelf). Early ticks, when most shelves are still empty, give many such samples.
+
+// idleTol is the tolerance of an "exactly" on rating changes (the engine's doubles, as the feed reports them).
+const idleTol = 1e-7
+
+// soldNothing: the store's rating change this tick is that of a store that sold nothing.
+func (m *model) soldNothing(st *core.Store, prev float64) bool {
+	dr := st.Rating - prev
+	if prev <= core.DefMinRating+1e-6 || prev >= core.DefMaxRating-1e-6 {
+		return false // a clamp hides the change
+	}
+	if math.Abs(dr) < idleTol {
+		return true
+	}
+	drop := core.DefFulfillmentTarget * m.stockoutPen()
+	return math.Abs(dr+drop) < idleTol && prev-drop > core.DefMinRating+1e-6
+}
+
+// rewardFromLoneSellers adds a reward-scale sample for every store that rose while every other owned store of its
+// zones sold nothing. Needs the stockout penalty scale (ScaleCalibrate measures it at tick 1, else the prior).
+func (m *model) rewardFromLoneSellers(ix *index) {
+	ps, o := m.pub, ix.o
+	target := core.DefFulfillmentTarget
+	for i := range o.Stores {
+		st := &o.Stores[i]
+		prev, ok := ps.prevRating[st.ID]
+		if st.Owner == "" || !ok || !st.ZonesKnown || len(st.Zones) == 0 {
+			continue
+		}
+		dr := st.Rating - prev
+		if dr <= 1e-4 || st.Rating >= core.DefMaxRating-1e-9 || prev <= core.DefMinRating+1e-9 {
+			continue
+		}
+		lone := true
+		for _, zid := range st.Zones {
+			z := ix.zone[zid]
+			if z == nil {
+				lone = false
+				break
+			}
+			for _, sid := range z.Stores {
+				r := ix.store[sid]
+				if sid == st.ID || r == nil || r.Owner == "" {
+					continue
+				}
+				p2, ok2 := ps.prevRating[sid]
+				if !ok2 || !m.soldNothing(r, p2) {
+					lone = false
+					break
+				}
+			}
+			if !lone {
+				break
+			}
+		}
+		if lone {
+			ps.rewardSamples = appendCapped(ps.rewardSamples, dr/(1-target), 64)
+		}
+	}
+}

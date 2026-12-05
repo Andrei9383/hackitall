@@ -113,5 +113,6 @@
   "demandPerCustPrior": 0,
   "noSaleDescent": false,
   "noSaleDescentAfter": 0,
-  "noSaleBoundCap": false
+  "noSaleBoundCap": false,
+  "rewardCalibrate": false
 }
