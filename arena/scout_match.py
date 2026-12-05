@@ -46,7 +46,7 @@ def main() -> int:
     scout = toolchain.build_go(REPO / "bot", "./cmd/scout", bin_dir / "scout")
     report = toolchain.build_go(REPO / "bot", "./cmd/scoutreport", bin_dir / "scoutreport")
     if a.sandbox:
-        subprocess.run(["docker", "build", "-q", "-f", "bot/cmd/scout/Dockerfile", "-t", "scout:local", "bot"],
+        subprocess.run(["docker", "build", "-q", "-f", "bot/cmd/scout/Dockerfile", "-t", "house:local", "bot"],
                        cwd=REPO, check=True, stdout=subprocess.DEVNULL)
     srv = arena.start_server(out, 2)
 

@@ -11,8 +11,10 @@
 //
 // What it records (JSONL, bot/internal/scoutlog): every server-sent event with its local receive time (ms);
 // GET /game/state, /suppliers and /leaderboard about once per tick (every few seconds in LOBBY/AUCTION, and
-// after every auction round closes); in spectator/admin mode also /stores/{id} of every owned store and
-// /admin/supplier-links each tick; every write the decoy makes with the server's answer. One SSE stream per key:
+// after every auction round closes); /game/map once per phase and after every stream reconnect; in
+// spectator/admin mode also /stores/{id} of every owned store and /admin/supplier-links each tick, and in player
+// mode the same when the game makes them visible (reads.go); which flags and reads were visible (meta records);
+// every write the decoy makes with the server's answer. One SSE stream per key:
 // a scout and another bot must never share a key (the newer stream replaces the older).
 package main
 
@@ -37,6 +39,9 @@ import (
 
 type options struct {
 	url, key, admin, logPath, params string
+	display, fallbacks               string
+	strategy                         string
+	seed                             int64
 	spectator, noAct, keep           bool
 	maxRPS                           float64
 	pollMs                           int64
@@ -49,15 +54,20 @@ func main() {
 	flag.StringVar(&o.url, "url", "http://localhost:8080", "server base URL")
 	flag.StringVar(&o.key, "key", os.Getenv("SCOUT_KEY"), "API key (default $SCOUT_KEY)")
 	flag.StringVar(&o.admin, "admin-secret", "", "recorder only, as the host: read with X-Admin-Secret instead of a key")
-	flag.StringVar(&o.logPath, "log", "", "JSONL log file (default scout-logs/scout-<time>.jsonl; raw server data: keep it out of git)")
+	flag.StringVar(&o.logPath, "log", "", "JSONL log file (default house-logs/house-<time>.jsonl; raw server data: keep it out of git)")
 	flag.BoolVar(&o.spectator, "spectator", false, "recorder only (the key is the Spectator team's): never acts, also polls every owned store and the supplier links")
 	flag.BoolVar(&o.noAct, "no-act", false, "connect and record but never bid, sign or price (pure observation)")
 	flag.BoolVar(&o.keep, "keep", false, "keep running after FINISHED and record the next game too")
 	flag.Float64Var(&o.maxRPS, "max-rps", 20, "at most this many REST requests per second (server limit: 1000/s, 100 writes/s)")
 	flag.Int64Var(&o.pollMs, "poll-ms", 1000, "at most one snapshot (state, suppliers, leaderboard) per this many ms")
-	flag.IntVar(&o.storePoll, "store-poll", 80, "spectator/admin: GET /stores/{id} for at most this many owned stores per snapshot (0 = none)")
-	flag.StringVar(&o.params, "decoy", "", "decoy params as JSON (bot/internal/zoo/decoy Params), e.g. '{\"ceiling\":0.2}'")
+	flag.IntVar(&o.storePoll, "store-poll", 80, "GET /stores/{id} for at most this many owned stores per snapshot (spectator/admin, or a player when stores are public; 0 = none)")
+	flag.StringVar(&o.strategy, "strategy", strategies[0], "what this seat plays: "+strings.Join(strategies, ", "))
+	flag.StringVar(&o.params, "params", "", "the strategy's params as a JSON object (unknown keys are refused), e.g. '{\"capHi\":0.5}'")
+	flag.StringVar(&o.params, "decoy", "", "same as --params (kept for older launch lines)")
+	flag.Int64Var(&o.seed, "seed", 1, "the strategy's seed (prober cap draws, jitter of bargain/creeper)")
 	flag.IntVar(&o.ticks, "ticks", 0, "game length if announced (the decoy then never signs past the end); 0 = unknown")
+	flag.StringVar(&o.display, "display-name", "", "in LOBBY only: PUT /teams/me with this display name (ASCII, at most 40 characters); never fails the run")
+	flag.StringVar(&o.fallbacks, "display-fallbacks", "II,v2,X", "comma-separated suffixes tried as 'NAME SUFFIX', in order, when the name is taken")
 	flag.Parse()
 	if o.key == "" && o.admin == "" {
 		fatal("need --key (or $SCOUT_KEY) or --admin-secret")
@@ -70,9 +80,20 @@ func main() {
 		fatal(err.Error())
 	}
 	o.url = base
+	if o.strategy == "" {
+		o.strategy = strategies[0]
+	}
+	if _, err := buildStrategy(o.strategy, o.params, o.seed); err != nil {
+		fatal(err.Error()) // a typo in the strategy or its params: refuse before anything is sent
+	}
+	if o.display != "" {
+		if _, err := validName(o.display); err != nil {
+			fatal(err.Error()) // a typo or a give-away word: refuse before anything is sent
+		}
+	}
 	if o.logPath == "" {
-		// scout-logs/ is gitignored at any depth: the raw log holds whatever the host sent.
-		o.logPath = filepath.Join("scout-logs", "scout-"+time.Now().Format("20060102-150405")+".jsonl")
+		// house-logs/ is gitignored at any depth: the raw log holds whatever the host sent.
+		o.logPath = filepath.Join("house-logs", "house-"+time.Now().Format("20060102-150405")+".jsonl")
 	}
 	if err := os.MkdirAll(filepath.Dir(o.logPath), 0o700); err != nil {
 		fatal(err.Error())
@@ -90,11 +111,11 @@ func main() {
 	}
 	err = s.run(ctx)
 	rec.Write(scoutlog.Record{Kind: "meta", Event: "stop", Note: errString(err)})
-	fmt.Fprintf(os.Stderr, "scout: %d records in %s\n", rec.Lines(), o.logPath)
+	fmt.Fprintf(os.Stderr, "house: %d records in %s\n", rec.Lines(), o.logPath)
 }
 
 func fatal(msg string) {
-	fmt.Fprintln(os.Stderr, "scout:", msg)
+	fmt.Fprintln(os.Stderr, "house:", msg)
 	os.Exit(2)
 }
 
@@ -113,7 +134,8 @@ const (
 	pLeaderboard
 	pAllStores   // GET /stores/{id} for every store once (shelf sizes, for the decoy and the report)
 	pOwnedStores // spectator/admin: every owned store (inventory, prices)
-	pLinks       // spectator/admin: /admin/supplier-links
+	pLinks       // /admin/supplier-links: spectator/admin, or a player when the game shows links (reads.go)
+	pMap         // /game/map: once per phase and after a stream reconnect
 )
 
 type reply struct {
@@ -130,13 +152,22 @@ type scout struct {
 	strat core.Strategy
 	act   bool
 
-	pollReq chan int
-	replies chan reply
+	pollReq   chan int
+	replies   chan reply
+	storeJobs chan []int64
+	rd        *reads // optional player reads and what was visible (reads.go)
+
+	nameTried bool   // the display name was handled for this game (set, refused, or too late)
+	shownAs   string // the display name the server took ("" = none)
 }
 
 func newScout(o options, rec *scoutlog.Writer) (*scout, error) {
+	if o.strategy == "" {
+		o.strategy = strategies[0]
+	}
 	s := &scout{o: o, rec: rec, api: newAPI(o.url, o.key, o.admin, o.maxRPS, rec), w: newWorld(),
-		act: !o.spectator && !o.noAct, pollReq: make(chan int, 1), replies: make(chan reply, 256)}
+		act: !o.spectator && !o.noAct, pollReq: make(chan int, 1), replies: make(chan reply, 256),
+		storeJobs: make(chan []int64, 4), rd: newReads()}
 	if s.act {
 		if err := s.newStrategy(); err != nil {
 			return nil, err
@@ -146,7 +177,7 @@ func newScout(o options, rec *scoutlog.Writer) (*scout, error) {
 	if u, err := url.Parse(o.url); err == nil {
 		host = u.Host
 	}
-	mode := "decoy"
+	mode := "play"
 	switch {
 	case o.admin != "":
 		mode = "admin"
@@ -155,14 +186,14 @@ func newScout(o options, rec *scoutlog.Writer) (*scout, error) {
 	case o.noAct:
 		mode = "observe"
 	}
-	meta, _ := json.Marshal(map[string]any{"mode": mode, "host": host, "decoy": o.params, "maxRps": o.maxRPS,
+	meta, _ := json.Marshal(map[string]any{"mode": mode, "host": host, "strategy": o.strategy, "params": o.params, "seed": o.seed, "maxRps": o.maxRPS,
 		"pollMs": o.pollMs, "ticks": o.ticks, "version": 1})
 	rec.Write(scoutlog.Record{Kind: "meta", Event: "start", Data: meta})
 	return s, nil
 }
 
 func (s *scout) newStrategy() error {
-	st, err := core.New("decoy", json.RawMessage(s.o.params), 1)
+	st, err := buildStrategy(s.o.strategy, s.o.params, s.o.seed)
 	if err != nil {
 		return err
 	}
@@ -170,12 +201,42 @@ func (s *scout) newStrategy() error {
 	return nil
 }
 
+// maybeName sets the display name once, at the first snapshot: in LOBBY it tries the candidates; later it only
+// logs that the lobby was missed (the engine refuses a name outside LOBBY).
+func (s *scout) maybeName(ctx context.Context) {
+	if s.nameTried || s.o.display == "" || s.privileged() {
+		return
+	}
+	s.nameTried = true
+	if s.w.phase != core.Lobby {
+		s.rec.Write(scoutlog.Record{Kind: "meta", Event: "display-name", Note: "skipped: joined in " + string(s.w.phase) + ", names change only in LOBBY"})
+		return
+	}
+	s.shownAs = s.setDisplayName(ctx)
+}
+
+// logMarks writes the strategy's marks (bids, overtakes, window edges) as meta "mark" records, each with the
+// house that made it (several seats' logs are merged by the report).
+func (s *scout) logMarks() {
+	m, ok := s.strat.(marker)
+	if !ok {
+		return
+	}
+	for _, mk := range m.Marks() {
+		mk["house"] = s.w.me
+		data, err := json.Marshal(mk)
+		if err == nil {
+			s.rec.Write(scoutlog.Record{Kind: "meta", Event: "mark", Data: data})
+		}
+	}
+}
+
 func (s *scout) privileged() bool { return s.o.spectator || s.o.admin != "" }
 
 // request asks the poller for a snapshot (coalesced with a pending one).
 func (s *scout) request(kinds int) {
-	if !s.privileged() {
-		kinds &^= pLinks // a player asking an admin endpoint would stand out in the server's logs
+	if !s.privileged() && s.rd.links < 0 {
+		kinds &^= pLinks // refused once, or hidden per /game/state: a player never asks again this game
 	}
 	for {
 		select {
@@ -236,6 +297,9 @@ func (s *scout) poller(ctx context.Context) {
 		if kinds&pLinks != 0 {
 			get("/admin/supplier-links")
 		}
+		if kinds&pMap != 0 {
+			get("/game/map")
+		}
 		if kinds&(pAllStores|pOwnedStores) != 0 { // the main loop knows the stores: it picks the ids
 			select {
 			case s.replies <- reply{path: "?stores", status: kinds & (pAllStores | pOwnedStores)}:
@@ -250,7 +314,7 @@ func (s *scout) run(ctx context.Context) error {
 	events := make(chan event, 4096)
 	go s.api.stream(ctx, events, 8, 45*time.Second)
 	go s.poller(ctx)
-	storeJobs := make(chan []int64, 4)
+	storeJobs := s.storeJobs
 	go s.storePoller(ctx, storeJobs)
 
 	s.request(pMe | pState | pSuppliers | pLeaderboard | pAllStores)
@@ -276,6 +340,7 @@ func (s *scout) run(ctx context.Context) error {
 			}
 			results = nil
 			acts, wake := s.strat.Act(o)
+			s.logMarks()
 			if timer != nil {
 				timer.Stop()
 				timer, timerC = nil, nil
@@ -328,7 +393,12 @@ func (s *scout) run(ctx context.Context) error {
 				}
 				continue
 			}
+			s.onReadReply(r)
 			s.onReply(r)
+			if r.path == "/game/state" && r.status/100 == 2 {
+				s.onStateReads(r.data)
+				s.maybeName(ctx)
+			}
 			if r.path == "/game/state" && !allStoresDone && len(s.w.stores) > 0 {
 				s.request(pAllStores)
 			}
@@ -353,7 +423,7 @@ func (s *scout) run(ctx context.Context) error {
 			if finishedAt.IsZero() {
 				finishedAt = time.Now()
 				s.rec.Write(scoutlog.Record{Kind: "meta", Event: "finished", Note: s.w.game})
-				s.request(pState | pSuppliers | pLeaderboard | pOwnedStores | pLinks)
+				s.request(s.snapshotKinds())
 			} else if time.Since(finishedAt) > 4*time.Second {
 				if !s.o.keep {
 					return nil
@@ -362,6 +432,7 @@ func (s *scout) run(ctx context.Context) error {
 					s.rec.Write(scoutlog.Record{Kind: "meta", Event: "new-game"})
 					s.w.newGame()
 					finishedAt, started, allStoresDone = time.Time{}, false, false
+					s.resetReads()
 					if s.act {
 						_ = s.newStrategy()
 					}
@@ -393,16 +464,17 @@ func (s *scout) storePoller(ctx context.Context, jobs <-chan []int64) {
 
 func (s *scout) onEvent(ev event, call func(core.Why)) {
 	w := s.w
+	if ev.conn { // the stream (re)connected: whatever was missed, fetch the map and a snapshot again
+		s.wantMap(true)
+		s.request(pState)
+		return
+	}
 	switch ev.name {
 	case "tick":
 		before := w.phase
 		if w.onTick(ev.data) {
 			if w.phase == core.Playing || w.phase == core.Finished {
-				kinds := pState | pSuppliers | pLeaderboard
-				if s.privileged() {
-					kinds |= pOwnedStores | pLinks
-				}
-				s.request(kinds)
+				s.request(s.snapshotKinds())
 			}
 			if before != w.phase {
 				s.rec.Write(scoutlog.Record{Kind: "meta", Event: "phase", Note: string(w.phase)})

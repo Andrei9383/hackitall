@@ -9,3 +9,15 @@ logs/
 # card #116: raw scout logs hold whatever a (possibly hostile) host sent: never commit them
 scout-logs/
 scout-*.jsonl
+# card #126: the same logs under their neutral names
+house-logs/
+house-*.jsonl
+# card #126: local builds of the seat binary
+bot/scout
+bot/house
+bot/scoutreport
+# card #126: seat files hold API keys
+arena/seats*.txt
+*.seats
+bot/cmd/scout/scout
+bot/cmd/scoutreport/scoutreport
