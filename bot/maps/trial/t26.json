@@ -1,0 +1,230 @@
+{
+ "name": "t26",
+ "stores": [
+  {
+   "name": "Blackglass Spice Vault",
+   "shelfCapacity": 470
+  },
+  {
+   "name": "Sunbleach Market Hall",
+   "shelfCapacity": 740
+  },
+  {
+   "name": "Ironwood Water Market",
+   "shelfCapacity": 700
+  },
+  {
+   "name": "Cinder Outfitter",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Sunstone Caravan Market",
+   "shelfCapacity": 470
+  },
+  {
+   "name": "Falcon Exchange",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Goldsand Supply Counter",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Sandfire Outfitter",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Mirage Waystation",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Eastgate Spice Vault",
+   "shelfCapacity": 690
+  },
+  {
+   "name": "Duneshade Night Market",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Sandfire Market Hall",
+   "shelfCapacity": 690
+  },
+  {
+   "name": "Wayfarer Caravan Market",
+   "shelfCapacity": 700
+  },
+  {
+   "name": "Nomad Outfitter",
+   "shelfCapacity": 700
+  },
+  {
+   "name": "Dustveil Exchange",
+   "shelfCapacity": 660
+  },
+  {
+   "name": "Creosote Provision House",
+   "shelfCapacity": 690
+  },
+  {
+   "name": "Mesquite Spice Vault",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Blackglass Trading Post",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Sunbleach Storehouse",
+   "shelfCapacity": 700
+  },
+  {
+   "name": "Sunstone Provision House",
+   "shelfCapacity": 660
+  },
+  {
+   "name": "Ibex Exchange",
+   "shelfCapacity": 470
+  },
+  {
+   "name": "Duneshade Outfitter",
+   "shelfCapacity": 740
+  },
+  {
+   "name": "Lizard Night Market",
+   "shelfCapacity": 740
+  },
+  {
+   "name": "Cedar Bazaar",
+   "shelfCapacity": 700
+  },
+  {
+   "name": "Dustveil Outfitter",
+   "shelfCapacity": 690
+  },
+  {
+   "name": "Sandgrouse Trade Depot",
+   "shelfCapacity": 740
+  }
+ ],
+ "zones": [
+  {
+   "name": "Tamarisk Cistern",
+   "population": 690,
+   "stores": [
+    "Eastgate Spice Vault",
+    "Sandfire Market Hall",
+    "Creosote Provision House",
+    "Dustveil Outfitter"
+   ]
+  },
+  {
+   "name": "Dusk Dunes",
+   "population": 540,
+   "stores": [
+    "Cinder Outfitter",
+    "Falcon Exchange",
+    "Duneshade Outfitter",
+    "Dustveil Outfitter"
+   ]
+  },
+  {
+   "name": "Ochre Basin",
+   "population": 650,
+   "stores": [
+    "Goldsand Supply Counter",
+    "Sandfire Outfitter",
+    "Mirage Waystation",
+    "Duneshade Night Market"
+   ]
+  },
+  {
+   "name": "Flint Hollow",
+   "population": 700,
+   "stores": [
+    "Ironwood Water Market",
+    "Wayfarer Caravan Market",
+    "Nomad Outfitter",
+    "Sunbleach Storehouse",
+    "Cedar Bazaar"
+   ]
+  },
+  {
+   "name": "Creosote Plateau",
+   "population": 660,
+   "stores": [
+    "Eastgate Spice Vault",
+    "Dustveil Exchange",
+    "Creosote Provision House",
+    "Sunstone Provision House"
+   ]
+  },
+  {
+   "name": "Hoopoe Mesa",
+   "population": 740,
+   "stores": [
+    "Sunbleach Market Hall",
+    "Duneshade Outfitter",
+    "Lizard Night Market",
+    "Sandgrouse Trade Depot"
+   ]
+  },
+  {
+   "name": "Sunwake Wash",
+   "population": 470,
+   "stores": [
+    "Blackglass Spice Vault",
+    "Sunstone Caravan Market",
+    "Sandfire Outfitter",
+    "Ibex Exchange",
+    "Sandgrouse Trade Depot"
+   ]
+  },
+  {
+   "name": "Hollow Reach",
+   "population": 540,
+   "stores": [
+    "Mesquite Spice Vault",
+    "Blackglass Trading Post",
+    "Sunbleach Storehouse",
+    "Cedar Bazaar"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Coldspring Carriers",
+   "pricePerUnit": 20,
+   "capacityPerTick": 1378
+  },
+  {
+   "name": "Longhaul Haulers",
+   "pricePerUnit": 23,
+   "capacityPerTick": 1547
+  },
+  {
+   "name": "Glasswind Extraction Works 2",
+   "pricePerUnit": 23,
+   "capacityPerTick": 1077
+  },
+  {
+   "name": "Sunspar Carriers 2",
+   "pricePerUnit": 23,
+   "capacityPerTick": 1320
+  },
+  {
+   "name": "Lantern Carriers 2",
+   "pricePerUnit": 25,
+   "capacityPerTick": 1432
+  },
+  {
+   "name": "Longhaul Carriers",
+   "pricePerUnit": 20,
+   "capacityPerTick": 1163
+  },
+  {
+   "name": "Sandfire Supply Cooperative",
+   "pricePerUnit": 24,
+   "capacityPerTick": 1444
+  }
+ ]
+}
