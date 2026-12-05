@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"os"
 	"sort"
 	"strings"
 
@@ -14,6 +15,29 @@ import (
 	"hackitall/bot/internal/sim"
 	"hackitall/bot/maps"
 )
+
+// roomParams (--room-params, card #131): a JSON parameter file per field strategy, e.g. the trial-ph-bench seat
+// bidding 79,200 instead of 70,400. Every house of that strategy in the room uses it; the labels do not change.
+var roomParams = map[string]json.RawMessage{}
+
+// parseRoomParams reads "strategy=file.json[+strategy=file.json...]".
+func parseRoomParams(s string) error {
+	for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '+' }) {
+		name, file, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok || name == "" || file == "" {
+			return fmt.Errorf("--room-params %q: want strategy=file.json", part)
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return fmt.Errorf("--room-params: %w", err)
+		}
+		if _, err := core.New(name, raw, 1); err != nil {
+			return fmt.Errorf("--room-params %s: %w", name, err)
+		}
+		roomParams[name] = raw
+	}
+	return nil
+}
 
 // fieldLabel is a field house's label: its strategy name, marked "~field" when it is also ours (so the
 // per-strategy table keeps us apart, as in the diverse rooms).
@@ -50,7 +74,7 @@ func fieldHouses(us entry, field []maps.TrialSeat, rng *rand.Rand, latMin, latMa
 	for _, s := range field {
 		for k := 0; k < s.Count; k++ {
 			named[s.Strategy]++
-			if err := add(s.Strategy, nil, fieldLabel(s.Strategy, us.label), 1+named[s.Strategy]); err != nil {
+			if err := add(s.Strategy, roomParams[s.Strategy], fieldLabel(s.Strategy, us.label), 1+named[s.Strategy]); err != nil {
 				return nil, nil, err
 			}
 		}

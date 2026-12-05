@@ -60,8 +60,8 @@ def ci(xs: list[float]) -> tuple[float, float]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mix", required=True, help="|".join(list(MIXES) + ["diverse"]))
-    ap.add_argument("--suite", required=True, help="league --suite: trial, finals40, triallike, trial-edge, …")
+    ap.add_argument("--mix", required=True, help="|".join(list(MIXES) + ["diverse"]) + "|trialfield-<room> (bot/maps/trialrooms.go)")
+    ap.add_argument("--suite", required=True, help="league --suite: trial, finals40, triallike, trial-edge, …; room = a trialfield room's maps")
     ap.add_argument("--us", default="spice", help="our lineup entry (strategy[@params.json])")
     ap.add_argument("--games", type=int, default=128)
     ap.add_argument("--seed", type=int, default=128000)
@@ -70,12 +70,16 @@ def main() -> int:
     a = ap.parse_args()
 
     out = Path(tempfile.mkdtemp(prefix="trial-baseline-")) / "games.jsonl"
-    args = [sys.executable, str(REPO / "arena" / "gorun.py"), "league", "--suite", a.suite, "--games", str(a.games),
-            "--seed", str(a.seed), "--ticks", str(a.ticks), "--preset", "finals", "--map-visible", "--out", str(out)]
-    if a.mix == "diverse":
-        args += ["--room", "diverse-finals40", "--lineup", a.us]
+    args = [sys.executable, str(REPO / "arena" / "gorun.py"), "league", "--games", str(a.games),
+            "--seed", str(a.seed), "--ticks", str(a.ticks), "--out", str(out)]
+    if a.suite != "room":  # "room": a trialfield room's own maps
+        args += ["--suite", a.suite]
+    if a.mix.startswith("trialfield-"):  # card #131: the room sets its field and settings (no --preset)
+        args += ["--room", a.mix, "--lineup", a.us]
+    elif a.mix == "diverse":
+        args += ["--preset", "finals", "--map-visible", "--room", "diverse-finals40", "--lineup", a.us]
     else:
-        args += ["--lineup", a.us + ":1+" + MIXES[a.mix]]
+        args += ["--preset", "finals", "--map-visible", "--lineup", a.us + ":1+" + MIXES[a.mix]]
     args += a.extra.split()
     # gorun turns every LAB_PARAM_* (this run's --grid) into a league flag: ours are not league flags.
     env = {k: v for k, v in os.environ.items() if not k.startswith("LAB_PARAM_") or k == "LAB_PARAM_GOGC"}
@@ -114,7 +118,8 @@ def main() -> int:
                 f"{100 * st.mean(x['rank'] == 1 for x in rs):5.1f} {100 * st.mean(x['dnq'] for x in rs):5.1f} "
                 f"{st.mean(x['stores'] for x in rs):5.2f} {st.mean(x['auction'] for x in rs):8.0f}")
 
-    print(f"us={a.us} mix={a.mix} suite={a.suite} games={len(rows)} seed={a.seed} ticks={a.ticks}")
+    extra = f" extra={'_'.join(a.extra.split())}" if a.extra.strip() else ""
+    print(f"us={a.us} mix={a.mix} suite={a.suite} games={len(rows)} seed={a.seed} ticks={a.ticks}{extra}")
     print("map                     n      score      ±95%   vs_best  ±95%   rank  ±95%   win%  dnq% stores  auction")
     by = defaultdict(list)
     for x in rows:
