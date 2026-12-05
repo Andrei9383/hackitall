@@ -1,9 +1,10 @@
 # Card #131: a dominant store in the auction (the trial map m3 super-store)
 
 Branch `card/131`. Code: `bot/internal/spice/auction_dominant.go` (+ hooks in `auction.go` and `auction_guard.go`
-`v2Worth`), tests `auction_dominant_test.go`. **The rule is on by default** (`DefaultParams` = `bot/params/c131-dom-lead.json`);
-`bot/params/c131-off.json` turns it off (= main before this card). Other presets: `c131-dom.json` (no early first
-bid), `c131-dom-x.json` (rho 4..8), `c131-dom-g.json` (rho 1.25..4), ablations in `bot/params/exp-131/`.
+`v2Worth`), tests `auction_dominant_test.go`. **The rule is on by default** (`DefaultParams` = `bot/params/c131-dom-gl.json`, ramp rho
+1.25..4); `bot/params/c131-off.json` turns it off (= main before this card). Other presets: `c131-dom-lead.json`
+(the same with the ramp from rho 2: the conservative fallback), `c131-dom.json` (ramp 2..4, no early first bid),
+`c131-dom-x.json` (rho 4..8), `c131-dom-g.json` (1.25..4, no early first bid), ablations in `bot/params/exp-131/`.
 
 ## TL;DR
 
@@ -11,21 +12,26 @@ bid), `c131-dom-x.json` (rho 4..8), `c131-dom-g.json` (rho 1.25..4), ablations i
   1,040-people zone), main spice wins that store in 26.6 % of games over the 8 finals mixes, 14 % in the diverse
   room and **0 of 32 in the trial-field imitation (#132)**. The store's owner scores ~6M, everyone else 0.3-0.8M.
 - **The rule** (zone populations only, no rival names): rho = spice's profit/tick from the best unsold store /
-  the next best. From rho 2 to 4, a graded ramp: that store's share of the cash rises 0.50 -> 0.95, cash is kept for
+  the next best. From rho 1.25 to 4, a graded ramp: that store's share of the cash rises 0.50 -> 0.95, cash is kept for
   it, the last slot is kept for it (rho >= 3, never with no store), its bid is the cap, and the first bid on it
   fires 700 ms early while no RTT is known.
 - **m3:** capture 26.6 % -> 100 % (8 mixes), 14 % -> ~70 % (diverse), 0 -> 32 of 32 (trial field). Score
   **+243 % ± 18** (8 mixes), **+731..+1036 %** in the trial-field rooms, at both 70,400 and 79,200 for the benchmark's
   top bid. In that room the ladder seats already pay 79,200 for the super-store; spice wins it at 89.6-94k.
-- **Everywhere else it is a no-op.** finals40 / likely / triallike +0.00 %, trial +0.22 ± 0.28 (0.00 on fresh
-  seeds), every trial-field room on its own maps -0.04..+0.00 %, topology +1.6 ± 1.2, hidden map +0.7..+1.0.
-  T=200, jitter 150 / skew 100 and the hidden map keep the m3 gain (+164..+221 %).
+- **Elsewhere: no measured loss, some gains** (default, ramp from 1.25; section 3.6). finals40 / trial over 3
+  seeds +0.5 / +0.3 / -0.0 and +0.6 / +0.2 / +0.0 (each CI ± 0.3-0.4), trial-field rooms on their own maps +0.1..+0.8
+  (noise), **trialfield-g3-bench +3.7 % ± 2.2 and +4.1 % ± 2.3** (two seeds; win 60 -> 71 %), g2-bench +1.1 / +0.7,
+  topology +2.6 % ± 1.5, map hidden +3.4 % (finals40) / +6.4 % (trial). The ramp from rho 2 (`c131-dom-lead`) is
+  an exact no-op off m3 (+0.00 % in every cell). T=200, jitter 150 / skew 100 and the hidden map keep the m3 gain
+  (+164..+221 %).
 - **No DNQ added** in ~21,000 games: 0 / 0 in every cell, except 1 / 1 (the same game, main and rule) in the
   hidden-map diverse room on trial-edge. Crowded scan (640 games) 0 / 0. Trial-edge scan: 5 of 640 games end
   with one store (main 0).
-- **Decision: on by default** (commit `fcd6fc5`). The check run is not submitted (the coordinator submits it).
+- **Decision: on by default, ramp from rho 1.25** (commit `6b2a232`). `c131-dom-lead.json` (ramp from 2) is the
+  fallback if the integration gauntlet (#139) finds a loss from the wider ramp. The check run is not submitted.
 - It does **not** address the t40 top store that the benchmark wins at 70,400 (#132's finding): that store is not
-  dominant (rho 1.02 / 1.23). Bidding over 70.4k there is store-1 cap policy (#135's `topLiftFrac`).
+  dominant (rho 1.02 / 1.23). Bidding over 70.4k there is store-1 cap policy (#135's `topLiftFrac`). Where the
+  bench seat is ours (no 70.4k bidder), the wider ramp is what wins the +4 % in g3-bench.
 
 ## 1. The problem, re-measured
 
@@ -56,15 +62,17 @@ There were three causes, not two. The third is the main one in the early rounds:
 **Dominance** of the best unsold store (not ours, not closed): `rho = v2Pi(best) / v2Pi(next best)`. `v2Pi` is
 spice's own expected profit per tick from a store: marginal customers (overlap with our stores, expected rivals per
 zone), shelf-capped, x `ValueRealization`. Only the best unsold store can have `rho > 1`. The rule reads the
-stores' zones and populations, nothing about the rivals. The ramp `t(rho)` is 0 at `rho <= domRatioLo` (2), 1 at
-`rho >= domRatioHi` (4), linear between: a graded lift, not a cliff.
+stores' zones and populations, nothing about the rivals. The ramp `t(rho)` is 0 at `rho <= domRatioLo` (1.25), 1 at
+`rho >= domRatioHi` (4), linear between: a graded lift, not a cliff. At rho 1.5 the share is 0.54 and the bid
+floor 9 % of the way to the cap; at rho 2, 0.62 and 27 %.
 
 | param (proposal) | where | what |
 |---|---|---|
 | `domLiftMax` 0.95 | `v2Worth`, 2+ free slots | the dominant store's share of the cash for the free slots rises from `firstStoreBudgetFrac` (0.50) to 0.95 with `t`. While it is unsold, any other store may take at most `1 - share` (cash kept for it, also where main has no slot cap) |
 | `domKeepRatio` 3 | candidate loop, beside guard rule 2 | holding >= 1 store with one free slot left: no bid on another store while an unsold store with `rho >= 3` is still to come. Never with no store owned |
 | `domFullBid` true | decisive bid, after `v2Amount` / `sealFloor` | on the dominant store, bid at least `base + t x (cap - base)`: at `t = 1`, the cap |
-| `domFirstLeadMs` 700 | snipe time | on the dominant store, while no bid round trip has been measured yet, fire at least 700 ms before the deadline |
+| `domFirstLeadMs` 700 | snipe time | on the dominant store (`t > 0`), while no bid round trip has been measured yet, fire at least 700 ms before the deadline |
+| `domRatioLo` 1.25, `domRatioHi` 4 | everywhere above | the ramp. Sections 3.1-3.5 measure it from 2 (`c131-dom-lead`), section 3.6 from 1.25 (the default) |
 
 With every switch at 0/false the auction is main's, bit for bit (`TestDomNoOpBalanced`, and every normal-map cell
 below is +0.00 %).
@@ -80,8 +88,8 @@ the start and scored 5.6-6.2M, against 5.95-6.2M for rivals that paid ~50k. The 
 
 ## 3. Results
 
-Every number is a paired total-score difference of `spice@params/c131-dom-lead.json` against main's default (the
-rule off), same seeds, mean ± 95 % CI, in % of main's mean score. DNQ = games with no store, main / rule. 128
+Sections 3.1-3.5: every number is a paired total-score difference of `spice@params/c131-dom-lead.json` (the ramp
+from rho 2) against main (the rule off). Section 3.6: the default (ramp from 1.25) against the rule off, same seeds, mean ± 95 % CI, in % of main's mean score. DNQ = games with no store, main / rule. 128
 games per mix and cell, so the 8 mixes pool to n = 1,024. Runs: `lab show 131`, harness `arena/trial/baseline.py`.
 
 ### 3.1 The 8 finals mixes and the diverse room (T = 500, map visible)
@@ -165,6 +173,29 @@ The 5 one-store games on trial-edge are the cost of keeping the last slot: on m3
 won, or comes up late with little left on sale. The scan prints counts only, so this was not checked game by game.
 The trial-edge score cells (n = 1,024 per seed) include such games and are +204 %.
 
+### 3.6 The default: the ramp from rho 1.25 (`c131-dom-gl.json`) against the rule off
+
+On m3 it is the same rule as the ramp from 2 (rho there is ~10). Off m3 it also lifts stores of rho 1.25-4 a little.
+`c131-dom-g` = the same without the early first bid (identical off the diverse room).
+
+| cell | seed | default vs off | DNQ |
+|---|---|---|---|
+| finals40, 8 mixes | 131000 / 131900 / 131950 | +0.54 ± 0.40 / +0.32 ± 0.34 / -0.03 ± 0.35 | 0 / 0 |
+| trial, 8 mixes | 131000 / 131900 / 131950 | +0.63 ± 0.40 / +0.17 ± 0.27 / +0.04 ± 0.27 | 0 / 0 |
+| triallike, likely, 8 mixes | 131000 / 131900 | +0.05 ± 0.09, +0.08 ± 0.09 / +0.36 ± 0.28 | 0 / 0 |
+| topology, 8 mixes | 131950 | **+2.59 ± 1.50** (the ramp from 2: +1.59 ± 1.23, seed 131000) | 0 / 0 |
+| T = 200: finals40, trial | 131000 | +0.50 ± 0.38, +0.70 ± 0.37 | 0 / 0 |
+| map hidden: finals40, trial | 131200 | **+3.35 ± 1.02, +6.40 ± 1.17** (the ramp from 2: +0.95, +0.69) | 0 / 0 |
+| trialfield-g2 / -g3 / -sunday (bench present), own maps | 131300 / 131350 | +0.31 ± 0.83, +0.27 ± 0.80, +0.81 ± 1.04 / +0.60 ± 0.74, +0.31 ± 1.21, +0.06 ± 0.45 | 0 / 0 |
+| **trialfield-g3-bench** (our seat = the benchmark's), t40c | 131300 / 131350 | **+3.72 ± 2.24 / +4.05 ± 2.33** (win 64 -> 72 %, 60 -> 71 %) | 0 / 0 |
+| trialfield-g2-bench, t40a | 131300 / 131350 | +1.07 ± 0.81 / +0.73 ± 0.87 | 0 / 0 |
+| trial-edge, every room and seed | | as the ramp from 2 (m3 +293..+1036 %, m2 -0.3..+6 %) | 0 / 0 |
+| DNQ scans crowded / trial-edge | 131500 | DNQ 0 / 0; one-store games 636 / 5 of 640 (the ramp from 2: 636 / 5) | |
+
+No cell is significantly negative (the worst mix-level number, covaliu -1.0 ± 1.0 on seed 131950, is +0.3..+2.5
+on the other seeds). The gain over the ramp from 2 comes where no rival takes the best store at a fixed high price:
+the trial room with our seat in place of the 70.4k benchmark, topologies with hubs, and the hidden map.
+
 ## 4. What was rejected, and why
 
 - **A flat store-1 lift** (`firstStoreBudgetFrac` 0.70+ everywhere): Fable measured finals40 -1.3..-5.6 % (#392),
@@ -176,13 +207,11 @@ The trial-edge score cells (n = 1,024 per seed) include such games and are +204 
   wins would leave more cash, but 80 % loses the auction to the 79.2k ladders of the trial field.
 - **Fable's R2** (0.65 of the cash for the best store, 0 stores held): it fixes only the no-store case. Keep alone
   is worth 3x more, and 0.65 x 100k is below the 79.2k the trial field pays.
-- **`c131-dom-x`** (rho 4..8, keep at 6): identical to the default on every cell measured (m3 rho is ~10+). It
-  leaves less room for a "nearly dominant" store (rho 3-4) that the default ramp lifts halfway. No cell
-  separates them, so the default keeps the wider ramp, which needed no extra loss to buy.
-- **`c131-dom-g`** (rho 1.25..4) as the default: +0.54 ± 0.40 finals40 and +0.63 ± 0.40 trial on seed 131000, but
-  +0.32 ± 0.34 / +0.17 ± 0.27 on fresh seeds and +0.3 ± 0.8 / -0.1 ± 0.5 in the trial-field rooms. With the map
-  **hidden** it is +3.35 % ± 1.02 finals40 and +6.40 % ± 1.17 trial (6 of 8 mixes positive). That is a store-1
-  aggression effect of spice's no-zones estimates, not dominance. Follow-up card #141.
+- **`c131-dom-x`** (rho 4..8, keep at 6): identical to the ramp from 2 on every cell measured (m3 rho is ~10+),
+  and it gives up the gains of section 3.6.
+- **The ramp from 2 (`c131-dom-lead`) as the default**: an exact no-op off m3, the safest choice, and the first
+  candidate. Section 3.6 found the ramp from 1.25 better where it matters (g3-bench +4 % on two seeds, topology,
+  map hidden) and never worse, so it became the default. `c131-dom-lead` stays as the fallback.
 - **Bidding the t40 top store over 70,400** (#132: the benchmark takes it in 97-99 % of games): not dominance,
   rho0 is 1.02 on t40a and 1.23 on t40c. #129 found the lift pays only against a standing bid. It belongs to the
   store-1 cap policy (#135's `topLiftFrac` 0.75), and this rule leaves it alone (the trial-field cells above are
@@ -198,7 +227,8 @@ The trial-edge score cells (n = 1,024 per seed) include such games and are +204 
   `SlotEndRounds` (3+ stores) switches the rule off (`!slotEnd`).
 - **Interaction with #135** (slot 2 never empty, cheap partner, `topLiftFrac` 0.75): both change `v2Worth`'s
   store-1 budget. Whichever merges second must re-run the trial-edge and trialfield cells.
-- Follow-up card #141: dom-g's hidden-map gain (+3.4 % / +6.4 %), if the finals do not send `zones[].storeIds`.
+- Card #141 (hidden map): the default already contains dom-g's hidden-map gain (+3.4 % / +6.4 %). #141 remains
+  to find why the hidden map needs it and whether a map-hidden rule gains more.
 
 ## 6. Commands
 
@@ -215,6 +245,7 @@ lab submit 131 --run league --cmd "python3 arena/trial/baseline.py --mix {mix} -
 lab submit 131 --run league --cmd "python3 team/reports/97/dnq_scan.py --suite crowded --us {us} --seed 131500" --grid us=spice@bot/params/c131-off.json,spice
 ```
 
-Since `fcd6fc5`, `spice` (default) is the rule and `c131-off.json` is main before it. Every run above used the
-pre-flip commits, with `spice` = off and `c131-dom-lead.json` = on.
+Since `6b2a232`, `spice` (default) is the rule with the ramp from 1.25 and `c131-off.json` is main before it. The
+runs of sections 3.1-3.5 used the pre-flip commits (`spice` = off). Section 3.6 used `c131-off.json` vs
+`c131-dom-gl.json` (seeds 131950, 131350) and `spice` vs `c131-dom-g.json` (the others, pre-flip).
 
