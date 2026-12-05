@@ -30,13 +30,15 @@ type Clock struct {
 	NoDrift       bool  // never switch to the drift model (the estimate above, as before card #137)
 	DriftMarginMs int64 // with the drift model on, the estimate runs this much ahead (bids land earlier)
 	NoDateSteps   bool  // with the drift model on, Date headers never move the estimate later (only earlier)
-	StepSafetyMs  int64 // a step back found by a Date header is applied this much short: 0 = default 50 ms, < 0 = none
+	StepSafetyMs  int64 // a step back found by a Date header is applied this much short: 0 = default 100 ms, < 0 = none
 	// UnsteadyMarginMs: before the drift model can decide (fewer than unsteadyOpens fresh openings), while the
 	// Date-header bounds keep restarting (the server clock moves against ours), the estimate runs this much
-	// ahead: the first rounds' bids land early instead of ~300 ms late on the drifting host.
+	// ahead, and never below the newest Date header's upper bound: the first rounds' bids land early instead of
+	// ~300 ms late on the drifting host.
 	UnsteadyMarginMs int64
 	dm               driftModel
 	restarts         []int64      // local ms of the last Date-bound restarts (inconsistent intervals)
+	lastHi           int64        // the newest Date header's own upper bound on the offset
 	nowFn            func() int64 // local epoch ms (tests); nil = time.Now
 }
 
@@ -71,6 +73,7 @@ func (c *Clock) Observe(sentMs, recvMs int64, date time.Time) {
 		c.rttMs = (c.rttMs*7 + rtt) / 8
 	}
 	c.samples++
+	c.lastHi = hi
 	c.observeDrift(sentMs, recvMs, lo, hi) // card #137 (no-op while the drift model is off)
 	if !c.have {
 		c.lo, c.hi, c.have = lo, hi, true
@@ -146,11 +149,19 @@ func (c *Clock) offsetAt(nowMs int64) int64 {
 	if c.dm.on {
 		return c.dm.levelAt(nowMs) + c.oneWay() + c.DriftMarginMs
 	}
-	return c.steadyOffset() + c.unsteadyMargin(nowMs)
+	off := c.steadyOffset()
+	if m := c.unsteadyMargin(nowMs); m > 0 {
+		// The Date intersection lags a clock that gains (its upper bound is the oldest sample's): never below the
+		// newest Date header's own upper bound, so the first rounds' bids land early, not late.
+		off = max(off+m, c.lastHi)
+	}
+	return off
 }
 
 // unsteadyMargin: UnsteadyMarginMs while the model is off, few openings were seen and the Date bounds restarted
-// at least twice in the last unsteadyWindowMs (never on a steady clock). Caller holds mu.
+// at least once in the last unsteadyWindowMs (never on a steady clock; an NTP step of our own clock costs at most
+// the first unsteadyOpens rounds' bids landing early; waiting for a second restart made more first-round bids
+// late on the drifting host after a short lobby or a restart mid-auction). Caller holds mu.
 func (c *Clock) unsteadyMargin(nowMs int64) int64 {
 	if c.NoDrift || c.UnsteadyMarginMs <= 0 || c.dm.count >= unsteadyOpens || c.restartsSince(nowMs-unsteadyWindowMs) < 1 {
 		return 0

@@ -47,10 +47,11 @@ func main() {
 	clockDrift := fs.Bool("clock-drift", true, "follow a server clock that drifts or is stepped (card #137; switches on only "+
 		"when the round openings show it, the log's clock-open model=1; false: the clock as before card #137)")
 	clockDriftMargin := fs.Int64("clock-drift-margin", 50, "with the drift model on, bids land this many ms earlier")
-	clockStepSafety := fs.Int64("clock-step-safety", 50, "with the drift model on, a step back found by a Date header "+
+	clockStepSafety := fs.Int64("clock-step-safety", 100, "with the drift model on, a step back found by a Date header "+
 		"inside the round is applied this many ms short (bids that much earlier in those rounds; 0: none)")
 	clockUnsteadyMargin := fs.Int64("clock-unsteady-margin", 500, "before the drift model can decide (first 3 round openings), "+
-		"bids land this many ms earlier while the Date headers show an unsteady server clock (never on a steady one; 0: off)")
+		"bids land this many ms earlier (and never after the newest Date header's bound) while the Date headers show an "+
+		"unsteady server clock (never on a steady one; 0: off)")
 	clockDateSteps := fs.Bool("clock-date-steps", true, "with the drift model on, a Date header showing a step back inside "+
 		"the round may delay the bid to the stepped clock (false: Date headers only ever make bids earlier)")
 	tick0 := fs.String("tick0", "fast", "tick-0 path: fast = sign the opening contracts as soon as the last auction round closes, "+

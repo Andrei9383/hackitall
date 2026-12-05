@@ -51,10 +51,10 @@ const (
 	// stepMatchMs: a jump down this close to a step size already confirmed is that step again.
 	stepMatchMs = 150
 	// stepSafetyMs: a step found by a Date header inside the round is applied this much short (bids early), by
-	// default (Clock.StepSafetyMs). 50 ms: never late in simulation with step sizes +-150 ms around the known one
-	// (twice the spread seen on the scrimmage host), landing ~290 ms before the deadline in those rounds (100 ms:
-	// ~340, further outside the last broadcast poll's hidden window; 0: ~245, within 20 ms of late at +-150).
-	stepSafetyMs = 50
+	// default (Clock.StepSafetyMs). 100 ms (the value measured on the real engine): never late in simulation with
+	// step sizes +-150 ms around the known one, landing ~340 ms before the deadline in those rounds; 50 ms lands
+	// ~290, also before the last broadcast poll at -250 ms, so it hides nothing more.
+	stepSafetyMs = 100
 	// unsteadyWindowMs: the Date-header bounds restarted (became inconsistent) within this window = the server
 	// clock is not steady; only then may few openings switch the model on (two agreeing pairs, or one rising
 	// pair). A steady clock's Date bounds never restart: there the model needs 4+ significant pairs.

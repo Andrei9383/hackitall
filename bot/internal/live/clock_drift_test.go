@@ -486,9 +486,29 @@ func TestClockDriftShortLobby(t *testing.T) {
 	}
 }
 
+// Card #137: the host steps its clock during the lobby too (every ~31 s, any phase). With a minute or more of
+// lobby, the first rounds' bids (before the model can decide) land early, never late: the estimate is never
+// below the newest Date header's upper bound while the Date bounds restart (the intersection lags a clock that
+// gains: without that floor, round 0 was late in 1-3 of 24 phases).
+func TestClockDriftLobbySteps(t *testing.T) {
+	for _, lobby := range []int{20, 30} {
+		for seed := int64(1); seed <= 24; seed++ {
+			clk := scrimSaw(0.045, 1400, 31_000)
+			clk.phase = float64(seed*1291%31000) - 6*31_000
+			clk.base += float64(seed * 97 % 1000)
+			c := &Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500}
+			out := simulate(c, simCfg{clk: clk, rounds: 6, ow: 20, jitter: lanStyleJitter, dates: true, target: 175,
+				seed: seed, lobby: lobby})
+			if s := summarize(out, 0); s.late > 0 {
+				t.Errorf("lobby %d s seed %d: %v\n%s", lobby*3, seed, s, strings.Join(s.lines, "\n"))
+			}
+		}
+	}
+}
+
 // Card #137: step sizes that vary around the known one (+-80 and +-150 ms; the scrimmage host's measured steps
-// spread about +-40 ms): with the default step safety (50 ms) no bid is late; a step caught by a Date header
-// lands its round's bid ~290 ms before the deadline.
+// spread about +-40 ms): with the default step safety (100 ms) no bid is late; a step caught by a Date header
+// lands its round's bid ~340 ms before the deadline.
 func TestClockDriftStepSizeVaries(t *testing.T) {
 	for _, vary := range []float64{80, 150} {
 		late, n, stepN, land, minLand := 0, 0, 0, int64(0), int64(1<<40)
