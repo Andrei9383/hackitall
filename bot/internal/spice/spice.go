@@ -242,9 +242,12 @@ func (s *Spice) results(o *core.Obs) {
 					s.sx.freedSigned[sup]++
 				}
 			}
+			src, tagged := s.sx.premTag[a.Tag]
+			delete(s.sx.premTag, a.Tag)
 			if r.OK {
 				s.rep["contracts_signed"]++
 				s.rep["contract_spend"] += float64(a.Price) * float64(a.Qty) * float64(a.Dur)
+				s.notePremium(o, a, src, tagged)
 				continue
 			}
 			s.rep["sign_refused"]++
@@ -271,6 +274,25 @@ func (s *Spice) results(o *core.Obs) {
 			}
 			delete(s.cancelPenalty, a.Contract)
 			delete(s.sx.cancelWhy, a.Contract)
+		}
+	}
+}
+
+// notePremium (card #95 telemetry): the premium over the listed price committed by an accepted Sign,
+// in total and by what set it (t0, bump, busy, offer, queued, unc, freed, blind; "other" when unknown).
+func (s *Spice) notePremium(o *core.Obs, a core.Action, src string, tagged bool) {
+	if a.Tag == penProbeTag {
+		return
+	}
+	for i := range o.Suppliers {
+		if sp := &o.Suppliers[i]; sp.ID == a.Supplier && a.Price > sp.Price {
+			paid := float64(a.Price-sp.Price) * float64(a.Qty) * float64(a.Dur)
+			if !tagged || src == "" {
+				src = "other"
+			}
+			s.rep["premium_spend"] += paid
+			s.rep["premium_"+src] += paid
+			return
 		}
 	}
 }

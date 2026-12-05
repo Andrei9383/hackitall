@@ -280,6 +280,15 @@ func (b *brain) bidAmount(v auctionView) int64 {
 	sure := known && G <= v.Balance
 
 	skipQ, shareBase, shareHi := c.SkipQuantile, c.ShareBase, c.ShareHi
+	// HardScarce (0b07128, auction.go:399-408 @c4d3c06): with kappa = teams x maxStores / stores >= HardScarceK the
+	// scarce profile bids harder, alpha rises and the failsafe starts earlier.
+	alpha, failFrac := c.Alpha, c.FailsafeFrac
+	scShareBase, scShareHi := c.ScarceShareBase, c.ScarceShareHi
+	if c.HardScarceK > 0 && v.TotalStores > 0 && len(v.Participants) > 0 &&
+		float64(len(v.Participants)*maxStores)/float64(v.TotalStores) >= c.HardScarceK {
+		scShareBase, scShareHi = orDef(c.HardShareBase, 0.5), orDef(c.HardShareHi, 0.65)
+		alpha, failFrac = orDef(c.HardAlpha, 0.9), orDef(c.HardFailsafeFrac, 0.35)
+	}
 	if len(v.Participants) > 0 && v.RoundsLeft > 0 {
 		others := 0
 		for _, p := range v.Participants {
@@ -288,7 +297,7 @@ func (b *brain) bidAmount(v auctionView) int64 {
 			}
 		}
 		if ratio := float64(others) / float64(v.RoundsLeft); ratio > c.ScarceRatio {
-			skipQ, shareBase, shareHi = c.ScarceSkip, c.ScarceShareBase, c.ScarceShareHi
+			skipQ, shareBase, shareHi = c.ScarceSkip, scShareBase, scShareHi
 		}
 	}
 
@@ -298,7 +307,7 @@ func (b *brain) bidAmount(v auctionView) int64 {
 			othersWithout++
 		}
 	}
-	failsafeRounds := int(math.Ceil(c.FailsafeFrac * float64(max(v.TotalStores, 1))))
+	failsafeRounds := int(math.Ceil(failFrac * float64(max(v.TotalStores, 1))))
 	failsafe := v.MyStores == 0 && (v.RoundsLeft <= max(3, failsafeRounds) ||
 		(len(v.Participants) > 0 && v.RoundsLeft <= othersWithout+c.FailsafeMargin))
 	if failsafe && c.ExactFailsafe && sure {
@@ -363,7 +372,7 @@ func (b *brain) bidAmount(v auctionView) int64 {
 		}
 		W = float64(spend) * share
 		if quant < skipQ && v.RoundsLeft > need*6 {
-			if c.NoTokenBid || patient { // 464-469
+			if c.NoTokenBid || patient || (c.TokenSecondOnly && v.MyStores == 0) || (c.TokenMinQ > 0 && q < c.TokenMinQ) { // 497 @c4d3c06
 				return 0
 			}
 			W = float64(spend) * c.TokenFrac // their literal 0.05 (470)
@@ -373,7 +382,7 @@ func (b *brain) bidAmount(v auctionView) int64 {
 	if W > float64(v.Balance) {
 		W = float64(v.Balance)
 	}
-	amt := int64(math.Max(float64(v.HighBid+1), c.Alpha*W))
+	amt := int64(math.Max(float64(v.HighBid+1), alpha*W))
 	if float64(amt) > W || amt > v.Balance || amt < 1 {
 		return 0
 	}
@@ -548,4 +557,11 @@ func inZone(v auctionView, sid, zid int64) bool {
 func sureWin(v auctionView, amount int64) bool {
 	G, ok := guaranteedBid(v, maxStoresOf(v))
 	return ok && amount >= G && amount <= v.Balance
+}
+
+func orDef(x, def float64) float64 {
+	if x > 0 {
+		return x
+	}
+	return def
 }
