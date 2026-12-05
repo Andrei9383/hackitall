@@ -36,6 +36,9 @@ type Options struct {
 	// houses hitting it at once vary by tens of ms, so which house is first to a round changes every time.
 	JitterMs int64
 	Awards   []Award // if set, no auction: these houses own these stores at these prices
+	// BidLog: every round's result lists every bid attempt that reached it (RoundResult.Log): who, how much,
+	// how many ms before the deadline, and the refusal code. Off by default (it makes --out lines bigger).
+	BidLog bool
 }
 
 // HouseResult is the outcome for one house.
@@ -93,10 +96,19 @@ type RoundResult struct {
 	// For the overpay analysis (card #81): the highest bid by a house other than the winner (0: none), how many
 	// distinct houses bid, and, at the close, how many other houses still had a free slot and at least the
 	// minimum bid in cash (Able) and the most cash any of them had (AbleCash): what the winner could know.
-	Second   int64 `json:"second,omitempty"`
-	Bidders  int   `json:"bidders,omitempty"`
-	Able     int   `json:"able"`
-	AbleCash int64 `json:"ableCash,omitempty"`
+	Second   int64    `json:"second,omitempty"`
+	Bidders  int      `json:"bidders,omitempty"`
+	Able     int      `json:"able"`
+	AbleCash int64    `json:"ableCash,omitempty"`
+	Log      []BidLog `json:"log,omitempty"` // Options.BidLog (card #79)
+}
+
+// BidLog is one bid attempt on a round, in arrival order (Options.BidLog).
+type BidLog struct {
+	House  string `json:"h"`
+	Amount int64  `json:"a"`
+	LeftMs int64  `json:"left"`           // ms before the round's deadline when the server handled it
+	Code   string `json:"code,omitempty"` // empty: accepted
 }
 
 // TickTrace is the state after one tick (houses and stores in input / map order).
@@ -233,6 +245,7 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 		g.phase = core.Auction
 		rn.au = newAuction(g, rng)
 		rn.au.openDelay = func() int64 { return between(openDelayMinMs, openDelayMaxMs) }
+		rn.au.logBids = opt.BidLog
 		rn.au.poll(g, rn.now) // opens the first round or batch
 		rn.push(event{at: rn.now + rn.au.opened + between(snapDelayMinMs, snapDelayMaxMs), kind: evBroadcast, gen: 1})
 		rn.push(event{at: rn.now + cfg.AuctionPollIntervalMs, kind: evPoll})
@@ -664,6 +677,9 @@ func (rn *runner) result(m core.MapDef) *Result {
 			rr := RoundResult{Store: g.stores[r.store].name, Zones: len(g.stores[r.store].zones), Price: r.paid, Bids: len(r.bids)}
 			if r.winner >= 0 {
 				rr.Winner = g.houses[r.winner].name
+			}
+			for _, a := range r.log {
+				rr.Log = append(rr.Log, BidLog{House: g.houses[a.house].name, Amount: a.amount, LeftMs: r.end - a.at, Code: a.code})
 			}
 			seen := map[int]bool{}
 			for _, b := range r.bids {
