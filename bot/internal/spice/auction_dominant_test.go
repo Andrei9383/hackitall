@@ -29,10 +29,29 @@ func crowd(o *core.Obs) *core.Obs {
 	return o
 }
 
+// domOff: every card #131 switch off (main before the rule). domNew(t, extra) = domOff plus the given fields
+// ("" = off), so each part is tested alone whatever the defaults are (encoding/json keeps a key's last value).
+const domOff = `"domLiftMax": 0, "domKeepRatio": 0, "domFullBid": false, "domFirstLeadMs": 0`
+
+func domNew(t *testing.T, extra string) *Spice {
+	t.Helper()
+	if extra != "" {
+		extra = ", " + extra
+	}
+	return mustNew(t, "{"+domOff+extra+"}")
+}
+
 func TestDomParams(t *testing.T) {
 	p := DefaultParams()
-	if p.DomLiftMax != 0 || p.DomKeepRatio != 0 || p.DomFullBid {
-		t.Fatalf("card #131 switches must be off by default: %+v", p)
+	if p.DomLiftMax != 0.95 || p.DomRatioLo != 2 || p.DomRatioHi != 4 || p.DomKeepRatio != 3 || !p.DomFullBid ||
+		p.DomFirstLeadMs != 700 {
+		t.Fatalf("card #131: the rule is on by default (c131-dom-lead.json's values): %+v", p)
+	}
+	if d := parseFile(t, "../../params/c131-dom-lead.json"); d != p {
+		t.Fatal("c131-dom-lead.json differs from DefaultParams()")
+	}
+	if d := parseFile(t, "../../params/c131-off.json"); d.DomLiftMax != 0 || d.DomKeepRatio != 0 || d.DomFullBid || d.DomFirstLeadMs != 0 {
+		t.Fatalf("c131-off.json must turn every switch off: %+v", d)
 	}
 	if d := parseFile(t, "../../params/default.json"); d != p {
 		t.Fatal("default.json differs from DefaultParams()")
@@ -43,7 +62,7 @@ func TestDomParams(t *testing.T) {
 			t.Errorf("%s must be refused", bad)
 		}
 	}
-	for _, f := range []string{"c131-dom.json", "c131-dom-x.json", "c131-dom-g.json", "c131-dom-lead.json"} {
+	for _, f := range []string{"c131-dom.json", "c131-dom-x.json", "c131-dom-g.json", "c131-dom-lead.json", "c131-off.json"} {
 		parseFile(t, "../../params/"+f)
 	}
 }
@@ -56,7 +75,7 @@ func TestDomShare(t *testing.T) {
 			t.Errorf("rho %.1f: share %.3f, want %.3f", tc.rho, got, tc.want)
 		}
 	}
-	if got := mustNew(t, "").domShare(10); got != 0.5 {
+	if got := domNew(t, "").domShare(10); got != 0.5 {
 		t.Errorf("off: share %.3f, want FirstStoreBudgetFrac", got)
 	}
 	if domRho(10, 0) != math.Inf(1) || domRho(0, 0) != 1 || domRho(6, 3) != 2 {
@@ -93,7 +112,7 @@ func TestDomTop(t *testing.T) {
 func TestDomNoOpBalanced(t *testing.T) {
 	for id := int64(1); id <= 10; id++ {
 		o := crowd(saleWorld(id))
-		main, dom := mustNew(t, ""), mustNew(t, domAll)
+		main, dom := domNew(t, ""), mustNew(t, domAll)
 		ix := newIndex(o)
 		vm, vd := main.auctionView(o, ix), dom.auctionView(o, ix)
 		if a, b := main.bidCap(o, ix, &vm, &o.Open[0]), dom.bidCap(o, ix, &vd, &o.Open[0]); a != b {
@@ -108,7 +127,7 @@ func TestDomNoOpBalanced(t *testing.T) {
 // Lift: no store yet, the dominant store on sale: its cap rises from half the cash for two stores to 0.95.
 func TestDomLift(t *testing.T) {
 	o := domWorld(1)
-	main, dom := mustNew(t, ""), mustNew(t, `{"domLiftMax": 0.95}`)
+	main, dom := domNew(t, ""), domNew(t, `"domLiftMax": 0.95`)
 	ix := newIndex(o)
 	vm, vd := main.auctionView(o, ix), dom.auctionView(o, ix)
 	spend := float64(o.Balance - 2*vm.wc)
@@ -129,7 +148,7 @@ func TestDomLift(t *testing.T) {
 // dominant store's share leaves.
 func TestDomReserve(t *testing.T) {
 	o := domWorld(3)
-	main, dom := mustNew(t, ""), mustNew(t, `{"domLiftMax": 0.95}`)
+	main, dom := domNew(t, ""), domNew(t, `"domLiftMax": 0.95`)
 	ix := newIndex(o)
 	vm, vd := main.auctionView(o, ix), dom.auctionView(o, ix)
 	spend := float64(o.Balance - 2*vm.wc)
@@ -159,17 +178,17 @@ func bidsAtSnipe(s *Spice, o *core.Obs) []core.Action {
 // Keep: holding one store with one free slot left, no bid on a small store while the dominant one is to come.
 // Store 2 (two zones) is sold first, so that what is left besides store 1 are one-zone stores, as on m3.
 func TestDomKeep(t *testing.T) {
-	keep := `{"domKeepRatio": 3}`
+	keep := `"domKeepRatio": 3`
 	held := func(onSale int64) *core.Obs {
 		o := domWorld(onSale)
 		sold(o, 2, "r2", 30_000)
 		sold(o, 3, "us", 10_000)
 		return o
 	}
-	if b := bidsAtSnipe(mustNew(t, ""), held(4)); len(b) != 1 {
+	if b := bidsAtSnipe(domNew(t, ""), held(4)); len(b) != 1 {
 		t.Fatalf("main: one store held, store 4 on sale: bids %v", b)
 	}
-	s := mustNew(t, keep)
+	s := domNew(t, keep)
 	if b := bidsAtSnipe(s, held(4)); len(b) != 0 {
 		t.Fatalf("keep: bid on store 4 with the dominant store to come: %v", b)
 	}
@@ -177,19 +196,19 @@ func TestDomKeep(t *testing.T) {
 		t.Fatal("keep not counted")
 	}
 	// The dominant store itself: bid.
-	if b := bidsAtSnipe(mustNew(t, keep), held(1)); len(b) != 1 {
+	if b := bidsAtSnipe(domNew(t, keep), held(1)); len(b) != 1 {
 		t.Fatalf("keep: no bid on the dominant store: %v", b)
 	}
 	// The dominant store sold to a rival: bid again.
 	o := held(4)
 	sold(o, 1, "r1", 90_000)
-	if b := bidsAtSnipe(mustNew(t, keep), o); len(b) != 1 {
+	if b := bidsAtSnipe(domNew(t, keep), o); len(b) != 1 {
 		t.Fatalf("keep, dominant store sold: bids %v", b)
 	}
 	// No store owned: never kept (DNQ).
 	o = domWorld(4)
 	sold(o, 2, "r2", 30_000)
-	if b := bidsAtSnipe(mustNew(t, keep), o); len(b) != 1 {
+	if b := bidsAtSnipe(domNew(t, keep), o); len(b) != 1 {
 		t.Fatalf("keep, no store owned: bids %v", b)
 	}
 }
@@ -206,8 +225,8 @@ func TestDomFullBid(t *testing.T) {
 	for _, tc := range []struct {
 		params string
 		full   bool
-	}{{`{"domLiftMax": 0.95}`, false}, {`{"domLiftMax": 0.95, "domFullBid": true}`, true}} {
-		s := mustNew(t, tc.params)
+	}{{`"domLiftMax": 0.95`, false}, {`"domLiftMax": 0.95, "domFullBid": true`, true}} {
+		s := domNew(t, tc.params)
 		o := setup()
 		o.NowMs = o.Open[0].EndsAtMs - 9_000 // the round opens: the closed rounds are digested, no bid yet
 		if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
@@ -228,7 +247,7 @@ func TestDomFullBid(t *testing.T) {
 
 // First lead: on the dominant store, before any bid round trip is known, the snipe fires DomFirstLeadMs early.
 func TestDomFirstLead(t *testing.T) {
-	s := mustNew(t, `{"domFirstLeadMs": 700}`)
+	s := domNew(t, `"domFirstLeadMs": 700`)
 	o := domWorld(1)
 	ix := newIndex(o)
 	v := s.auctionView(o, ix)
@@ -251,13 +270,13 @@ func TestDomFirstLead(t *testing.T) {
 		t.Fatalf("RTT known: lead %d, want 265", got)
 	}
 	// Through Act: 650 ms before the deadline the bid goes out (main waits for its snipe time).
-	s = mustNew(t, `{"domFirstLeadMs": 700}`)
+	s = domNew(t, `"domFirstLeadMs": 700`)
 	o = domWorld(1)
 	o.NowMs = o.Open[0].EndsAtMs - 650
 	if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 1 {
 		t.Fatalf("650 ms before the deadline: bids %v", acts)
 	}
-	m := mustNew(t, "")
+	m := domNew(t, "")
 	o = domWorld(1)
 	o.NowMs = o.Open[0].EndsAtMs - 650
 	if acts, _ := m.Act(o); len(kinds(acts, core.Bid)) != 0 {

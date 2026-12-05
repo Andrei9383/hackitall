@@ -605,8 +605,12 @@ func DefaultParams() Params {
 		ScarceBusyPremium:  2,
 		ScarceMaxPremium:   6,
 
-		DomRatioLo: 2,
-		DomRatioHi: 4,
+		DomLiftMax:     0.95, // card #131 (team/reports/trial/dominant-store.md): on by default
+		DomRatioLo:     2,
+		DomRatioHi:     4,
+		DomKeepRatio:   3,
+		DomFullBid:     true,
+		DomFirstLeadMs: 700,
 
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
