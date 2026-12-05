@@ -31,7 +31,9 @@ where it stood without a rule, so ON is a cheap bet, never a sure gain.
 Recommendation: ON only with >= 3 whale rounds, at most 1 in 3 answered, none taken late, and >= 1 abandoner;
 OFF otherwise. Few whale rounds = no evidence = OFF (the flag is an offense bet, not a default).
 
-Stdlib only. Reuses auctionstats.py's reading of the live log (card #79).
+Stdlib only. Reads the same live-log records as auctionstats.py's live_stats (card #79: 'event auction' roundId,
+currentHighBid, currentLeader, endsAtEpochMs, status, winOutcome), plus game/state and clock-open; the per-team
+round profile idea #92 asks for (bids at round open, last-second wins) is what classify() computes per round.
 """
 from __future__ import annotations
 
