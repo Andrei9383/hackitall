@@ -51,7 +51,14 @@ def main() -> int:
     ap.add_argument("logs", nargs="+")
     ap.add_argument("--cand", default="spice")
     ap.add_argument("--md", action="store_true", help="Markdown tables")
+    ap.add_argument("--summary", action="store_true",
+                    help="only the pooled (ALL rooms) rows, one line per cell, and the room cells whose CI reaches 0")
     a = ap.parse_args()
+    pooled_rows, room_rows = [], []
+    out = print
+    if a.summary:
+        def out(*_args, **_kw):  # noqa: E306
+            return None
     rows, _ = load(a.logs)
     if not rows:
         raise SystemExit("no PG94 lines")
@@ -78,12 +85,12 @@ def main() -> int:
         ticks = sorted({k[5] for k in rows if (k[2], k[3]) == (jit, skew)}, key=lambda t: (t != 500, t != 400, t != 600, -t))
         for t in ticks:
             for base in bases:
-                print(f"\n### network jitter={jit or 'preset'} skew={skew or 'preset'}, T={t}: {a.cand} vs {base}\n")
+                out(f"\n### network jitter={jit or 'preset'} skew={skew or 'preset'}, T={t}: {a.cand} vs {base}\n")
                 hdr = ["suite", "room", "n", "us mean", "base mean", "total", "95% CI", "rank us/base", "dnq", "1-store",
                        "tails", "worst game"]
-                print(("| " if a.md else "") + sep.join(hdr) + (" |" if a.md else ""))
+                out(("| " if a.md else "") + sep.join(hdr) + (" |" if a.md else ""))
                 if a.md:
-                    print("|" + "---|" * len(hdr))
+                    out("|" + "---|" * len(hdr))
                 suites = sorted({k[0] for k in rows if (k[2], k[3], k[5]) == (jit, skew, t)})
                 pooled = defaultdict(lambda: [0.0, 0.0])
                 for suite in suites + ["both"]:
@@ -118,6 +125,7 @@ def main() -> int:
                         tot, lo, hi = G.total_interval(pp)
                         n = len(pp)
                         flag = "  <-- REGRESSION" if hi is not None and hi < 0 else ""
+                        (pooled_rows if room == "ALL" else room_rows).append((jit, skew, t, base, suite, room, n, tot, lo, hi))
                         if room == "ALL":
                             cols = [suite, "ALL rooms", str(n), f"{sum(x for x, _ in pp) / n:,.0f}",
                                     f"{sum(y for _, y in pp) / n:,.0f}", pct(tot), ci(lo, hi) + flag, "", "", "", "", ""]
@@ -133,7 +141,17 @@ def main() -> int:
                             cols = [suite, room, str(n), f"{sum(r['score'] for r, _, _, _ in detail) / n:,.0f}",
                                     f"{sum(b['score'] for _, b, _, _ in detail) / n:,.0f}", pct(tot), ci(lo, hi) + flag,
                                     f"{ru:.2f}/{rb:.2f}", f"{dq[0]}/{dq[1]}", f"{one[0]}/{one[1]}", f"{tl[0]}/{tl[1]}", wtxt]
-                        print(("| " if a.md else "") + sep.join(cols) + (" |" if a.md else ""))
+                        out(("| " if a.md else "") + sep.join(cols) + (" |" if a.md else ""))
+    if a.summary:
+        print(f"{'jitter':>6} {'skew':>5} {'T':>4}  {'baseline':<16}{'suite':<9}{'n':>4}  {'total':>8}  95% CI")
+        for jit, skew, t, base, suite, _, n, tot, lo, hi in pooled_rows:
+            print(f"{jit or 'preset':>6} {skew or 'preset':>5} {t:>4}  {base:<16}{suite:<9}{n:>4}  {pct(tot):>8}  {ci(lo, hi)}"
+                  + ("  <-- REGRESSION" if hi is not None and hi < 0 else ""))
+        reg = [r for r in room_rows if r[9] is not None and r[9] < 0]
+        near = sorted((r for r in room_rows if r[8] is not None and r[8] < 0), key=lambda r: r[8])
+        print(f"\nroom cells: {len(room_rows)}, regressions (CI below 0): {len(reg)}, CI reaching 0: {len(near)}")
+        for jit, skew, t, base, suite, room, n, tot, lo, hi in reg + near:
+            print(f"  jitter={jit or 'preset'} skew={skew or 'preset'} T={t} vs {base} {suite} {room}: {pct(tot)} {ci(lo, hi)}")
     return 0
 
 

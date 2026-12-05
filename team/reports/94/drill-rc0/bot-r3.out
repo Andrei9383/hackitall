@@ -1,0 +1,5 @@
+time=2026-12-05T18:11:54.240+02:00 level=INFO msg=starting server=http://127.0.0.1:53780 strategy=spice params=<params/next.json> ticks=0
+time=2026-12-05T18:11:54.243+02:00 level=INFO msg=identified team=us-1 balance=205937
+time=2026-12-05T18:11:54.250+02:00 level=INFO msg="stream connected"
+time=2026-12-05T18:11:54.253+02:00 level=INFO msg="game settings" settings="publicStoreVisibility=false exposeQueuedDemand=false storeRevenueVisible=false storeRevenueSummaryVisible=false supplierAssociationsVisible=false"
+time=2026-12-05T18:11:55.659+02:00 level=INFO msg=bye

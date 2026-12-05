@@ -1,0 +1,72 @@
+[drill 17:55:01] workspace <W>, checkout 7140383
+[drill 17:55:03] spicebot built in 1.4s
+[arena 17:55:10] server up on :53780 in 7.2s
+[drill 17:55:10] S8 loop started (pid 37055) with URL=http://127.0.0.1:53780
+[drill 17:55:10] game 1 (id 1) published: 20 houses, 40 ticks x 2000 ms
+[drill 17:55:12] game 1: all 20 houses connected 1.1s after publish (ours started by the loop)
+[drill 17:57:32] game 1: SIGKILL our bot (pid 37059) 140s into the auction (store 15 of 40)
+[drill 17:57:34] game 1: loop restarted our bot (pid 40703) 2.3s after the kill, connected 2.3s after it
+[drill 18:03:21] game 1 FINISHED: us rank 1/20, score 208,882, stores 2; best other 187,988
+[drill 18:03:21] game 1: loop printed 'exit 0 round 1'
+[drill 18:03:23] round-2 process up 1.2s after exit 0; break 20s before game 2
+[drill 18:03:43] game 2 (id 2) published: 20 houses, 40 ticks x 2000 ms
+[drill 18:03:43] game 2: all 20 houses connected 0.5s after publish (ours started by the loop)
+[drill 18:11:52] game 2 FINISHED: us rank 2/20, score 220,410, stores 2; best other 226,830
+[drill 18:11:52] game 2: loop printed 'exit 0 round 2'
+{
+ "checkout": "7140383",
+ "loop_lines": [
+  "exit 137 round 1",
+  "exit 0 round 1",
+  "exit 0 round 2"
+ ],
+ "round_folders": [
+  "r1",
+  "r2",
+  "r3"
+ ],
+ "identified_per_folder": {
+  "r1": 2,
+  "r2": 1,
+  "r3": 1
+ },
+ "jsonl_per_folder": {
+  "r1": 2,
+  "r2": 1,
+  "r3": 0
+ },
+ "results": [
+  {
+   "game": 1,
+   "status": "FINISHED",
+   "rank": 1,
+   "score": 208882,
+   "stores": 2,
+   "kill": {
+    "pid": 37059,
+    "at_s": 140,
+    "restart_s": 2.3,
+    "connected_s": 2.3
+   }
+  },
+  {
+   "game": 2,
+   "status": "FINISHED",
+   "rank": 2,
+   "score": 220410,
+   "stores": 2,
+   "kill": null
+  }
+ ],
+ "checks": {
+  "killed_restarted_same_folder": true,
+  "game1_stores": true,
+  "game1_exit0_next_round": true,
+  "game2_joined_by_loop": true,
+  "game2_stores": true,
+  "game2_exit0": true,
+  "rounds_folders": true
+ },
+ "pass": true
+}
+DRILL PASS

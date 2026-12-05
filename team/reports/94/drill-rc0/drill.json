@@ -1,0 +1,542 @@
+{
+ "checkout": "7140383",
+ "loop_lines": [
+  "exit 137 round 1",
+  "exit 0 round 1",
+  "exit 0 round 2"
+ ],
+ "round_folders": [
+  "r1",
+  "r2",
+  "r3"
+ ],
+ "identified_per_folder": {
+  "r1": 2,
+  "r2": 1,
+  "r3": 1
+ },
+ "jsonl_per_folder": {
+  "r1": 2,
+  "r2": 1,
+  "r3": 0
+ },
+ "results": [
+  {
+   "game": 1,
+   "status": "FINISHED",
+   "rank": 1,
+   "score": 208882,
+   "stores": 2,
+   "kill": {
+    "pid": 37059,
+    "at_s": 140,
+    "restart_s": 2.3,
+    "connected_s": 2.3
+   }
+  },
+  {
+   "game": 2,
+   "status": "FINISHED",
+   "rank": 2,
+   "score": 220410,
+   "stores": 2,
+   "kill": null
+  }
+ ],
+ "checks": {
+  "killed_restarted_same_folder": true,
+  "game1_stores": true,
+  "game1_exit0_next_round": true,
+  "game2_joined_by_loop": true,
+  "game2_stores": true,
+  "game2_exit0": true,
+  "rounds_folders": true
+ },
+ "pass": true,
+ "standings": [
+  [
+   {
+    "rank": 1,
+    "teamId": 22,
+    "teamName": "us-1",
+    "active": true,
+    "finalScore": 208882,
+    "balance": 194637,
+    "totalRevenue": 458038,
+    "inventoryValue": 5184,
+    "contractRefundValue": 9061,
+    "ownedStores": 2
+   },
+   {
+    "rank": 2,
+    "teamId": 29,
+    "teamName": "zoo-vanilla-gemini-v3-17",
+    "active": true,
+    "finalScore": 187988,
+    "balance": 184194,
+    "totalRevenue": 426284,
+    "inventoryValue": 18,
+    "contractRefundValue": 3776,
+    "ownedStores": 2
+   },
+   {
+    "rank": 3,
+    "teamId": 12,
+    "teamName": "zoo-vanilla-gemini-v3-1",
+    "active": true,
+    "finalScore": 169137,
+    "balance": 166161,
+    "totalRevenue": 296443,
+    "inventoryValue": 0,
+    "contractRefundValue": 2976,
+    "ownedStores": 2
+   },
+   {
+    "rank": 4,
+    "teamId": 15,
+    "teamName": "zoo-vanilla-opus-v3-2",
+    "active": true,
+    "finalScore": 146426,
+    "balance": 145886,
+    "totalRevenue": 225519,
+    "inventoryValue": 540,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 5,
+    "teamId": 25,
+    "teamName": "zoo-vanilla-gemini-v3-9",
+    "active": true,
+    "finalScore": 141662,
+    "balance": 139756,
+    "totalRevenue": 215116,
+    "inventoryValue": 18,
+    "contractRefundValue": 1888,
+    "ownedStores": 2
+   },
+   {
+    "rank": 6,
+    "teamId": 21,
+    "teamName": "zoo-vanilla-opus-v3-10",
+    "active": true,
+    "finalScore": 140205,
+    "balance": 140205,
+    "totalRevenue": 220700,
+    "inventoryValue": 0,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 7,
+    "teamId": 18,
+    "teamName": "zoo-vanilla-opus-v2-4",
+    "active": true,
+    "finalScore": 136183,
+    "balance": 135193,
+    "totalRevenue": 237320,
+    "inventoryValue": 990,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 8,
+    "teamId": 13,
+    "teamName": "zoo-vanilla-opus-v2-12",
+    "active": true,
+    "finalScore": 132829,
+    "balance": 131893,
+    "totalRevenue": 218283,
+    "inventoryValue": 936,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 9,
+    "teamId": 19,
+    "teamName": "zoo-vanilla-opus-v3-18",
+    "active": true,
+    "finalScore": 130203,
+    "balance": 130095,
+    "totalRevenue": 205872,
+    "inventoryValue": 108,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 10,
+    "teamId": 11,
+    "teamName": "zoo-vanilla-gemini-v2-19",
+    "active": true,
+    "finalScore": 78790,
+    "balance": 72767,
+    "totalRevenue": 127777,
+    "inventoryValue": 18,
+    "contractRefundValue": 6005,
+    "ownedStores": 2
+   },
+   {
+    "rank": 11,
+    "teamId": 23,
+    "teamName": "zoo-vanilla-gemini-13",
+    "active": true,
+    "finalScore": 77465,
+    "balance": 77105,
+    "totalRevenue": 159887,
+    "inventoryValue": 360,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 12,
+    "teamId": 28,
+    "teamName": "zoo-vanilla-gemini-5",
+    "active": true,
+    "finalScore": 72255,
+    "balance": 71841,
+    "totalRevenue": 272044,
+    "inventoryValue": 414,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 13,
+    "teamId": 14,
+    "teamName": "zoo-vanilla-gemini-v2-11",
+    "active": true,
+    "finalScore": 70931,
+    "balance": 65686,
+    "totalRevenue": 91871,
+    "inventoryValue": 0,
+    "contractRefundValue": 5245,
+    "ownedStores": 2
+   },
+   {
+    "rank": 14,
+    "teamId": 10,
+    "teamName": "zoo-sniper-15",
+    "active": true,
+    "finalScore": 56307,
+    "balance": 55083,
+    "totalRevenue": 253872,
+    "inventoryValue": 1224,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 15,
+    "teamId": 17,
+    "teamName": "zoo-vanilla-opus-14",
+    "active": true,
+    "finalScore": 55785,
+    "balance": 55479,
+    "totalRevenue": 158588,
+    "inventoryValue": 306,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 16,
+    "teamId": 27,
+    "teamName": "zoo-vanilla-gemini-v2-3",
+    "active": true,
+    "finalScore": 54144,
+    "balance": 54144,
+    "totalRevenue": 59980,
+    "inventoryValue": 0,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 17,
+    "teamId": 16,
+    "teamName": "zoo-whale-16",
+    "active": true,
+    "finalScore": 16929,
+    "balance": 16551,
+    "totalRevenue": 127932,
+    "inventoryValue": 378,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 18,
+    "teamId": 24,
+    "teamName": "zoo-vanilla-opus-6",
+    "active": true,
+    "finalScore": 12329,
+    "balance": 11951,
+    "totalRevenue": 269903,
+    "inventoryValue": 378,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 19,
+    "teamId": 20,
+    "teamName": "zoo-sniper-7",
+    "active": true,
+    "finalScore": 8097,
+    "balance": 7989,
+    "totalRevenue": 94915,
+    "inventoryValue": 108,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 20,
+    "teamId": 26,
+    "teamName": "zoo-whale-8",
+    "active": true,
+    "finalScore": 774,
+    "balance": 774,
+    "totalRevenue": 56364,
+    "inventoryValue": 0,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   }
+  ],
+  [
+   {
+    "rank": 1,
+    "teamId": 25,
+    "teamName": "zoo-vanilla-gemini-v3-9",
+    "active": true,
+    "finalScore": 226830,
+    "balance": 220568,
+    "totalRevenue": 445736,
+    "inventoryValue": 54,
+    "contractRefundValue": 6208,
+    "ownedStores": 2
+   },
+   {
+    "rank": 2,
+    "teamId": 22,
+    "teamName": "us-1",
+    "active": true,
+    "finalScore": 220410,
+    "balance": 205937,
+    "totalRevenue": 482793,
+    "inventoryValue": 5472,
+    "contractRefundValue": 9001,
+    "ownedStores": 2
+   },
+   {
+    "rank": 3,
+    "teamId": 12,
+    "teamName": "zoo-vanilla-gemini-v3-1",
+    "active": true,
+    "finalScore": 210891,
+    "balance": 205259,
+    "totalRevenue": 368624,
+    "inventoryValue": 0,
+    "contractRefundValue": 5632,
+    "ownedStores": 2
+   },
+   {
+    "rank": 4,
+    "teamId": 29,
+    "teamName": "zoo-vanilla-gemini-v3-17",
+    "active": true,
+    "finalScore": 197136,
+    "balance": 192688,
+    "totalRevenue": 333189,
+    "inventoryValue": 0,
+    "contractRefundValue": 4448,
+    "ownedStores": 2
+   },
+   {
+    "rank": 5,
+    "teamId": 13,
+    "teamName": "zoo-vanilla-opus-v2-12",
+    "active": true,
+    "finalScore": 164363,
+    "balance": 163391,
+    "totalRevenue": 299624,
+    "inventoryValue": 972,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 6,
+    "teamId": 15,
+    "teamName": "zoo-vanilla-opus-v3-2",
+    "active": true,
+    "finalScore": 145970,
+    "balance": 145970,
+    "totalRevenue": 227748,
+    "inventoryValue": 0,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 7,
+    "teamId": 19,
+    "teamName": "zoo-vanilla-opus-v3-18",
+    "active": true,
+    "finalScore": 144935,
+    "balance": 144269,
+    "totalRevenue": 225816,
+    "inventoryValue": 666,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 8,
+    "teamId": 21,
+    "teamName": "zoo-vanilla-opus-v3-10",
+    "active": true,
+    "finalScore": 142960,
+    "balance": 142942,
+    "totalRevenue": 228780,
+    "inventoryValue": 18,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 9,
+    "teamId": 18,
+    "teamName": "zoo-vanilla-opus-v2-4",
+    "active": true,
+    "finalScore": 136300,
+    "balance": 135544,
+    "totalRevenue": 235683,
+    "inventoryValue": 756,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 10,
+    "teamId": 23,
+    "teamName": "zoo-vanilla-gemini-13",
+    "active": true,
+    "finalScore": 98675,
+    "balance": 98279,
+    "totalRevenue": 204326,
+    "inventoryValue": 396,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 11,
+    "teamId": 11,
+    "teamName": "zoo-vanilla-gemini-v2-19",
+    "active": true,
+    "finalScore": 97472,
+    "balance": 93960,
+    "totalRevenue": 44032,
+    "inventoryValue": 0,
+    "contractRefundValue": 3512,
+    "ownedStores": 1
+   },
+   {
+    "rank": 12,
+    "teamId": 14,
+    "teamName": "zoo-vanilla-gemini-v2-11",
+    "active": true,
+    "finalScore": 94768,
+    "balance": 85675,
+    "totalRevenue": 149188,
+    "inventoryValue": 18,
+    "contractRefundValue": 9075,
+    "ownedStores": 2
+   },
+   {
+    "rank": 13,
+    "teamId": 27,
+    "teamName": "zoo-vanilla-gemini-v2-3",
+    "active": true,
+    "finalScore": 83266,
+    "balance": 80149,
+    "totalRevenue": 75673,
+    "inventoryValue": 0,
+    "contractRefundValue": 3117,
+    "ownedStores": 2
+   },
+   {
+    "rank": 14,
+    "teamId": 28,
+    "teamName": "zoo-vanilla-gemini-5",
+    "active": true,
+    "finalScore": 71173,
+    "balance": 70777,
+    "totalRevenue": 288052,
+    "inventoryValue": 396,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 15,
+    "teamId": 17,
+    "teamName": "zoo-vanilla-opus-14",
+    "active": true,
+    "finalScore": 41468,
+    "balance": 41018,
+    "totalRevenue": 161786,
+    "inventoryValue": 450,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 16,
+    "teamId": 24,
+    "teamName": "zoo-vanilla-opus-6",
+    "active": true,
+    "finalScore": 34935,
+    "balance": 34935,
+    "totalRevenue": 147282,
+    "inventoryValue": 0,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 17,
+    "teamId": 16,
+    "teamName": "zoo-whale-16",
+    "active": true,
+    "finalScore": 21153,
+    "balance": 21153,
+    "totalRevenue": 127260,
+    "inventoryValue": 0,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 18,
+    "teamId": 20,
+    "teamName": "zoo-sniper-7",
+    "active": true,
+    "finalScore": 13225,
+    "balance": 13225,
+    "totalRevenue": 127674,
+    "inventoryValue": 0,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 19,
+    "teamId": 10,
+    "teamName": "zoo-sniper-15",
+    "active": true,
+    "finalScore": 7796,
+    "balance": 7796,
+    "totalRevenue": 83394,
+    "inventoryValue": 0,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   },
+   {
+    "rank": 20,
+    "teamId": 26,
+    "teamName": "zoo-whale-8",
+    "active": true,
+    "finalScore": 6835,
+    "balance": 6835,
+    "totalRevenue": 95970,
+    "inventoryValue": 0,
+    "contractRefundValue": 0,
+    "ownedStores": 2
+   }
+  ]
+ ]
+}

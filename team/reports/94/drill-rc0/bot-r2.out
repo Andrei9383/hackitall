@@ -1,0 +1,9 @@
+time=2026-12-05T18:03:22.899+02:00 level=INFO msg=starting server=http://127.0.0.1:53780 strategy=spice params=<params/next.json> ticks=0
+time=2026-12-05T18:03:22.913+02:00 level=INFO msg=identified team=us-1 balance=194637
+time=2026-12-05T18:03:22.929+02:00 level=INFO msg="stream connected"
+time=2026-12-05T18:03:22.936+02:00 level=INFO msg="game settings" settings="publicStoreVisibility=false exposeQueuedDemand=false storeRevenueVisible=false storeRevenueSummaryVisible=false supplierAssociationsVisible=false"
+time=2026-12-05T18:10:33.112+02:00 level=INFO msg="contract duration cap" ticks=4 "game ticks (est.)"=40
+time=2026-12-05T18:10:33.113+02:00 level=INFO msg="PLAYING: tick 0" stores="[42 52]" balance=14238
+time=2026-12-05T18:10:33.113+02:00 level=INFO msg="auction bids" bids=3 rttP50=2 rttP95=3 late=3 lateRttP95=3 leadP50=178 marginP5=176 minLeft=175 expired=0 codes=map[OK:3]
+time=2026-12-05T18:11:52.185+02:00 level=INFO msg="game finished" tick=40 balance=205937
+time=2026-12-05T18:11:52.188+02:00 level=INFO msg=bye

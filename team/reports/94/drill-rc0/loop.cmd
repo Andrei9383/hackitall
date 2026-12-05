@@ -1,0 +1,1 @@
+cd bot && cp params/default.json params/next.json && n=1; while true; do mkdir -p ../team/rounds/r$n; caffeinate -is ./spicebot --server $URL --api-key $(cat <W>/spice.key) --params params/next.json --log-dir ../team/rounds/r$n >> ../team/rounds/r$n/bot.out 2>&1; rc=$?; echo "exit $rc round $n"; [ $rc -eq 0 ] && n=$((n+1)); sleep 2; done
