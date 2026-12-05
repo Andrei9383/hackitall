@@ -228,3 +228,42 @@ func TestFillNotApplied(t *testing.T) {
 		}
 	}
 }
+
+func TestLastRoundOneStoreBids(t *testing.T) {
+	// Scouting #2 (#136) item 3: holding one store, the last round of the sale, no standing bid: main spice bids
+	// (without slot2Fill), even after a dear first store. Every other store's round is closed (unsold).
+	for _, paid := range []int64{43_000, 86_000} {
+		o := fillWorld(paid, 0)
+		for id := int64(2); id <= 10; id++ {
+			if id != 7 {
+				sold(o, id, "", 0)
+			}
+		}
+		s := mustNew(t, "")
+		o.NowMs = o.Open[0].EndsAtMs - s.effectiveSnipeLead(o, cooldownMs(o))
+		acts, _ := s.Act(o)
+		if b := kinds(acts, core.Bid); len(b) != 1 || b[0].Amount < 1 {
+			t.Fatalf("paid %d: bids %v, want one bid on the last round", paid, acts)
+		}
+	}
+}
+
+func TestFillWCLimit(t *testing.T) {
+	// 25k left (budget 14.2k > 2 wc of 5.4k): with slot2FillWC 2 (default) the normal rules decide; with 0 the fill
+	// applies as soon as the better stores to come look unaffordable.
+	for _, tc := range []struct {
+		params string
+		want   bool
+	}{{`{"slot2Fill": true, "slot2FillWC": 0}`, true}, {fillParams, false}} {
+		o := fillWorld(75_000, 0)
+		s := mustNew(t, tc.params)
+		ix := newIndex(o)
+		v := s.auctionView(o, ix)
+		if got := s.slot2FillOK(o, ix, &v, &o.Open[0]); got != tc.want {
+			t.Errorf("%s: applies %v, want %v (wc %d)", tc.params, got, tc.want, v.wc)
+		}
+	}
+	if _, err := ParseParams([]byte(`{"slot2FillWC": -1}`)); err == nil {
+		t.Error("slot2FillWC -1 must be refused")
+	}
+}
