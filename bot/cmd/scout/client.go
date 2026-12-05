@@ -86,7 +86,7 @@ func checkBase(raw string) (string, error) {
 }
 
 // allowedPath: the only requests the scout ever sends (the game API). Ids are numbers we format ourselves.
-var allowedPath = regexp.MustCompile(`^/(game/state|suppliers|leaderboard|teams/me|stream|auction/bid|contracts|contracts/\d+|stores/\d+|stores/\d+/pricing|admin/supplier-links)$`)
+var allowedPath = regexp.MustCompile(`^/(game/state|game/map|suppliers|leaderboard|teams/me|stream|auction/bid|contracts|contracts/\d+|stores/\d+|stores/\d+/pricing|admin/supplier-links)$`)
 
 // allowedWrite: the only writes (card #126 adds the method to the whitelist): a bid, a contract, a cancel, a
 // price, and the display name (LOBBY only). Everything else is a GET.
@@ -254,6 +254,7 @@ type event struct {
 	name string
 	data []byte
 	at   int64 // local receive time, epoch ms
+	conn bool  // not a server event: the stream (re)connected
 }
 
 // errBusy: the server refused the stream (429/503); wait reports how long it asked us to.
@@ -344,6 +345,10 @@ func (a *api) streamOnce(ctx context.Context, out chan<- event, idle time.Durati
 		return errBusy{resp.StatusCode, wait}
 	}
 	a.rec.Write(scoutlog.Record{Kind: "conn", Event: "open"})
+	select {
+	case out <- event{conn: true, at: scoutlog.NowMs()}:
+	case <-sctx.Done():
+	}
 	var mu sync.Mutex
 	last := time.Now()
 	go func() { // idle watchdog

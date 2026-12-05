@@ -39,6 +39,8 @@ def main() -> int:
     ap.add_argument("--round-s", type=int, default=3)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--no-sandbox", action="store_true", help="run the seats as plain local binaries")
+    ap.add_argument("--visible", action="store_true",
+                    help="game with public stores and supplier links shown to players (exercises the optional player reads)")
     ap.add_argument("--params-dir", default=str(REPO / "arena" / "seat-params"),
                     help="a seat playing S gets <dir>/S.json as its params file when it exists ('' = none)")
     ap.add_argument("--out", default=str(REPO / "arena-out" / ("seats-" + time.strftime("%Y%m%d-%H%M%S"))))
@@ -68,6 +70,8 @@ def main() -> int:
     init = {"name": f"seats rehearsal {a.seed}", "tickIntervalMs": a.tick_ms, "playingTicks": a.ticks,
             "auctionRoundDurationSeconds": a.round_s, "startingBalance": 100000,
             "participatingTeamIds": [creds[n]["id"] for n in names], "auctionStrategy": "SEQUENTIAL"}
+    if a.visible:
+        init.update(publicStoreVisibility=True, playerSupplierAssociationsVisibility=True)
     gid = srv.call("POST", "/admin/game/init", init)["gameId"]
     srv.call("POST", f"/admin/game/{gid}/publish")
     arena.log(f"game {gid}: {len(ours)} seats + {len(rivals)} rivals, {a.ticks} ticks x {a.tick_ms} ms, {a.round_s}s rounds")

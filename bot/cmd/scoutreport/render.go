@@ -316,6 +316,7 @@ func (r *Room) Render() string {
 		w(" Contract duration cap %d ticks (game ≈ %d ticks).", r.DurCap, r.DurCap*10)
 	}
 	w("\n\n")
+	r.renderReads(&b)
 
 	w("## Room summary\n\n")
 	w("| # | house | stores won (round/of, price) | final score | rev/tick (last ¼) | contract buys (n, median, first tick) | flags |\n")
@@ -343,6 +344,7 @@ func (r *Room) Render() string {
 	w("\n")
 	r.renderAuction(&b)
 	r.renderProbes(&b)
+	r.renderLinks(&b)
 	for _, p := range ps {
 		r.renderTeam(&b, p)
 	}
@@ -574,7 +576,18 @@ func (r *Room) storeLine(s *StoreInfo, owner string) string {
 		if s.Shelf > 0 {
 			fill = fmt.Sprintf(" (%.0f%% of the shelf)", 100*mean(xs)/float64(s.Shelf))
 		}
-		parts = append(parts, fmt.Sprintf("stock mean %.0f%s, empty at %d of %d snapshots", mean(xs), fill, zero, len(xs)))
+		var st []int64
+		for tk := range s.Stock {
+			st = append(st, tk)
+		}
+		sort.Slice(st, func(i, j int) bool { return st[i] < st[j] })
+		var seq []string
+		for i, tk := range st { // at most 12 points, evenly spread
+			if len(st) <= 12 || i*12/len(st) != (i-1)*12/len(st) {
+				seq = append(seq, fmt.Sprintf("t%d:%d", tk, s.Stock[tk]))
+			}
+		}
+		parts = append(parts, fmt.Sprintf("stock mean %.0f%s, empty at %d of %d snapshots [%s]", mean(xs), fill, zero, len(xs), strings.Join(seq, " ")))
 	}
 	if len(parts) == 0 {
 		return "no per-store data"

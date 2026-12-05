@@ -11,8 +11,10 @@
 //
 // What it records (JSONL, bot/internal/scoutlog): every server-sent event with its local receive time (ms);
 // GET /game/state, /suppliers and /leaderboard about once per tick (every few seconds in LOBBY/AUCTION, and
-// after every auction round closes); in spectator/admin mode also /stores/{id} of every owned store and
-// /admin/supplier-links each tick; every write the decoy makes with the server's answer. One SSE stream per key:
+// after every auction round closes); /game/map once per phase and after every stream reconnect; in
+// spectator/admin mode also /stores/{id} of every owned store and /admin/supplier-links each tick, and in player
+// mode the same when the game makes them visible (reads.go); which flags and reads were visible (meta records);
+// every write the decoy makes with the server's answer. One SSE stream per key:
 // a scout and another bot must never share a key (the newer stream replaces the older).
 package main
 
@@ -58,7 +60,7 @@ func main() {
 	flag.BoolVar(&o.keep, "keep", false, "keep running after FINISHED and record the next game too")
 	flag.Float64Var(&o.maxRPS, "max-rps", 20, "at most this many REST requests per second (server limit: 1000/s, 100 writes/s)")
 	flag.Int64Var(&o.pollMs, "poll-ms", 1000, "at most one snapshot (state, suppliers, leaderboard) per this many ms")
-	flag.IntVar(&o.storePoll, "store-poll", 80, "spectator/admin: GET /stores/{id} for at most this many owned stores per snapshot (0 = none)")
+	flag.IntVar(&o.storePoll, "store-poll", 80, "GET /stores/{id} for at most this many owned stores per snapshot (spectator/admin, or a player when stores are public; 0 = none)")
 	flag.StringVar(&o.strategy, "strategy", strategies[0], "what this seat plays: "+strings.Join(strategies, ", "))
 	flag.StringVar(&o.params, "params", "", "the strategy's params as a JSON object (unknown keys are refused), e.g. '{\"capHi\":0.5}'")
 	flag.StringVar(&o.params, "decoy", "", "same as --params (kept for older launch lines)")
@@ -132,7 +134,8 @@ const (
 	pLeaderboard
 	pAllStores   // GET /stores/{id} for every store once (shelf sizes, for the decoy and the report)
 	pOwnedStores // spectator/admin: every owned store (inventory, prices)
-	pLinks       // spectator/admin: /admin/supplier-links
+	pLinks       // /admin/supplier-links: spectator/admin, or a player when the game shows links (reads.go)
+	pMap         // /game/map: once per phase and after a stream reconnect
 )
 
 type reply struct {
@@ -149,8 +152,10 @@ type scout struct {
 	strat core.Strategy
 	act   bool
 
-	pollReq chan int
-	replies chan reply
+	pollReq   chan int
+	replies   chan reply
+	storeJobs chan []int64
+	rd        *reads // optional player reads and what was visible (reads.go)
 
 	nameTried bool   // the display name was handled for this game (set, refused, or too late)
 	shownAs   string // the display name the server took ("" = none)
@@ -161,7 +166,8 @@ func newScout(o options, rec *scoutlog.Writer) (*scout, error) {
 		o.strategy = strategies[0]
 	}
 	s := &scout{o: o, rec: rec, api: newAPI(o.url, o.key, o.admin, o.maxRPS, rec), w: newWorld(),
-		act: !o.spectator && !o.noAct, pollReq: make(chan int, 1), replies: make(chan reply, 256)}
+		act: !o.spectator && !o.noAct, pollReq: make(chan int, 1), replies: make(chan reply, 256),
+		storeJobs: make(chan []int64, 4), rd: newReads()}
 	if s.act {
 		if err := s.newStrategy(); err != nil {
 			return nil, err
@@ -229,8 +235,8 @@ func (s *scout) privileged() bool { return s.o.spectator || s.o.admin != "" }
 
 // request asks the poller for a snapshot (coalesced with a pending one).
 func (s *scout) request(kinds int) {
-	if !s.privileged() {
-		kinds &^= pLinks // a player asking an admin endpoint would stand out in the server's logs
+	if !s.privileged() && s.rd.links < 0 {
+		kinds &^= pLinks // refused once, or hidden per /game/state: a player never asks again this game
 	}
 	for {
 		select {
@@ -291,6 +297,9 @@ func (s *scout) poller(ctx context.Context) {
 		if kinds&pLinks != 0 {
 			get("/admin/supplier-links")
 		}
+		if kinds&pMap != 0 {
+			get("/game/map")
+		}
 		if kinds&(pAllStores|pOwnedStores) != 0 { // the main loop knows the stores: it picks the ids
 			select {
 			case s.replies <- reply{path: "?stores", status: kinds & (pAllStores | pOwnedStores)}:
@@ -305,7 +314,7 @@ func (s *scout) run(ctx context.Context) error {
 	events := make(chan event, 4096)
 	go s.api.stream(ctx, events, 8, 45*time.Second)
 	go s.poller(ctx)
-	storeJobs := make(chan []int64, 4)
+	storeJobs := s.storeJobs
 	go s.storePoller(ctx, storeJobs)
 
 	s.request(pMe | pState | pSuppliers | pLeaderboard | pAllStores)
@@ -384,8 +393,10 @@ func (s *scout) run(ctx context.Context) error {
 				}
 				continue
 			}
+			s.onReadReply(r)
 			s.onReply(r)
 			if r.path == "/game/state" && r.status/100 == 2 {
+				s.onStateReads(r.data)
 				s.maybeName(ctx)
 			}
 			if r.path == "/game/state" && !allStoresDone && len(s.w.stores) > 0 {
@@ -412,7 +423,7 @@ func (s *scout) run(ctx context.Context) error {
 			if finishedAt.IsZero() {
 				finishedAt = time.Now()
 				s.rec.Write(scoutlog.Record{Kind: "meta", Event: "finished", Note: s.w.game})
-				s.request(pState | pSuppliers | pLeaderboard | pOwnedStores | pLinks)
+				s.request(s.snapshotKinds())
 			} else if time.Since(finishedAt) > 4*time.Second {
 				if !s.o.keep {
 					return nil
@@ -421,6 +432,7 @@ func (s *scout) run(ctx context.Context) error {
 					s.rec.Write(scoutlog.Record{Kind: "meta", Event: "new-game"})
 					s.w.newGame()
 					finishedAt, started, allStoresDone = time.Time{}, false, false
+					s.resetReads()
 					if s.act {
 						_ = s.newStrategy()
 					}
@@ -452,16 +464,17 @@ func (s *scout) storePoller(ctx context.Context, jobs <-chan []int64) {
 
 func (s *scout) onEvent(ev event, call func(core.Why)) {
 	w := s.w
+	if ev.conn { // the stream (re)connected: whatever was missed, fetch the map and a snapshot again
+		s.wantMap(true)
+		s.request(pState)
+		return
+	}
 	switch ev.name {
 	case "tick":
 		before := w.phase
 		if w.onTick(ev.data) {
 			if w.phase == core.Playing || w.phase == core.Finished {
-				kinds := pState | pSuppliers | pLeaderboard
-				if s.privileged() {
-					kinds |= pOwnedStores | pLinks
-				}
-				s.request(kinds)
+				s.request(s.snapshotKinds())
 			}
 			if before != w.phase {
 				s.rec.Write(scoutlog.Record{Kind: "meta", Event: "phase", Note: string(w.phase)})

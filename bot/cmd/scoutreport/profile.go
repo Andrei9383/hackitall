@@ -29,7 +29,8 @@ type Room struct {
 	MaxStores  int
 	Reconnects int
 	Visible    struct{ Prices, Revenue, Suppliers, Queued, Inventory bool }
-	DurCap     int // from our own refused contract, 0 = unknown
+	DurCap     int       // from our own refused contract, 0 = unknown
+	R          readsInfo // optional player reads: flags, outcomes, map, supplier links (reads.go)
 
 	Stores    map[int64]*StoreInfo
 	storeByNm map[string]int64
@@ -205,6 +206,7 @@ func AnalyzeAs(recs []scoutlog.Record, bad int, ours []string, logs int) *Room {
 					modes[mode]++
 				}
 			}
+			r.onMeta(rec.Event, rec.Data)
 			if rec.Event == "mark" {
 				var m map[string]any
 				if json.Unmarshal(rec.Data, &m) == nil {
@@ -503,6 +505,10 @@ func (r *Room) onRest(rec scoutlog.Record, phase string, tick int64, playing boo
 				t.Class = s.Classification
 			}
 		}
+	case rec.Path == "/game/map":
+		r.onMap(rec.Data)
+	case rec.Path == "/admin/supplier-links":
+		r.onLinks(rec.Data, tick)
 	case storePath.MatchString(rec.Path):
 		var d scoutlog.StoreDetail
 		if json.Unmarshal(rec.Data, &d) != nil || d.ID == 0 {

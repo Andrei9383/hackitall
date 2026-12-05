@@ -19,3 +19,5 @@ bot/scoutreport
 # card #126: seat files hold API keys
 arena/seats*.txt
 *.seats
+bot/cmd/scout/scout
+bot/cmd/scoutreport/scoutreport
