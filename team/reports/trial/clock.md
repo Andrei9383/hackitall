@@ -36,7 +36,8 @@ Why the old one is late: the median of 15 openings sits mid-sawtooth, so in the 
 scrimmage bot landed with a larger tail lead, which is why #134 counted fewer real misses: 7 of 23.)
 With the drift model, rounds 1-2 can still be late in this replay (no Date headers recorded): round 1 is the first
 fresh opening (no pair yet). Live, the lobby's Date headers already show the unsteady clock: see the unsteady
-margin below; in the simulation with lobby Date headers rounds 0-3 land 110-1600 ms before the deadline, never late.
+margin below; in the simulation with a minute of lobby Date headers rounds 0-3 land 110-1600 ms before the
+deadline, never late (with a short lobby the first round is the known risk, section 6).
 
 ## 3. Design (bot/internal/live/clockdrift.go, clock.go; every switch is a flag)
 
@@ -178,19 +179,20 @@ early.
 - Two late OPEN events in a row on the drifting host tilt the line for one round (seen once in simulation: -72 ms,
   still inside the round thanks to the 50 ms margin); two >= 250 ms late in a row would read as a step there.
 - Steps inside a round caught by neither a Date header nor an opening make that round's bid ~1.3 s early (safe,
-  but a rival bidding later wins it). On the scrimmage host that was 1 round in 3 without Date headers; with Date
-  headers (the bot polls REST during the auction), ~+100 ms.
+  but visible to rivals at the last broadcast poll). Without Date headers that would be 1 round in 3; with them (the
+  warm-up GET 600 ms before each bid) those rounds land ~+50-130 ms early, and only a step between the warm-up and
+  the bid (~3 % of rounds in simulation) still costs ~1.3 s.
 
 ## 7. Runbook paragraph for S8
 
 CLOCK DRIFT (card #137): start the bot at least a minute before the auction (the lobby's Date headers are what
-protects the first round on a drifting host). First 3-4 auction rounds: bot.out shows `WARN server clock driftModel=true driftPpm=...
-stepMs=...` when the server's clock drifts (the scrimmage host: driftPpm ~45000-50000, stepMs ~1400-1600). The log's
+protects the first round on a drifting host). First 3-4 auction rounds: bot.out shows `WARN server clock
+driftModel=true driftPpm=... stepMs=...` when the server's clock drifts (the scrimmage host: driftPpm ~45000-50000, stepMs ~1400-1600). The log's
 `driver/clock-open` lines have `model` (1 = following the drift), `steps`, `jump`, `restarts`. Nothing to do when
 it is on and `python3 arena/auctionstats.py --live ...` shows no late ROUND_EXPIRED. If late misses appear anyway
 with model=1: restart with `--clock-drift-margin 150` (lands 100 ms earlier); late only in rounds right after a
-step: `--clock-step-safety 100`. If bids look early by ~1 s on many
-rounds (stepMs in the log far from the real step): `--clock-date-steps=false`. If the model switches on while the
+step: `--clock-step-safety 100`. If bids look early by ~1 s on many rounds (stepMs in the log far from the real
+step): `--clock-date-steps=false`. If the model switches on while the
 server's clock is known to be steady (no WARN expected, restarts=0 every line), or anything looks wrong:
 `--clock-drift=false` = the clock exactly as before #137. The failsafe can be put back to the old rule with
 `--set snipeMissWindow=0`.
