@@ -42,6 +42,8 @@ func main() {
 	seed := fs.Int64("seed", 1, "seed for the strategy's random choices")
 	logLevel := fs.String("log-level", "info", "debug, info, warn or error")
 	exitOnFinish := fs.Bool("exit-on-finish", true, "exit when the game this process saw running finishes")
+	clockClamp := fs.Bool("clock-clamp", true, "keep the round-open clock offset within the Date-header bounds (false: "+
+		"as before card #65, e.g. if the Date header comes from a proxy with another clock; the log's clock-open clamp shows it)")
 	check := fs.Bool("check", false, "check the server and key (identity, phase, auction settings, round trip, clock offset), then exit: 0 = fit to play")
 	checkN := fs.Int("check-requests", 20, "--check: requests for the round-trip measurement")
 	checkStream := fs.Bool("check-stream", false, "--check: also open /stream for 5 s (replaces the stream of a bot already running with this key)")
@@ -84,7 +86,7 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	d := live.New(live.Options{Server: *server, APIKey: *apiKey, Strategy: strat, TicksHint: *ticks,
-		LogDir: *logDir, ExitOnFinish: *exitOnFinish})
+		LogDir: *logDir, ExitOnFinish: *exitOnFinish, NoClockClamp: !*clockClamp})
 	if err := d.Run(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("driver stopped", "err", err)
 		os.Exit(1)

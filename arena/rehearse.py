@@ -45,6 +45,7 @@ import json
 import os
 import queue
 import random
+import shlex
 import shutil
 import signal
 import socket
@@ -76,10 +77,11 @@ class Proxy:
     """HTTP/1.1 proxy for one bot: delays every request and response (and every SSE chunk, in order), can cut
     the SSE streams, and can answer a share of REST requests with 429."""
 
-    def __init__(self, upstream_port: int, seed: int, one_way_ms=(25, 75)):
+    def __init__(self, upstream_port: int, seed: int, one_way_ms=(25, 75), spikes=None):
         self.up = upstream_port
         self.rng = random.Random(seed)
         self.lat = one_way_ms
+        self.spikes = spikes  # (probability, min ms, max ms): a share of messages gets this much extra delay
         self.p429 = 0.0
         self.streams: list[tuple[socket.socket, socket.socket]] = []
         self.counts = collections.Counter()
@@ -93,7 +95,11 @@ class Proxy:
 
     def delay(self) -> float:
         with self.lock:
-            return self.rng.uniform(*self.lat) / 1000
+            d = self.rng.uniform(*self.lat)
+            if self.spikes and self.rng.random() < self.spikes[0]:
+                d += self.rng.uniform(self.spikes[1], self.spikes[2])
+                self.counts["spikes"] += 1
+            return d / 1000
 
     def roll429(self) -> bool:
         with self.lock:
@@ -308,6 +314,7 @@ class Match:
         self.error = None
         self.results = None
         self.us = "us-1"
+        self.us_bot = None  # our bot's binary when it differs from the field's (--bot-ref)
         self.n_matches = 1
 
     def note(self, name: str, **kw) -> None:
@@ -332,11 +339,12 @@ class Match:
             "mapId": arena.upload_map(self.srv, REPO / a.map) if a.map else None})
         self.gid = game["gameId"]
         self.srv.call("POST", f"/admin/game/{self.gid}/publish")
-        self.proxy = Proxy(int(self.srv.base.rsplit(":", 1)[1]), a.seed * 31 + {"faults": 7, "calm": 3}.get(self.label, 5))
+        self.proxy = Proxy(int(self.srv.base.rsplit(":", 1)[1]), a.seed * 31 + {"faults": 7, "calm": 3}.get(self.label, 5),
+                           spikes=a.spike_spec)
         self.procs: dict[str, subprocess.Popen] = {}
         for name, kind, flags in houses:
             if kind == "us":
-                self.us_cmd = [str(self.our_bot), "--server", f"http://127.0.0.1:{self.proxy.port}", "--api-key", self.key,
+                self.us_cmd = [str(self.us_bot or self.our_bot), "--server", f"http://127.0.0.1:{self.proxy.port}", "--api-key", self.key,
                                "--log-dir", str(out / "bots" / name), *flags]
                 self.start_us()
             else:
@@ -489,6 +497,18 @@ class Match:
 
 
 # ---------------------------------------------------------------- log analysis
+
+def bid_stats(recs: list[dict]) -> dict:
+    """Our bids' outcomes: accepted, refused, and refused because the round had closed (sent too late)."""
+    st = collections.Counter()
+    for r in recs:
+        if r.get("kind") == "action" and r.get("name") == "bid":
+            d = r.get("data") or {}
+            st["ok" if d.get("OK") else "refused"] += 1
+            if not d.get("OK") and d.get("Code") in ("ROUND_EXPIRED", "ROUND_CLOSED", "NO_OPEN_ROUND"):
+                st["expired"] += 1
+    return st
+
 
 def load_log(d: Path) -> list[dict]:
     """Every record of every JSONL file our bot wrote (one file per process start), in time order."""
@@ -713,14 +733,28 @@ def main() -> int:
     ap.add_argument("--no-noise", action="store_true", help="skip the second undisturbed match (noise floor)")
     ap.add_argument("--no-room", action="store_true", help="skip roundlog.py + the tiny tune run on the faults log")
     ap.add_argument("--dump-log", action="store_true", help="print our faults-match log and results gzip+base64 (LOGB64 lines)")
+    ap.add_argument("--spikes", default=env("spikes", ""), metavar="P:MIN-MAX",
+                    help="latency spikes on our bot's proxy: each message (request, response, stream chunk) is delayed "
+                         "MIN..MAX ms more with probability P, e.g. 0.05:300-800 (stream chunks stay in order)")
+    ap.add_argument("--bot-ref", default=env("bot_ref", ""), metavar="COMMIT",
+                    help="build our bot (only ours: the field stays on the working tree) from this commit, to compare")
     ap.add_argument("--bot-flag", action="append", default=[], metavar="NAME=VALUE", help="extra flag for our bot")
     ap.add_argument("--out", default=os.environ.get("LAB_OUTPUT_DIR") or str(REPO / "arena-out" / ("rehearse-" + time.strftime("%Y%m%d-%H%M%S"))))
     a = ap.parse_args()
+    a.spike_spec = None
+    if a.spikes:
+        try:
+            p, rng_ms = a.spikes.split(":")
+            lo, hi = rng_ms.split("-")
+            a.spike_spec = (float(p), float(lo), float(hi))
+        except ValueError:
+            raise SystemExit(f"--spikes {a.spikes!r}: want P:MIN-MAX, e.g. 0.05:300-800")
     a.fault_set = {f.strip() for f in a.faults.replace("+", ",").split(",") if f.strip()}
     if a.fault_set - set(FAULTS):
         raise SystemExit(f"unknown faults {sorted(a.fault_set - set(FAULTS))}; have {FAULTS}")
     # Our bot's flags: --bot-flag, plus any lab grid parameter that is neither ours nor a match setting.
-    own = {"seed", "teams", "ticks", "tick_ms", "round_s", "balance", "auction", "opponents", "gap_tol", "map", "faults"}
+    own = {"seed", "teams", "ticks", "tick_ms", "round_s", "balance", "auction", "opponents", "gap_tol", "map", "faults",
+           "spikes", "bot_ref"}
     saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("LAB_PARAM_") and k[10:].lower() in own}
     a.bot_flag_list = arena.bot_flags_from_env_and_args(a.bot_flag)
     os.environ.update(saved)
@@ -732,6 +766,14 @@ def main() -> int:
     bin_dir = toolchain.private_bin_dir()
     atexit.register(lambda: shutil.rmtree(bin_dir, ignore_errors=True))
     our_bot = toolchain.build_go(REPO / "bot", "./cmd/bot", bin_dir / "bot")
+    us_bot = None
+    if a.bot_ref:
+        src = bin_dir / "ref-src"
+        src.mkdir()
+        subprocess.run(f"git -C {shlex.quote(str(REPO))} archive {shlex.quote(a.bot_ref)} bot | tar -x -C {shlex.quote(str(src))}",
+                       shell=True, check=True)
+        us_bot = toolchain.build_go(src / "bot", "./cmd/bot", bin_dir / "bot-ref")
+        log(f"our bot built from {a.bot_ref}; the field from the working tree")
     rng = random.Random(a.seed)
     field = arena.make_field(a.opponents, a.teams - 1, rng, a.ticks)
     order = list(range(a.teams))
@@ -744,6 +786,7 @@ def main() -> int:
             matches.append(Match("calm-b", a, out / "calm-b", False, our_bot))
     for m in matches:
         m.n_matches = len(matches)
+        m.us_bot = us_bot
     t0 = time.time()
     setups = [threading.Thread(target=m.setup, args=(field, order)) for m in matches]
     for t in setups:
@@ -842,6 +885,13 @@ def main() -> int:
         if calm_b:
             metrics["net_worth_calm_b"] = calm_b.standing()["finalScore"]
     metrics.update(timings)
+    for m in matches:  # how our bids fared in each match (spiky latency: --spikes)
+        tag = m.label.replace("-", "_")
+        st = bid_stats(load_log(m.out / "bots" / m.us))
+        metrics.update({f"bids_ok_{tag}": st["ok"], f"bids_refused_{tag}": st["refused"], f"bids_expired_{tag}": st["expired"],
+                        f"stores_{tag}": m.standing().get("ownedStores", 0)})
+        print(f"[{m.label}] our bids: {st['ok']} accepted, {st['refused']} refused ({st['expired']} too late); "
+              f"proxy {dict(m.proxy.counts)}")
     for name, _, secs, _ in rows:
         if secs is not None:
             metrics[f"recover_{name.replace('-', '_')}"] = round(secs, 2)

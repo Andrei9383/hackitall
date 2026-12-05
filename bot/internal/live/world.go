@@ -88,6 +88,7 @@ func (w *World) ApplyGameState(g *client.GameState) {
 		w.Set.StartingBalance = a.StartingBalance
 		w.Set.RoundSeconds = a.RoundDurationSeconds
 		w.Set.BidCooldownMs = a.BidCooldownMs
+		w.Set.PollIntervalMs = a.PollIntervalMs
 		w.Set.MaxStores = a.MaxStoresPerTeam
 		w.Set.MinBid, w.Set.MaxBid = a.MinBid, a.MaxBid
 	}

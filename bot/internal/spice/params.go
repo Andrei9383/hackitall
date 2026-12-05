@@ -106,6 +106,12 @@ type Params struct {
 	// lead = one-way latency x SnipeRTTMult + HiddenTargetMs (one-way = RTT/2 once measured, else a prior).
 	HiddenWindowSnipe bool  `json:"hiddenWindowSnipe"`
 	HiddenTargetMs    int64 `json:"hiddenTargetMs"`
+	// Card #65 (with HiddenWindowSnipe): a tail-aware lead. lead = max(on time, hidden): on time = a high
+	// one-way estimate (p90 of the recent bid RTT/2, at least mean + the jitter of the auction broadcasts'
+	// arrival) + SnipeTailMarginMs; hidden = the card #60 lead, capped so a median arrival stays after the last
+	// broadcast poll. Before any bid RTT, the broadcast jitter alone widens the lead (snipeTail in auction.go).
+	SnipeTailLead     bool  `json:"snipeTailLead"`
+	SnipeTailMarginMs int64 `json:"snipeTailMarginMs"`
 	// N3b: a store sells at most its shelf per tick: its profit rate is capped by the shelf (storeProfitPerTick).
 	AuctionShelfCap bool `json:"auctionShelfCap"`
 	// N3 + N4: opportunity-cost cap (value over horizon H minus the surplus of the k-th best alternative) and a
@@ -352,6 +358,8 @@ func DefaultParams() Params {
 
 		HiddenWindowSnipe: true,
 		HiddenTargetMs:    175,
+		SnipeTailLead:     true,
+		SnipeTailMarginMs: 75,
 		AuctionShelfCap:   true,
 		AuctionOptV2:      true,
 		AuctionHorizon:    70,
@@ -457,7 +465,7 @@ func (p Params) validate() error {
 		p.GuardSlotMargin < 1, p.GuardFailsafeRounds < 0, p.GuardWantTol < 0, p.GuardWantTol >= 1,
 		p.GuardDisciplineSlack < 0, p.GuardMu < 0, p.GuardAlphaMax < 0, p.GuardCompTol < 0,
 		p.GuardEndReserve < 0, p.GuardLossLimit < 0,
-		p.HiddenTargetMs < 0, p.HiddenTargetMs > 2000, p.AuctionHorizon <= 0, p.SealedBidSigma <= 0,
+		p.HiddenTargetMs < 0, p.HiddenTargetMs > 2000, p.SnipeTailMarginMs < 0, p.SnipeTailMarginMs > 2000, p.AuctionHorizon <= 0, p.SealedBidSigma <= 0,
 		p.WinProbPrior <= 0, p.WinProbPrior > 1,
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
 		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
