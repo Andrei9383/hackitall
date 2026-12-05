@@ -75,8 +75,12 @@ func (pr *pricing) decide1(prices map[int64]int64, forecasts map[int64]int) {
 			continue
 		}
 		remaining := end - t
+		endgame := int64(pr.p.EndgameTicks)
+		if pr.p.EndgameFrac > 0 { // v2: a share of the game, at least 5 ticks
+			endgame = max(5, int64(pr.p.EndgameFrac*float64(end)))
+		}
 		var p int64
-		if remaining <= int64(pr.p.EndgameTicks) {
+		if remaining <= endgame {
 			p = pr.endgamePrice(sid, avail, u, R, remaining, ratings)
 		} else {
 			var caps []int
@@ -96,7 +100,7 @@ func (pr *pricing) decide1(prices map[int64]int64, forecasts map[int64]int) {
 			}
 		}
 		// overflow guard (pricing.py:85-95)
-		if p < freeze && remaining > int64(pr.p.EndgameTicks) {
+		if p < freeze && remaining > endgame {
 			wp := pr.est.willingFor(sid, float64(p), t+1, ratings)
 			leftover := max(0, avail-wp)
 			excess := leftover + in2 - shelf

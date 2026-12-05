@@ -23,6 +23,7 @@ type bot struct {
 
 func newBot(name string, p Params) *bot {
 	b := &bot{name: name, p: p, w: newWorld(), lastTick: -1, rep: map[string]float64{}}
+	b.w.learnRoundZones = p.CodeV2
 	b.est = newEstimators(&b.p, b.w)
 	b.auc = newAuction(&b.p, b.w, b.est, b.rep)
 	b.sup = newSupply(&b.p, b.w, b.est, &b.acts)

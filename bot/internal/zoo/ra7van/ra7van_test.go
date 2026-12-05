@@ -174,3 +174,63 @@ func TestPresets(t *testing.T) {
 		t.Error("unknown field accepted")
 	}
 }
+
+// ra7van-v2 (card #118), their formulas at 4847a8f evaluated by hand.
+func TestDecideV2(t *testing.T) {
+	// reserve per store max(int(0.06 x 100,000), 38,233) = 38,233, whole reserve capped at 0.35 x 100,000 = 35,000:
+	// free = 65,000. Valuation v2 on single-store zones = population (shelf cap 500 / (1.5 x 45/126) = 933 > pop).
+	// cash cap int(65,000 x 0.6833); patience threshold 0.6 + 0.5 = 1.1 < ratio 5/3; arbitrage: store 40 is top
+	// by value and by consensus (pop percentile) -> x 1.0; smart amount: rivals' prior 0.6 x 1.15 x 100,000 =
+	// 69,000 + 1 > cap -> amount = cap.
+	b := newTestBot(t, "ra7van-v2", "")
+	o := auctionObs(40, 40, 30)
+	b.w.load(o)
+	b.auc.refreshBalances()
+	if got := b.auc.reserveNeeded(2); got != 35_000 {
+		t.Errorf("reserve %d, want 35,000", got)
+	}
+	want := int64(float64(65_000) * math.Min(0.85, 0.55+0.2*(500.0/300-1)))
+	pl := b.auc.decide(o.Open[0])
+	if pl == nil || pl.cap != want || pl.amount != want {
+		t.Fatalf("plan %+v, want cap = amount = %d", pl, want)
+	}
+	// store 1 (ratio 0.37): skipped early; after 40 % of the auction with no store it is a must-win.
+	o1 := auctionObs(40, 1, 30)
+	b.w.load(o1)
+	if pl := b.auc.decide(o1.Open[0]); pl != nil {
+		t.Errorf("weak store planned early: %+v", pl)
+	}
+	for i := int64(24); i < 40; i++ {
+		o1.Closed = append(o1.Closed, core.Round{ID: 1000 + i, StoreID: i, Outcome: "HIGH_BIDDER", Winner: "rival-1"})
+	}
+	b.w.load(o1)
+	if pl := b.auc.decide(o1.Open[0]); pl == nil {
+		t.Errorf("urgent: no plan for the weak store after 40 %% of the auction")
+	}
+}
+
+func TestV2Pieces(t *testing.T) {
+	if got := percentile(5, []float64{1, 5, 5, 9}); got != 0.5 {
+		t.Errorf("percentile %v", got)
+	}
+	b := newTestBot(t, "ra7van-v2", "")
+	o := auctionObs(4, 1, 30)
+	o.Zones = []core.Zone{{ID: 1, Population: 100, Stores: []int64{1, 2}}, {ID: 2, Population: 100}}
+	for i := range o.Stores {
+		o.Stores[i].Zones = nil
+	}
+	o.Stores[0].Zones, o.Stores[1].Zones = []int64{1}, []int64{1}
+	b.w.load(o)
+	// coverage 2/4; known stores have 1 zone each -> expected members 4 x 1 / 2 = 2 per zone.
+	if h1, h2 := b.auc.hiddenWeight(1), b.auc.hiddenWeight(2); h1 != 0 || h2 != 2 {
+		t.Errorf("hidden weights %v %v, want 0 2", h1, h2)
+	}
+	// premium 4 % of the listed price, at least 1 (Python round: 0.72 -> 1, 2.0 -> 2); cash floor 2 % of 100,000.
+	b.w.sups = []core.Supplier{{ID: 1, Price: 18, Capacity: 5000}, {ID: 2, Price: 50, Capacity: 5000}}
+	if pk := b.sup.chooseSuppliers(10, true, 0); len(pk) == 0 || pk[0].offered != 19 {
+		t.Errorf("opening pick %+v, want offer 19", pk)
+	}
+	if got := b.sup.minCash(); got != 2_000 {
+		t.Errorf("min cash %d", got)
+	}
+}

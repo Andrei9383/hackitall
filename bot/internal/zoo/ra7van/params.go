@@ -36,6 +36,18 @@
 //     The game length is never read from Settings.PlayingTicks: like theirs, it is 10 x the limit (+9).
 //   - Cross-game memory (memory/*.json: rival bid fractions, learned snipe margin and aggressiveness): one
 //     simulated game has no earlier game. ra7van-r2 stands for a later round (see presets).
+//
+// ra7van-v2 (card #118, report team/reports/2026-12-05-rival-ra7van-v2.md): their HEAD 4847a8f (2026-12-05 19:00
+// local; config defaults of deed88b), the v2 fields of Params with the presetV2 values. New since ccc7270:
+// auction counter-strategies (value arbitrage vs the 'sort by shelf + population' crowd, early-round patience,
+// bid = expected best rival bid + 1, monopoly denial, cash-poor rivals discounted), valuation v2 (zone share **
+// 0.5, store value capped by its shelf), queue-aware supply (a contract stuck 2 ticks is cancelled and re-bought,
+// its drill treated as crowded for 8 ticks), every threshold relative to the starting cash (reserve 6 % per store,
+// at most 35 % in all; premium 4 % of the price; cash floor 2 %), must-win with no store after 40 % of the
+// auction, endgame = 5 % of the game, and fallbacks for servers without zones[].storeIds. Left out: the rating
+// bounds widened from observed ratings (only matters with custom rating bounds), the product category taken from
+// the suppliers (core has one product), the membership cache across games (memory/<host>__zones.json), the
+// 'sorter' auction mode (not their default) and the recorder (a separate tool, never decides).
 package ra7van
 
 import (
@@ -103,6 +115,31 @@ type Params struct {
 	DefendFreeze       bool    `json:"DefendFreeze"`
 
 	// Timing model (not theirs, see the package comment).
+	// v2 = their HEAD 4847a8f (config.py defaults of deed88b, card #118). Each field below keeps the ccc7270
+	// behaviour of `ra7van` at its default value; the ra7van-v2 preset sets their new defaults.
+	ReserveMinFrac      float64 `json:"ReserveMinFrac"`      // > 0: reserve per store >= this share of the starting cash (replaces ReserveMinPerStore)
+	ReserveMaxFrac      float64 `json:"ReserveMaxFrac"`      // > 0: the whole reserve <= this share of the starting cash
+	UrgentAfterProgress float64 `json:"UrgentAfterProgress"` // no store yet after this share of the auction => must-win (> 1 = never)
+	WeakCashWeight      float64 `json:"WeakCashWeight"`      // < 1: weight of a rival store whose owner has less cash than one store's reserve
+	ArbitrageStrength   float64 `json:"ArbitrageStrength"`   // pay more where 'sort by shelf + population' under-rates a store
+	PatienceBonus       float64 `json:"PatienceBonus"`       // extra value ratio required early (fades out by 60 % of the auction)
+	SmartAmount         bool    `json:"SmartAmount"`         // bid the expected best rival bid + 1 (capped by our cap)
+	RivalPriorFrac      float64 `json:"RivalPriorFrac"`      // share of cash a rival is assumed to bid before 3 observations
+	DenialWeight        float64 `json:"DenialWeight"`        // value of taking the last free store of a zone one rival holds
+	ValuationV2         bool    `json:"ValuationV2"`         // zone share ** ShareExponent, store value capped by its shelf
+	ShareExponent       float64 `json:"ShareExponent"`
+	ShelfCapValue       bool    `json:"ShelfCapValue"`
+	SupplierPremiumFrac float64 `json:"SupplierPremiumFrac"` // > 0: premium = max(1, round(frac x price)) (replaces SupplierPremium)
+	MinCashReserveFrac  float64 `json:"MinCashReserveFrac"`  // > 0: cash kept = frac x starting cash (replaces MinCashReserve)
+	QueueAwareSupply    bool    `json:"QueueAwareSupply"`    // a queued contract stops counting after 2 ticks, is cancelled, the drill is 'crowded'
+	ContestedTicks      int     `json:"ContestedTicks"`
+	EndgameFrac         float64 `json:"EndgameFrac"` // > 0: endgame = max(5, frac x game end) ticks (replaces EndgameTicks)
+	// CodeV2: the code-only changes of a42526e..4847a8f (no flag of theirs): late-overbid window max(700 ms,
+	// 3 x poll), game length from the cap with no 'whole game' case, no bid without free budget, the overflow
+	// rebuy cost = qty x price x left / duration, and the membership fallbacks for servers without storeIds
+	// (zones learned from auction rounds, missing members counted as average, unknown store = average store).
+	CodeV2 bool `json:"CodeV2"`
+
 	RTTMs         float64 `json:"RTTMs"`         // their RTT quantiles (fallback 50 ms p90 / 60 ms p95)
 	MpcUsBase     float64 `json:"MpcUsBase"`     // CPython cost of one simulated tick, fixed part (µs)
 	MpcUsPerStore float64 `json:"MpcUsPerStore"` // + per store in the zone model (µs)
@@ -128,6 +165,8 @@ func DefaultParams() Params {
 		PriceCeilingFrac: 0.9, PriceChangeMinGain: 0.01, EndgameTicks: 25, DefendFreeze: true,
 
 		RTTMs: 50, MpcUsBase: 5, MpcUsPerStore: 6,
+
+		UrgentAfterProgress: 99, WeakCashWeight: 1.0, RivalPriorFrac: 0.6, ShareExponent: 1.0, ContestedTicks: 8,
 	}
 }
 
@@ -143,23 +182,39 @@ const (
 	presetSnipe400 = `{"SnipeMarginMs": 400}`
 	// Their own A/B configs (spicebot/configs/*.json): aggr = all-in bids, no rival reactivity.
 	presetAggr = `{"BidAggressiveness": 1.0, "RivalReactivity": 0.0, "FirstStoreBudgetShare": 0.7}`
+
+	// ra7van-v2 (card #118): their HEAD 4847a8f with its default config (deed88b's tuning; their README: "the
+	// default config is the one chosen by tuning, no --config needed"). Counter-strategies, valuation v2,
+	// queue-aware supply, every threshold relative to the starting cash, the rival bid model on.
+	presetV2 = `{"ReserveMinFrac": 0.06, "ReserveMaxFrac": 0.35, "UrgentAfterProgress": 0.4, "RivalBidModel": true,
+		"ArbitrageStrength": 0.8, "PatienceBonus": 0.5, "SmartAmount": true, "RivalPriorFrac": 0.6, "DenialWeight": 0.3,
+		"WeakCashWeight": 0.85, "ValuationV2": true, "ShareExponent": 0.5, "ShelfCapValue": true,
+		"SupplierPremiumFrac": 0.04, "MinCashReserveFrac": 0.02, "QueueAwareSupply": true, "ContestedTicks": 8,
+		"EndgameFrac": 0.05, "CodeV2": true}`
+	// ra7van-v2-cur: v2 with their previous valuation (configs/trial_cur.json, one of the configs they ran on the
+	// organizers' trial server): equal zone split, no shelf cap, no queue-aware supply.
+	presetV2Cur = `{"ValuationV2": false, "ShareExponent": 1.0, "ShelfCapValue": false, "QueueAwareSupply": false}`
 )
 
 func init() {
-	register("ra7van", "")
+	register("ra7van")
 	register("ra7van-r2", presetR2)
 	register("ra7van-share45", presetShareLo)
 	register("ra7van-share65", presetShareHi)
 	register("ra7van-snipe150", presetSnipe150)
 	register("ra7van-snipe400", presetSnipe400)
 	register("ra7van-aggr", presetAggr)
+	register("ra7van-v2", presetV2)
+	register("ra7van-v2-cur", presetV2, presetV2Cur)
 }
 
-func register(name, preset string) {
+func register(name string, presets ...string) {
 	core.Register(name, func(raw json.RawMessage, seed int64) (core.Strategy, error) {
 		p := DefaultParams()
-		if err := decode(json.RawMessage(preset), &p); err != nil {
-			return nil, err
+		for _, preset := range presets {
+			if err := decode(json.RawMessage(preset), &p); err != nil {
+				return nil, err
+			}
 		}
 		if err := decode(raw, &p); err != nil {
 			return nil, err

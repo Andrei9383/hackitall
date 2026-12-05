@@ -45,6 +45,8 @@ type world struct {
 	contracts  []core.Contract // live (QUEUED, ACTIVE)
 	closed     []core.Round
 	closedSet  map[int64]bool // store ids of closed rounds
+
+	learnRoundZones bool // CodeV2 (state.learn_store_zones @4847a8f): a store's zones from its auction round too
 }
 
 func newWorld() *world {
@@ -90,6 +92,21 @@ func (w *world) load(o *core.Obs) {
 		w.zoneIDs = append(w.zoneIDs, z.ID)
 	}
 	sort.Slice(w.zoneIDs, func(i, j int) bool { return w.zoneIDs[i] < w.zoneIDs[j] })
+	if w.learnRoundZones {
+		for _, s := range o.Stores {
+			st := w.stores[s.ID]
+			for _, zid := range s.Zones {
+				zz := w.zones[zid]
+				if zz == nil || containsID(st.zones, zid) {
+					continue
+				}
+				st.zones = append(st.zones, zid)
+				if !containsID(zz.stores, s.ID) {
+					zz.stores = append(zz.stores, s.ID)
+				}
+			}
+		}
+	}
 	for _, st := range w.stores {
 		sort.Slice(st.zones, func(i, j int) bool { return st.zones[i] < st.zones[j] })
 	}
@@ -138,6 +155,29 @@ func (w *world) record(t int64) {
 		inv[sid] = m.Stock
 	}
 	w.invHist[t] = inv
+}
+
+func containsID(xs []int64, id int64) bool {
+	for _, x := range xs {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}
+
+// membershipCoverage (state.py @4847a8f): the share of stores whose zones are known.
+func (w *world) membershipCoverage() float64 {
+	if len(w.stores) == 0 {
+		return 0
+	}
+	n := 0
+	for _, st := range w.stores {
+		if len(st.zones) > 0 {
+			n++
+		}
+	}
+	return float64(n) / float64(len(w.stores))
 }
 
 func (w *world) avgWholesale() float64 { // state.py:177-181

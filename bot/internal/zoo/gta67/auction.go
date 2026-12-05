@@ -343,10 +343,14 @@ func (s *Strategy) maxBidFloat(o *core.Obs, a core.Round) float64 {
 	}
 	uStore := units(cust, shelf)
 	uAvg := units(avgCust, 0)
+	resDur := reserveDur(s.p.InitDuration, D, s.p.AucReserveDurFrac) // b0f2f92 auction.go:258
 	wc := func(u float64) float64 {
-		return u * e.cMin * float64(s.p.InitDuration) * s.p.ReserveSafety
+		return u * e.cMin * float64(resDur) * s.p.ReserveSafety
 	}
 	reserve := wc(uStore) + float64(slotsLeft-1)*wc(uAvg)
+	if s.p.AucKeepWon { // b0f2f92 auction.go:263-265
+		reserve += float64(wins[o.Me]) * wc(uAvg)
+	}
 	bal := float64(o.Balance)
 	budget := bal - reserve
 	if panicDNQ && bal > 0 {
@@ -406,6 +410,20 @@ func (s *Strategy) maxBidFloat(o *core.Obs, a core.Round) float64 {
 	}
 	ramp := dnqRamp(wins[o.Me], closed, nStores, s.p.AucDNQFrac, s.p.AucDNQRamp) // auction.go:322-323
 	q *= ramp
+	if s.p.AucTwoPhase && !panicDNQ && !(wins[o.Me] == 0 && ramp > 1) { // b0f2f92 auction.go:329-335
+		rank, ok := 0.0, false
+		if allKnown {
+			rank, ok = storeRanks(o)[a.StoreID]
+		}
+		if !ok {
+			rank = relRank(s.relBy, a.StoreID, rel)
+		}
+		f := phaseFactor(wins[o.Me], slotsLeft, closed, nStores, rank, s.p)
+		if f < 1 {
+			s.rep["two_phase_cuts"]++
+		}
+		q *= f
+	}
 	bid := perSlot * q * s.p.BidAggression
 	if slotsLeft > 1 {
 		bid = math.Min(bid, budget*s.p.BudgetCap)
@@ -420,7 +438,11 @@ func (s *Strategy) maxBidFloat(o *core.Obs, a core.Round) float64 {
 
 	// auction.go:337-349: the market cap, then the rival-cash cap.
 	if s.p.AucMarket && !panicDNQ && ramp <= 1 {
-		if rate, n := s.marketRate(o); n >= s.p.AucMarketMin {
+		rate, n := s.marketRate(o)
+		if s.p.AucMarketMemory { // b0f2f92 auction.go:353-355
+			rate, n = withMarketPrior(rate, n, s.p.MarketPriorFrac, s.p.MarketPriorGames, s.startBalance(o.Balance), s.p.AucMarketMin-1)
+		}
+		if n >= s.p.AucMarketMin {
 			s.rep["market_cap_checks"]++
 			if c := math.Max(float64(o.Set.MinBid), s.p.AucMarketMult*rate*rel); c < bid {
 				bid = c
@@ -564,4 +586,100 @@ func (s *Strategy) auctionTicks(o *core.Obs) int64 {
 		return int64(o.Set.PlayingTicks)
 	}
 	return s.p.ExpectedTicks
+}
+
+// startBalance remembers the first positive balance it is given (aucState.startBalance, b0f2f92 auction.go:414-422);
+// like theirs it is first called by the market cap.
+func (s *Strategy) startBalance(bal int64) int64 {
+	if s.startBal == 0 && bal > 0 {
+		s.startBal = bal
+	}
+	return s.startBal
+}
+
+// storeRanks: each store's rank on the map, the fraction of stores with a strictly higher static score (sum over
+// its zones of population / stores in the zone); b0f2f92 auction.go:578-605. Theirs reads zones[].storeIds; here
+// the caller uses it only when every store's zones are known.
+func storeRanks(o *core.Obs) map[int64]float64 {
+	members := map[int64]int{}
+	for _, st := range o.Stores {
+		for _, z := range st.Zones {
+			members[z]++
+		}
+	}
+	pop := map[int64]int{}
+	for _, z := range o.Zones {
+		pop[z.ID] = z.Population
+	}
+	score := map[int64]float64{}
+	for _, st := range o.Stores {
+		for _, z := range st.Zones {
+			score[st.ID] += float64(pop[z]) / float64(members[z])
+		}
+	}
+	out := map[int64]float64{}
+	if len(score) == 0 || len(o.Stores) == 0 {
+		return out
+	}
+	for _, st := range o.Stores {
+		higher := 0
+		for _, x := range o.Stores {
+			if score[x.ID] > score[st.ID] {
+				higher++
+			}
+		}
+		out[st.ID] = float64(higher) / float64(len(o.Stores))
+	}
+	return out
+}
+
+// relRank is the fallback rank: the fraction of the stores valued so far with a higher score (auction.go:607-622).
+func relRank(rels map[int64]float64, store int64, rel float64) float64 {
+	n, higher := 0, 0
+	for id, r := range rels {
+		if id == store {
+			continue
+		}
+		n++
+		if r > rel {
+			higher++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return float64(higher) / float64(n)
+}
+
+// phaseFactor is the two-phase rule (auction.go:624-639): no store yet, full bids only on the top AucTopFrac of
+// the map, AucOffTop elsewhere; one store and a slot left, AucSecondMult until AucSecondLate of the rounds closed.
+func phaseFactor(myWins, slotsLeft, closed, nStores int, rank float64, p Params) float64 {
+	if myWins == 0 {
+		if rank < p.AucTopFrac {
+			return 1
+		}
+		return p.AucOffTop
+	}
+	if slotsLeft > 0 && nStores > 0 && float64(closed) < p.AucSecondLate*float64(nStores) {
+		return p.AucSecondMult
+	}
+	return 1
+}
+
+// withMarketPrior blends the live market rate with earlier games' (scaled by our starting cash), counting the
+// memory as weight closed rounds (auction.go:641-650). games = 0: no memory file yet.
+func withMarketPrior(rate float64, n int, priorFrac float64, games int, startBal int64, weight int) (float64, int) {
+	if games == 0 || priorFrac <= 0 || startBal <= 0 || weight <= 0 {
+		return rate, n
+	}
+	prior := priorFrac * float64(startBal)
+	return (prior*float64(weight) + rate*float64(n)) / float64(weight+n), n + weight
+}
+
+// reserveDur: ticks of first stock the auction keeps cash for (auction.go:652-659).
+func reserveDur(initDur, D int, frac float64) int {
+	if frac <= 0 {
+		return initDur
+	}
+	return max(initDur, int(math.Ceil(frac*float64(D))))
 }
