@@ -64,8 +64,12 @@ func TestFinalsRooms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rooms) != 5*2*3 {
-		t.Fatalf("%d rooms", len(rooms))
+	mixes := map[string]bool{} // opponent mixes × 2 presets × 3 game lengths (counted, so a new mix needs no edit here)
+	for _, r := range rooms {
+		mixes[strings.SplitN(r.Name, "/", 2)[0]] = true
+	}
+	if len(mixes) < 5 || len(rooms) != len(mixes)*2*3 {
+		t.Fatalf("%d rooms, %d mixes", len(rooms), len(mixes))
 	}
 	train, err := makeEpisodes(rooms, 120, 7, 600, false, 4)
 	if err != nil {
@@ -124,7 +128,7 @@ func TestHoldoutStrategiesFromLineups(t *testing.T) {
 			t.Fatalf("%s still has it: %s", r.Name, r.Lineup)
 		}
 	}
-	if len(rooms) != 30 { // h2h-opus2 keeps its 9 spice
+	if len(rooms) != len(finalsRooms()) { // every room keeps other houses
 		t.Fatalf("%d rooms", len(rooms))
 	}
 }

@@ -58,6 +58,8 @@ func finalsRooms() []*Room {
 		{"shark", "whale:5+sniper:5+filler:5+vanilla-gemini:4", 1.5}, // aggressive bidders
 		{"adversarial", "kamikaze:2+blitz:2+pebble:2+cornerer:2+unpriced:2+vanilla-gemini-v2:5+vanilla-opus-v2:4", 1},
 		{"selfplay", "spice:19", 0.5},
+		// rival team GTA67's public bot (card #76): penny openings, +23% steps in the last second, a 1.31x last shot
+		{"gta67", "gta67:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
 	}
 	pres := []struct {
 		name string
