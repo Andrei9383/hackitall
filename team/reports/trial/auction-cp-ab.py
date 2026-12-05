@@ -12,6 +12,8 @@ seeds), so variant k is compared with variant 0 game by game. Cells (comma-separ
     room@<name>                league --room <name> (the lineup is only us; e.g. card #132's trialfield rooms)
     map@<file>@<mix|lineup>    league --map <file> (relative to bot/), us + a mix or a literal lineup (a+b:2+...)
     <label>=<cell>             the same, printed as <label>
+    tf-g2, tf-g3-bench, ...    named cells: card #132's trialfield rooms; scrim-tf, scrim-zoo: the scrimmage map
+                               t24 (24 stores) with 11 trial imitations or 11 zoo bots (NAMED below)
 
 Settings: --preset finals --map-visible --ticks T (finals as announced, game length hidden), plus --extra; a room@
 cell gets only --ticks (a trialfield room sets its own settings).
@@ -48,6 +50,17 @@ from baseline import MIXES  # noqa: E402
 T95 = [(1, 12.71), (2, 4.30), (3, 3.18), (4, 2.78), (5, 2.57), (8, 2.31), (10, 2.23), (15, 2.13), (20, 2.09),
        (30, 2.04), (60, 2.00), (120, 1.98)]
 COUNTERS = ("aguard_toplift", "aguard_slot2fill", "aguard_cpartner")
+TRIAL_ZOO11 = ("trial-ph-bench:1+trial-ph-sniper:1+trial-ph-ladder:1+ra7van-trial:2+trial-diana:2+trial-regular:1+"
+               "trial-teamd:1+trial-teame:1+trial-apex:1")
+ZOO11 = "vanilla-gemini-v3:2+vanilla-gemini-v2:2+vanilla-opus-v3:2+vanilla-opus-v2:2+sniper:1+whale:1+covaliu:1"
+# Named cells (a --cells entry may be one of these names); the scrimmage rooms are the 24-store, 12-house map of
+# card #134 with 11 rivals: trial-server imitations (card #132) or our zoo.
+NAMED = {
+    **{f"tf-{r}": f"room@trialfield-{r}" for r in ("g2", "g3", "g2-bench", "g3-bench", "sunday", "sunday-trial",
+                                                   "sunday-finals40", "sunday-triallike")},
+    "scrim-tf": "map@maps/trial/t24.json@" + TRIAL_ZOO11,
+    "scrim-zoo": "map@maps/trial/t24.json@" + ZOO11,
+}
 
 
 def tcrit(n: int) -> float:
@@ -123,7 +136,7 @@ def main() -> int:
     a = ap.parse_args()
 
     variants = a.variants.split(",")
-    cells = a.cells.split(",")
+    cells = [c if c not in NAMED else f"{c}={NAMED[c]}" for c in a.cells.split(",")]
     ticks = [int(t) for t in a.ticks.split(",")]
     exe = Path(a.league_bin) if a.league_bin else toolchain.build_go(
         REPO / "bot", "./cmd/league", toolchain.private_bin_dir() / "league-cp")
