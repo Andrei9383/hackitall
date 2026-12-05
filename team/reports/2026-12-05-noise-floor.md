@@ -26,9 +26,11 @@ team/reports/noise/analyze.py and overpay.py turn logs into the tables below.
    #60 auction v2 (+11.3 % at T=500 in #66) re-measures +8.7..+12.3 % at T>=200. #63 claimed +9.6 % (ab_mean) /
    +7.9 % (total, one room): fresh seeds give +2.5..+4.8 % over 21 rooms x 32 games (interval includes 0) and
    +6.2..+8.7 % in control over 128 games; on the likely maps -3.0 % (T=50) to +2.6 % (T=500), not significant.
-6. **Real engine A/A** (same commit, same seed, map and roster, two runs): per-seed differences +0.2 %, -6.8 %,
-   +3.3 %, +2.0 % (4 pairs; 81005-81008 still running), sigma ~4.5 % per match from timing alone (95 % range
-   2.5-17 %), vs exactly 0 in the sim; in one pair our rank went 1 -> 3 with nothing changed.
+6. **Real engine A/A** (same commit, same seed, map and roster, two runs; 8 pairs): differences +0.2, -6.8, +3.3,
+   +2.0, +23.0, -19.8, +19.2, -14.2 %: sigma 14.9 % per pair (95 % 9.8-30 %), vs exactly 0 in the sim; ranks flip
+   1 -> 3 twice. Causes: the tick-0 drill race (the arm whose first contracts went out at tick 0 won all 3 such
+   pairs by 7-23 %), a BID_TOO_LOW in the last 500 ms of an auction round (+31k paid, -14 %), and a rival winning
+   the drill race (-20 %). An 8-match engine A/B resolves ~15 %, not ~5 %.
 7. **Faulty rivals**: spice never pays more than it could know was needed (provable overpay 0 in 1,500+ won
    rounds; with no rival able to bid it pays the minimum). But against crashed / one-store / no-serve / timeout bots
    its overpay vs the runner-up bid nearly doubles (21k -> 38-42k per game on finals40), and 8-10 % of its stores
@@ -38,7 +40,7 @@ team/reports/noise/analyze.py and overpay.py turn logs into the tables below.
 
 | claim (card #81 / research D) | verdict | evidence |
 |---|---|---|
-| A/A in the sim measures sigma_d | **wrong premise**: the sim is deterministic, A/A = 0 exactly | local: spice@default-aa.json vs spice@default.json and spice-reseed{salt:0} vs spice, 5 rooms x 2 T x 6 games, every game equal; unit test reseed.TestSaltZeroIsSpice |
+| A/A in the sim measures sigma_d | **wrong premise**: the sim is deterministic, A/A = 0 exactly (the engine's A/A is 14.9 %, section 3) | local: spice@default-aa.json vs spice@default.json and spice-reseed{salt:0} vs spice, 5 rooms x 2 T x 6 games, every game equal; unit test reseed.TestSaltZeroIsSpice |
 | 16-seed A/Bs detect only ~0.7 sigma_d (~7 % if sigma_d = 10 %) | **arithmetic right, sigma wrong for most changes** | 2.80/sqrt(16) = 0.70. Measured sigma_d 9-13 % (guard/slot change), 17-25 % (polish, auction v2): 16 games detect 6-9 % or 12-17 % |
 | 3 % needs ~87 paired seeds | holds only at sigma 10 %; 300+ games for an auction change | 7.85 (10/3)^2 = 87; at sigma 20 %: 349 |
 | best-of-K inflates winners by ~sqrt(2 ln K) SE (2.1 SE at K=10) | **overstated as a point value**: sqrt(2 ln K) is the asymptotic bound; the expected max of 10 iid normals is 1.54 SE | textbook order statistics. Direction confirmed on #63 (tuned on its own seeds): see section 4 |
@@ -122,22 +124,56 @@ ab_mean (mean of per-room ratio means) overstates the total-score effect 1.2-2.5
 
 Same commit, same seed (= map finals40-NN, roster order, opponent settings), strong zoo field (gemini-v3, opus-v3,
 gemini-v2, opus-v2, gemini, opus, sniper, whale), 200 ticks x 800 ms, 10 s rounds; arm A
-params=bot/params/default.json, arm B params=bot/params/default-aa.json (byte-identical).
+params=bot/params/default.json, arm B params=bot/params/default-aa.json (byte-identical). Nothing differs but
+the run. Details from each run's log (arena.py summary of our bot's JSONL): auction spend = 100,000 - cash at
+tick 0 (when the log shows tick 0), the tick of our first supply contract, refused bids, units bought.
 
-| seed | map | A net worth | B net worth | B - A | rank A/B | machines A / B |
-|---|---|---|---|---|---|---|
-| 81001 | finals40-09 | 665,530 | 666,758 | +0.2 % | 1/1 | yolo-cpu / rtx5070-cpu |
-| 81002 | finals40-10 | 2,195,725 | 2,047,262 | -6.8 % | 1/1 | rtx5070-cpu / yolo-cpu |
-| 81003 | finals40-11 | 1,150,043 | 1,188,223 | +3.3 % | 1/1 | yolo-cpu / yolo-cpu |
-| 81004 | finals40-12 | 949,449 | 968,696 | +2.0 % | 1/3 | laptop-cpu / server-1 |
+| seed | map | A net worth | B net worth | B - A | rank A/B | auction spend A/B | first contract tick A/B | refused bid | units A/B | machines A / B |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 81001 | finals40-09 | 665,530 | 666,758 | +0.2 % | 1/1 | max bid 45,817 / 45,543 | 1 / 1 | - | 69.1k / 68.8k | yolo / rtx5070 |
+| 81002 | finals40-10 | 2,195,725 | 2,047,262 | -6.8 % | 1/1 | 84.0k / 84.0k | **0** / 1 | - | 137.8k / 127.4k | rtx5070 / yolo |
+| 81003 | finals40-11 | 1,150,043 | 1,188,223 | +3.3 % | 1/1 | 86.1k / 86.1k | 1 / 1 | - | 90.2k / 86.0k | yolo / yolo |
+| 81004 | finals40-12 | 949,449 | 968,696 | +2.0 % | 1/3 | 81.0k / 85.4k | 1 / 1 | B: BID_TOO_LOW 250-500 ms before deadline | 60.1k / 59.8k | laptop / server-1 |
+| 81005 | finals40-13 | 977,063 | 1,201,495 | **+23.0 %** | 2/1 | 86.0k / 86.0k | 1 / **0** | - | 72.9k / 86.8k | desktop / rtx5070 |
+| 81006 | finals40-14 | 1,212,052 | 972,060 | **-19.8 %** | 1/3 | max bid 42,137 / 42,137 | 1 / 1 | - | 91.5k / 69.5k | yolo / yolo |
+| 81007 | finals40-15 | 1,183,762 | 1,410,546 | **+19.2 %** | 1/1 | 83.8k / 83.8k | 1 / **0** | - | 75.3k / 84.8k | laptop / server-1 |
+| 81008 | finals40-16 | 1,246,639 | 1,069,769 | **-14.2 %** | 1/1 | **56.8k / 88.0k** | 1 / 1 | B: BID_TOO_LOW 250-500 ms before deadline | 84.9k / 81.4k | server-1 / server-1 |
 
-(sim#4972-4977 on d0426ee, sim#6026/6027 on f3e04a2; 81005-81008 are sim#6028-6035, queued after the #75/#76
-benchmarks. A fifth, cross-commit pair: sim#4978, seed 81004 on d0426ee, scored 978,132 vs 949,449 on f3e04a2.)
-Mean -0.3 %, sigma of the per-seed relative difference 4.5 % (4 pairs: its 95 % range is 2.5-17 %).
-Pure timing noise on the engine (MDE from timing alone: 4.4 % at 8 matches, 3.1 % at 16) is therefore of the same order as a surgical change's whole per-game spread in the
-sim, and it adds to the change's own heterogeneity: for a real-engine A/B take sigma ~ sqrt(sigma_sim^2 + 5 %^2)
-at best. #66's 8 real-engine pairs of a real change (default vs all-v2-off) had sigma 31 %: an 8-match A/B on the
-engine resolves ~31 %, 16 matches ~22 %. Use the engine for fidelity and breakage, the sim for effect sizes.
+(sim#4972-4977 on d0426ee, sim#6026-6035 on f3e04a2; a cross-commit check of the same seed, sim#4978 81004 on
+d0426ee, scored 978,132 vs 949,449.)
+
+Statistics over 8 pairs: mean +0.9 %, **sigma of the per-pair difference 14.9 %** (95 % interval 9.8-30.2 %,
+chi-square with 7 df), so ~10.5 % per single match. Heavy-tailed: four pairs within 7 %, four at 14-23 %; ranks
+flip 1 -> 3 twice. The paired total-score difference of the A/A is -0.6 % +- 12.2 %: an 8-match engine A/B cannot
+tell apart two identical bots at less than ~12 %. MDE from timing noise alone: 14.7 % at 8 matches, 10.4 % at 16,
+7.3 % at 32, 5.2 % at 64.
+
+What differed in the big pairs (the cause, from the logs):
+
+1. **Tick-0 supply race (81002, 81005, 81007: 7-23 %).** Our auction spend is identical to the credit (same
+   stores, same prices), but in one arm our first contracts went out at PLAYING tick 0 and in the other at tick 1.
+   The tick-0 arm bought 8-19 % more units and won every one of these 3 pairs (+7 %, +23 %, +19 %). At tick 0
+   every drill is empty to everyone (#8): whoever reaches it first holds the capacity; one tick late, the cheap
+   capacity is taken and our contracts queue. Only 3 of 16 runs got a tick-0 contract.
+2. **Auction deadline race (81008: -14 %; 81004: +2 % but rank 1 -> 3).** A bid refused BID_TOO_LOW in the last
+   250-500 ms (a rival raised after our last broadcast, #15), then a re-bid or another store: +31k spent in 81008,
+   +4.4k in 81004.
+3. **Rival-side race (81006: -20 %).** Same spend, same max bid, both arms first signed at tick 1, but a rival had
+   a 1.49M game instead of 0.81M and we bought 24 % fewer units: the drill race went to a rival this time.
+
+So the engine's run-to-run spread comes from millisecond races at two moments, the auction deadlines and the first
+PLAYING tick, not from the strategy. The sim draws latency, jitter and clock skew per game from the game seed: it
+models these races but holds them fixed in an A/A, which is why the sim A/A is 0 and the engine's is ~15 %. (The
+butterfly test of section 2.2 perturbs one bid, not the network; a league `--timing-seed` that redraws only the
+network would let the sim reproduce this spread.)
+
+Consequences: for a real-engine A/B take sigma ~ sqrt(sigma_sim^2 + 15 %^2): ~18 % for a change that touches few
+games, ~25 % for one that changes our stores (#66 measured 31 % on 8 pairs of a real change). Games per cell on the
+engine to detect 10 %: ~25 (few-games change) to ~50 (store-changing change); to detect 20 %: 6-12. Use the engine
+for fidelity and breakage, the sim for effect sizes. And the tick-0 race is a Sunday item: if being on the drills at
+tick 0 is worth ~+20 % of a round (3 pairs: direction clear, size not), the live driver should sign its tick-0
+contracts the moment PLAYING is seen (follow-up card: measure ms from PLAYING start to our first Sign on the engine,
+and the share of rounds that make tick 0).
 
 ## 4. Re-runs of the three latest wins on fresh seeds (winner's curse)
 
@@ -227,14 +263,18 @@ bid late in earlier rounds, and decay liveness only on rivals that never bid in 
 - **Fresh seeds for confirmation** of anything tuned (and discount the tuned point ~50 % until confirmed): #63 halved.
 - **Which past gains survive**: #60 (auction v2, ~+9-11 % at T>=200) and #61 (slot discipline, ~+4 %) hold; #63
   holds at roughly half its claim on finals40 and is unproven on the likely maps (watch T=50 there).
-- **Real engine**: a match-to-match spread of ~5 % from timing alone and ~31 % for a real change: 8-16 engine matches
-  confirm direction and breakage, not size. If a usable engine sigma is needed, 8 pairs per arm are enough for a
-  +-50 % estimate of sigma (the 16 planned are not worth hours of queue).
+- **Real engine**: identical bots differ by sigma ~15 % per paired match (timing races), real changes by 25-31 %:
+  8-16 engine matches confirm direction and breakage, never size (an 8-match A/A interval is +-12 %). 8 A/A pairs
+  were enough to pin this (sigma within 9.8-30 %); more A/A seeds are not worth queue time.
+- **Tick-0 contracts (Sunday)**: in 3 of 3 A/A pairs where only one arm got its first contract out at PLAYING tick 0,
+  that arm scored 7-23 % more; only 3 of 16 engine runs made tick 0. Worth a driver card (sign on PLAYING detection,
+  measure the share of rounds that make tick 0).
 - **Zoo**: add faulty-timeout and faulty-noserve to the finals rooms (timeout is the one that hurts us), and treat
   "a rival that has not bid in K rounds" as a feature for the auction (proposal above).
 
 Risks: all sim numbers inherit the zoo's realism; the faulty variants model the failure modes of the paper, not
-measured behaviour of Sunday's field. The real-engine A/A rests on 4 pairs so far.
+measured behaviour of Sunday's field. The real-engine causes rest on 8 pairs and the run logs' summaries (no
+per-round auction records from the engine runs): the tick-0 effect is 3 of 3, its size is not measured.
 
 ## Files
 
