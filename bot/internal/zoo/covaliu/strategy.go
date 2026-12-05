@@ -10,14 +10,17 @@ import (
 
 // The core adapter: what their live runner (internal/live/runner.go, auction.go) does around the brain.
 //
-// Auction, per round (live/auction.go:88-220, 340-415):
+// Auction, per round (live/auction.go:88-220, 340-415; at 13e49ff also 36-40, 343-470):
 //   - at the first sight of an open round, with every rival's balance known (GET /leaderboard there,
 //     Obs.Teams here), a bid that is a sure win (>= G = richest rival with a free slot + 1, and affordable) is
 //     sent at once (SureWinAtOpen); otherwise
 //   - one snipe per round at fire time, then BidAmount on the latest view; when it says 0 and someone else
 //     leads, an equal bid (always refused BID_TOO_LOW) probes the deadline;
 //   - the safety margin adapts: +60 ms on ROUND_EXPIRED/ROUND_CLOSED/NO_OPEN_ROUND (max 600), -8 ms on a
-//     refused probe or STORE_LIMIT_REACHED (min 25).
+//     refused probe or STORE_LIMIT_REACHED (min 25);
+//   - every change of leader is noted (early > 2 s before the deadline, snipe < 1 s or at the close): teams that
+//     led early and never sniped are the view's WeakTeams (LiveWeak), which turns Neighbor on once they own 2 stores;
+//   - OpenOnly (OFF in their default) replaces all of the above by one bid at round open.
 //
 // Fire time. Theirs, in their local clock: endsAt + offset - (RTT + safety [+40 coarse clock] [+120 critical]),
 // where offset is the minimum of (local arrival of a round's first SSE frame - round start), i.e. clock offset +
@@ -55,12 +58,19 @@ type bot struct {
 	decided int64
 	tGuard  int64
 
+	// in-auction weak-team detection (LiveWeak; their live/auction.go:36-40, 432-470 @13e49ff)
+	lastLeader map[int64]string // round -> leader at the last call ("" = none)
+	closedSeen map[int64]bool
+	leadEarly  map[string]bool // took a lead > 2 s before a deadline
+	leadSnipe  map[string]bool // took a lead in the last second, or seen first as the winner of a closed round
+
 	stats map[string]float64
 }
 
 func newBot(name string, p Params) *bot {
 	return &bot{name: name, p: p, br: newBrain(p), rounds: map[int64]*roundState{}, safety: p.SafetyMs,
-		sent: map[string]int64{}, probes: map[string]bool{}, decided: -1, stats: map[string]float64{}}
+		sent: map[string]int64{}, probes: map[string]bool{}, decided: -1, stats: map[string]float64{},
+		lastLeader: map[int64]string{}, closedSeen: map[int64]bool{}, leadEarly: map[string]bool{}, leadSnipe: map[string]bool{}}
 }
 
 func (b *bot) Name() string { return b.name }
@@ -73,6 +83,7 @@ func (b *bot) Report() map[string]float64 {
 	}
 	out["safetyMs"] = b.safety
 	out["rttMs"] = b.rtt()
+	out["weakTeams"] = float64(len(b.weakTeams()))
 	return out
 }
 
@@ -92,6 +103,7 @@ func (b *bot) Act(o *core.Obs) ([]core.Action, int64) {
 	b.results(o)
 	switch o.Phase {
 	case core.Auction:
+		b.noteLeads(o)
 		acts := b.holdPrices(o)
 		a, wake := b.auction(o)
 		acts = append(acts, a...)
@@ -248,6 +260,18 @@ func (b *bot) auction(o *core.Obs) ([]core.Action, int64) {
 		}
 		if !st.seen {
 			st.seen = true
+			// OpenOnly (live/auction.go:359-399 @13e49ff): one bid of BidAmount when the round opens, no SureWin
+			// check, never a snipe; nothing at open = nothing this round. Theirs waits <= 400 ms for the balances
+			// first; ours has them already (Obs.Teams). Too close to the deadline (<= 400 ms) it falls back to the
+			// normal snipe path, as theirs does (sureWinNow returns false there).
+			if b.p.OpenOnly && r.EndsAtMs-o.NowMs-400 > 0 {
+				st.done = true
+				if amt := b.br.bidAmount(b.view(o, r)); amt > 0 {
+					b.stats["openBids"]++
+					acts = append(acts, core.Action{Kind: core.Bid, Round: r.ID, Amount: amt})
+				}
+				continue
+			}
 			if b.p.SureWinAtOpen && r.EndsAtMs-o.NowMs-400 > 0 {
 				v := b.view(o, r)
 				if len(v.RivalBalances) > 0 {
@@ -324,7 +348,58 @@ func (b *bot) view(o *core.Obs, r core.Round) auctionView {
 			v.RivalBalances[t.Name] = t.Balance
 		}
 	}
+	if b.p.LiveWeak {
+		v.WeakTeams = b.weakTeams()
+	}
 	return v
+}
+
+// noteLeads records every change of leader in a round (their onAuctionLocked, live/auction.go:36-40 @13e49ff, runs
+// on every auction frame; ours on every call, which the driver makes when a round opens, changes or closes).
+func (b *bot) noteLeads(o *core.Obs) {
+	for _, r := range o.Open {
+		if r.Leader != "" && r.Leader != b.lastLeader[r.ID] {
+			b.noteLead(o.Me, r.Leader, r.EndsAtMs, !r.Open, o.NowMs)
+		}
+		b.lastLeader[r.ID] = r.Leader
+	}
+	for _, r := range o.Closed {
+		if b.closedSeen[r.ID] {
+			continue
+		}
+		b.closedSeen[r.ID] = true
+		if r.Winner != "" && r.Winner != b.lastLeader[r.ID] { // a leader first visible in the CLOSED frame
+			b.noteLead(o.Me, r.Winner, r.EndsAtMs, true, o.NowMs)
+		}
+		b.lastLeader[r.ID] = r.Winner
+	}
+}
+
+// noteLead is their noteLeadLocked (live/auction.go:432-449 @13e49ff): a lead taken > 2 s before the deadline is
+// early; one taken < 1 s before it, or only visible once the round closed, is a snipe. Never ourselves.
+func (b *bot) noteLead(me, team string, endsAt int64, closed bool, nowMs int64) {
+	if team == me {
+		return
+	}
+	left := endsAt - nowMs // ms before the deadline, server clock
+	switch {
+	case closed || left < 1000:
+		b.leadSnipe[team] = true
+	case left > 2000:
+		b.leadEarly[team] = true
+	}
+}
+
+// weakTeams is their weakTeamsLocked (live/auction.go:451-470 @13e49ff) without intel (every game here is their
+// round 1): the teams that took an early lead and never sniped.
+func (b *bot) weakTeams() map[string]bool {
+	out := map[string]bool{}
+	for t := range b.leadEarly {
+		if !b.leadSnipe[t] {
+			out[t] = true
+		}
+	}
+	return out
 }
 
 func participants(o *core.Obs) []string {

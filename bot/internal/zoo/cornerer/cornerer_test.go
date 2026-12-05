@@ -53,3 +53,42 @@ func TestCorners(t *testing.T) {
 	}
 	zootest.RequireProbe(t, newBot(t))
 }
+
+// priceMult 2 doubles every price the brain sets, against the same bot without it (same seed, same state);
+// drills 0 corners nothing. The rumoured "buy everything, sell at double" rival of card #93.
+func TestPriceMult(t *testing.T) {
+	prices := func(raw string) (map[int64]int64, int) {
+		s, err := core.New("cornerer", []byte(raw), 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o := zootest.Playing(true)
+		for i := range o.Mine { // the brain must not see its own scaled price back
+			o.Mine[i].Price = 60
+		}
+		acts, _ := s.Act(o)
+		ps, corner := map[int64]int64{}, 0
+		for _, a := range acts {
+			if a.Kind == core.SetPrice {
+				ps[a.Store] = a.Price
+			}
+			if a.Kind == core.Sign && a.Tag == "corner" {
+				corner++
+			}
+		}
+		return ps, corner
+	}
+	base, _ := prices(`{"drills":0,"premium":3}`)
+	x2, corner := prices(`{"drills":0,"premium":3,"priceMult":2}`)
+	if len(base) == 0 {
+		t.Fatal("brain set no price")
+	}
+	if corner != 0 {
+		t.Fatalf("drills 0 cornered %d contracts", corner)
+	}
+	for id, p := range base {
+		if x2[id] != 2*p {
+			t.Fatalf("store %d: price %d with priceMult 2, want 2 x %d", id, x2[id], p)
+		}
+	}
+}

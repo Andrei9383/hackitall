@@ -70,6 +70,7 @@ func main() {
 	trace := flag.Bool("trace", false, "--out lines carry every tick's balances, scores, ratings and stock (use with --only: it is big)")
 	gameLines := flag.Int("game-lines", 0, "print a LAB_GAME {json} line (houses, auction, score curves) for each of the first N games: what viz/ draws")
 	curvePoints := flag.Int("curve-points", 24, "with --game-lines: points of each house's score curve")
+	bidLog := flag.Bool("bid-log", os.Getenv("LEAGUE_BID_LOG") != "", "--out lines list every bid attempt of every auction round (who, amount, ms before the deadline, refusal); default from $LEAGUE_BID_LOG")
 	skew := flag.Int64("clock-skew", 10, "each house's estimate of the server clock is off by up to this many ms (uniform ±)")
 	mapVisible := flag.Bool("map-visible", false, "every store's zones are known before the auction")
 	hideTicks := flag.Bool("hide-ticks", false, "strategies are not told the game length")
@@ -217,7 +218,7 @@ func main() {
 					houses[i], houses[j] = houses[j], houses[i]
 					labels[i], labels[j] = labels[j], labels[i]
 				})
-				r, e := sim.Run(m, cfg, houses, sim.Options{Seed: gseed, MapVisible: *mapVisible, HideTicks: *hideTicks, JitterMs: *jitter,
+				r, e := sim.Run(m, cfg, houses, sim.Options{Seed: gseed, MapVisible: *mapVisible, HideTicks: *hideTicks, JitterMs: *jitter, BidLog: *bidLog,
 					Trace: *trace || (gi < *gameLines && *curvePoints > 0)})
 				if e != nil {
 					mu.Lock()

@@ -106,6 +106,12 @@ type Params struct {
 	// lead = one-way latency x SnipeRTTMult + HiddenTargetMs (one-way = RTT/2 once measured, else a prior).
 	HiddenWindowSnipe bool  `json:"hiddenWindowSnipe"`
 	HiddenTargetMs    int64 `json:"hiddenTargetMs"`
+	// Card #65 (with HiddenWindowSnipe): a tail-aware lead. lead = max(on time, hidden): on time = a high
+	// one-way estimate (p90 of the recent bid RTT/2, at least mean + the jitter of the auction broadcasts'
+	// arrival) + SnipeTailMarginMs; hidden = the card #60 lead, capped so a median arrival stays after the last
+	// broadcast poll. Before any bid RTT, the broadcast jitter alone widens the lead (snipeTail in auction.go).
+	SnipeTailLead     bool  `json:"snipeTailLead"`
+	SnipeTailMarginMs int64 `json:"snipeTailMarginMs"`
 	// N3b: a store sells at most its shelf per tick: its profit rate is capped by the shelf (storeProfitPerTick).
 	AuctionShelfCap bool `json:"auctionShelfCap"`
 	// N3 + N4: opportunity-cost cap (value over horizon H minus the surplus of the k-th best alternative) and a
@@ -284,6 +290,30 @@ type Params struct {
 	// Scale unseen-rival participation in v2Amount by store rank (high on top remaining stores, low on
 	// mediocre stores) so we don't shade away top stores to unseen snipers.
 	RankAwarePart bool `json:"rankAwarePart"`
+
+	// ---- pricing robustness (card #83) ----
+
+	// Calibrate the hidden rating scales (stockoutPenaltyScale from the tick-1 drops, fulfillmentRewardScale
+	// from sole sellers' rises) from public ratings, without PublicCalibrate's rival price inference.
+	ScaleCalibrate bool `json:"scaleCalibrate"`
+	// Priors of the hidden settings, used until (or instead of) a measurement; 0 = the engine default. For an
+	// operator who is told the round's settings (also how the value of knowing them is measured).
+	RewardScalePrior   float64 `json:"rewardScalePrior"`   // fulfillmentRewardScale (default 0.02)
+	PenScalePrior      float64 `json:"penScalePrior"`      // stockoutPenaltyScale (default 0.05)
+	DeltaScalePrior    float64 `json:"deltaScalePrior"`    // ratingDeltaScale (default 0.05)
+	ElasticityKPrior   float64 `json:"elasticityKPrior"`   // demandElasticityK (default 3)
+	DemandPerCustPrior float64 `json:"demandPerCustPrior"` // demandPerCustomer (default 1.5)
+	// A stocked tick that sold nothing at our confirmed price is a censored observation (reservation <= price):
+	// kept out of the demand-line fit, the store's price stays below it, and the price descends toward the
+	// cheapest supplier price after each such tick until something sells (learn.go).
+	NoSaleDescent bool `json:"noSaleDescent"`
+	// With NoSaleDescent: start the descent after this many consecutive no-sale ticks (0 or 1 = the first).
+	NoSaleDescentAfter int `json:"noSaleDescentAfter"`
+	// With NoSaleDescent: also keep the store's price below the lowest price nobody bought at, after the descent.
+	NoSaleBoundCap bool `json:"noSaleBoundCap"`
+	// Calibrate fulfillmentRewardScale from stores that were the only seller of their zones this tick (every
+	// other owned store's rating change says it sold nothing); use with ScaleCalibrate (learn.go).
+	RewardCalibrate bool `json:"rewardCalibrate"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -328,6 +358,8 @@ func DefaultParams() Params {
 
 		HiddenWindowSnipe: true,
 		HiddenTargetMs:    175,
+		SnipeTailLead:     true,
+		SnipeTailMarginMs: 75,
 		AuctionShelfCap:   true,
 		AuctionOptV2:      true,
 		AuctionHorizon:    70,
@@ -399,6 +431,8 @@ func DefaultParams() Params {
 		HighPenGuard:     true,
 		Slot1BudgetGuard: true,
 		RankAwarePart:    true,
+
+		ScaleCalibrate: false,
 	}
 }
 
@@ -431,10 +465,11 @@ func (p Params) validate() error {
 		p.GuardSlotMargin < 1, p.GuardFailsafeRounds < 0, p.GuardWantTol < 0, p.GuardWantTol >= 1,
 		p.GuardDisciplineSlack < 0, p.GuardMu < 0, p.GuardAlphaMax < 0, p.GuardCompTol < 0,
 		p.GuardEndReserve < 0, p.GuardLossLimit < 0,
-		p.HiddenTargetMs < 0, p.HiddenTargetMs > 2000, p.AuctionHorizon <= 0, p.SealedBidSigma <= 0,
+		p.HiddenTargetMs < 0, p.HiddenTargetMs > 2000, p.SnipeTailMarginMs < 0, p.SnipeTailMarginMs > 2000, p.AuctionHorizon <= 0, p.SealedBidSigma <= 0,
 		p.WinProbPrior <= 0, p.WinProbPrior > 1,
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
-		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight):
+		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
+		p.RewardScalePrior < 0, p.NoSaleDescentAfter < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil
