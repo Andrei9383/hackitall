@@ -594,6 +594,10 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		s.ladderObserve(o, ix, &v)
 		s.ladderProbe(o, ix, &v)
 		s.contestObserve(o) // card #86
+		if s.p.TopBuyers >= 2 && s.p.GuardReach && (s.p.GuardRoomPrice || s.p.GuardDiscipline) {
+			g := s.guardState() // card #86 (b): rule 2's reach list reads the ladder, so after its observation
+			g.reach, g.reachKey = s.guardReach(o, ix, &v), reachKey(o)
+		}
 	}
 	if v.holding >= maxStores(o) {
 		return nil, 0

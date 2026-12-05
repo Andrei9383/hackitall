@@ -22,7 +22,8 @@ import (
 //	    the j-th best store still for sale (expected customers) goes to one of them at s x its cash with
 //	    probability P(M >= j); its ladder price becomes that mixture (never lower than the ladder's). So the
 //	    ladder's alternatives are priced by the depletion of those buyers, not by the room's median. Ladder only
-//	    (LadderPrice > 0): ladderAltPrice.
+//	    (LadderPrice > 0): ladderAltPrice. TopBuyers 2: rule 2 agrees (guardReach): a store to come whose price so
+//	    computed is above our ceiling is out of reach, else v2Cap's raise is vetoed by "a better store is coming".
 //	(c) Hold the top-2 targets (HoldLosses N > 0, HoldRatio, HoldBudgetFrac, HoldMu). After N rounds we bid on went
 //	    to a rival at HoldRatio x our last bid or more, while some rival with a free slot still has the cash to pay
 //	    the median of those prices (L), a store on sale that is among our two best by profit per tick of what is
@@ -41,7 +42,7 @@ type contest struct {
 }
 
 func (s *Spice) contestActive() bool {
-	return s.p.LiveRounds > 0 || s.p.TopBuyers || s.p.HoldLosses > 0
+	return s.p.LiveRounds > 0 || s.p.TopBuyers > 0 || s.p.HoldLosses > 0
 }
 
 func (s *Spice) contestState() *contest {
@@ -131,7 +132,7 @@ func (s *Spice) dormant(name string) bool {
 // topBuyerAdjust raises the ladder prices of the best stores still for sale (in place) by the chance that a rival
 // holding most of its starting cash buys them at the share the room's big wins showed.
 func (s *Spice) topBuyerAdjust(o *core.Obs, ix *index, v *auctionView, prices map[int64]float64) {
-	if !s.p.TopBuyers || s.ct == nil || len(s.ct.big) == 0 || o.Set.StartingBalance <= 0 || !v.ri.known {
+	if s.p.TopBuyers == 0 || s.ct == nil || len(s.ct.big) == 0 || o.Set.StartingBalance <= 0 || !v.ri.known {
 		return
 	}
 	c := s.ct

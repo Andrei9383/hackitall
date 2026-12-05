@@ -122,7 +122,7 @@
   "rivalCond": 0,
   "liveRounds": 0,
   "liveFactor": 0.25,
-  "topBuyers": false,
+  "topBuyers": 0,
   "topBuyerCash": 0.9,
   "topBuyerShare": 0.55,
   "holdLosses": 0,

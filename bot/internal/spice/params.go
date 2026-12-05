@@ -336,9 +336,10 @@ type Params struct {
 	// seen leading or winning one, contests the round on sale with LiveFactor x its usual chance (v2Amount).
 	LiveRounds int     `json:"liveRounds"`
 	LiveFactor float64 `json:"liveFactor"`
-	// (b) TopBuyers: the ladder prices the best stores still for sale by the chance that rivals holding
-	// TopBuyerCash of the starting cash spend the share the room's big wins (> TopBuyerShare of that cash) showed.
-	TopBuyers     bool    `json:"topBuyers"`
+	// (b) TopBuyers: 1 = the ladder prices the best stores still for sale by the chance that rivals holding
+	// TopBuyerCash of the starting cash spend the share the room's big wins (> TopBuyerShare of that cash) showed;
+	// 2 = also rule 2's reach list: a store to come priced so above our ceiling is out of reach.
+	TopBuyers     int     `json:"topBuyers"`
 	TopBuyerCash  float64 `json:"topBuyerCash"`
 	TopBuyerShare float64 `json:"topBuyerShare"`
 	// (c) HoldLosses > 0: after that many rounds we bid on went to a rival at >= HoldRatio x our last bid, our two
@@ -512,7 +513,7 @@ func (p Params) validate() error {
 		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
 		p.RewardScalePrior < 0, p.NoSaleDescentAfter < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0,
 		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7,
-		p.LiveRounds < 0, p.LiveFactor < 0, p.LiveFactor > 1, p.TopBuyerCash <= 0, p.TopBuyerCash > 1,
+		p.LiveRounds < 0, p.LiveFactor < 0, p.TopBuyers < 0, p.TopBuyers > 2, p.LiveFactor > 1, p.TopBuyerCash <= 0, p.TopBuyerCash > 1,
 		p.TopBuyerShare <= 0, p.TopBuyerShare > 1, p.HoldLosses < 0, p.HoldRatio < 1, p.HoldBudgetFrac <= 0,
 		p.HoldBudgetFrac > 1, p.HoldMu < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
