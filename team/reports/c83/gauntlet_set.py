@@ -37,7 +37,7 @@ def main() -> int:
     for k, v in sorted(os.environ.items()):  # lab --grid set=a=1+b=2 -> several --set
         if k == "LAB_PARAM_SET":
             for kv in v.split("+"):
-                sets += ["--set", kv]
+                sets += ["--set", kv.replace(":", "=", 1)]
     d = toolchain.private_bin_dir()
     exe = toolchain.build_go(REPO / "bot", "./cmd/league", d / "league")
     wrapper = d / "league-set"

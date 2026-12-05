@@ -22,7 +22,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "arena"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import toolchain  # noqa: E402
-from paired_league import FIELD, absparams  # noqa: E402
+from paired_league import FIELD, absparams, lab_params  # noqa: E402
 
 
 def cells(g: dict) -> list[str]:
@@ -58,8 +58,7 @@ def main() -> int:
     args, rest = ap.parse_known_args()
     if rest and rest[0] == "--":
         rest = rest[1:]
-    rest += [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_")
-             for x in (f"--{k[10:].lower().replace('_', '-')}", v)]
+    rest += lab_params()
     d = toolchain.private_bin_dir()
     exe = toolchain.build_go(REPO / "bot", "./cmd/league", d / "league")
     tmp = Path(os.environ.get("LAB_OUTPUT_DIR") or tempfile.mkdtemp())

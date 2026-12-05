@@ -26,6 +26,21 @@ import toolchain  # noqa: E402
 FIELD = "vanilla-gemini-v2:5+vanilla-opus-v2:5+vanilla-gemini:3+vanilla-opus:2+creeper:1+profitmax:1+scavenger:1+sniper:1"
 
 
+def lab_params() -> list[str]:
+    """Lab --grid values as league flags. The lab splits grid values on commas and at the first '=', so a
+    game setting is written set=name:value (several joined with '+'): --grid set=demandElasticityK:4."""
+    out: list[str] = []
+    for k, v in sorted(os.environ.items()):
+        if not k.startswith("LAB_PARAM_"):
+            continue
+        if k == "LAB_PARAM_SET":
+            for kv in v.split("+"):
+                out += ["--set", kv.replace(":", "=", 1)]
+        else:
+            out += [f"--{k[10:].lower().replace('_', '-')}", v]
+    return out
+
+
 def absparams(entry: str) -> str:
     name, sep, path = entry.partition("@")
     if sep and not os.path.isabs(path):
@@ -73,8 +88,7 @@ def main() -> int:
     args, rest = ap.parse_known_args()
     if rest and rest[0] == "--":
         rest = rest[1:]
-    rest += [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_")
-             for x in (f"--{k[10:].lower().replace('_', '-')}", v)]
+    rest += lab_params()
     d = toolchain.private_bin_dir()
     exe = toolchain.build_go(REPO / "bot", "./cmd/league", d / "league")
     tmp = Path(os.environ.get("LAB_OUTPUT_DIR") or tempfile.mkdtemp())
