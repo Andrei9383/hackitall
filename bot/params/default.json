@@ -103,9 +103,5 @@
 
   "highPenGuard": true,
   "slot1BudgetGuard": true,
-  "rankAwarePart": true,
-
-  "followMode": 0,
-  "followBeta": 0,
-  "followGainCut": 0
+  "rankAwarePart": true
 }
