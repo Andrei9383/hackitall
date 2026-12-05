@@ -1,16 +1,21 @@
 // Package covaliu is a port of team covaliu's Spice Rush bot (github.com/CovaliuMihai-Sarmis/hackitall,
-// spicebot/ @ d9ff9a4, the code their live binary runs: cmd/bot -> internal/live -> internal/strat) to our core
-// interface, as a zoo opponent. Analysis and every approximation: team/reports/2026-12-05-rival-covaliu.md.
+// spicebot/, the code their live binary runs: cmd/bot -> internal/live -> internal/strat) to our core interface, as
+// a zoo opponent. Ported from d9ff9a4, then brought to their HEAD 8a00ea1 (2026-12-05 10:22Z): the only changes to
+// what their live bot runs are the +1 supplier premium (aa1e104) and Neighbor gated by NeighborMin 2 (12c906d),
+// which is inert until weak teams are known (from between-round intel, never in round 1). Analysis and every
+// approximation: team/reports/2026-12-05-rival-covaliu.md.
 //
-// Three registered names:
-//   - covaliu:      their DefaultConfig + DefaultAuctionOpts + live timing defaults (what `spicebot --loop` runs:
-//     playbook/enabled.json is [], so their between-round intel never changes the config);
-//   - covaliu-agg:  + playbook/aggressive_auction.json;
-//   - covaliu-cons: + playbook/conservative_auction.json.
+// Four registered names:
+//   - covaliu:      their DefaultConfig + DefaultAuctionOpts + live timing defaults at 8a00ea1 (what
+//     `spicebot --loop` runs: playbook/enabled.json is [], so their between-round intel never changes the config);
+//   - covaliu-d9ff: the same at d9ff9a4 (no supplier premium, no Neighbor);
+//   - covaliu-agg:  covaliu + playbook/aggressive_auction.json;
+//   - covaliu-cons: covaliu + playbook/conservative_auction.json.
 //
 // Params (JSON, unknown fields refused) use their Config / AuctionOpts field names, so their playbook files load
 // as they are, plus the live-runner timing knobs and two perturbation knobs (TokenFrac, LeadShiftMs) that are
-// not theirs: they exist so a lineup can test perturbed copies (covaliu@bot/params/zoo/x.json).
+// not theirs: they exist so a lineup can test perturbed copies (covaliu@bot/params/zoo/x.json). TokenFrac 0 is
+// their AuctionOpts.NoTokenBid (OFF at 8a00ea1).
 package covaliu
 
 import (
@@ -84,6 +89,7 @@ type Params struct {
 	SoldOnly      bool    `json:"SoldOnly"`
 	Neighbor      bool    `json:"Neighbor"`
 	WeakW         float64 `json:"WeakW"`
+	NeighborMin   int     `json:"NeighborMin"` // 8a00ea1: Neighbor only once weak teams own >= this many stores
 
 	// Live timing (live/auction.go, cmd/bot/main.go:41, api/client.go:41-58).
 	SafetyMs        float64 `json:"SafetyMs"`        // initial snipe safety margin (--safety-ms, default 50)
@@ -103,7 +109,8 @@ type Params struct {
 	LeadShiftMs float64 `json:"LeadShiftMs"` // added to the snipe lead: > 0 fires earlier, < 0 later
 }
 
-// DefaultParams is their DefaultConfig (brain.go:87-101) + DefaultAuctionOpts (auction.go:38-44) + live defaults.
+// DefaultParams is their DefaultConfig (brain.go:87-105 at 8a00ea1) + DefaultAuctionOpts (auction.go:70-78 at
+// 8a00ea1) + live defaults.
 func DefaultParams() Params {
 	return Params{
 		RatingHorizon: 55, RatingWeight: 3.08, PriorAvgFrac: 0.39, EMA: 0.36,
@@ -112,8 +119,10 @@ func DefaultParams() Params {
 		AuctionReserve: 12000, ShareBase: 1.15, ShareLo: 0.21, ShareHi: 1.0, Alpha: 0.75, SkipQuantile: 0.84,
 		FailsafeFrac: 0.26, ScarceRatio: 1.03, ScarceSkip: 0.0, ScarceShareBase: 0.375, ScarceShareHi: 0.49,
 		FailsafeMargin: 2, FailsafeKeep: 3000,
+		PremiumK: 1, ContestUtil: 0.7, ContestTicks: 3, // aa1e104: +1 over list on contested drills and at ticks 0-2
 
 		ExactCap: true, ExactFailsafe: true, GuarFrac: 1, Jitter: 37,
+		Neighbor: true, NeighborMin: 2, // 12c906d
 
 		SafetyMs: 50, SafetyMinMs: 25, SafetyMaxMs: 600, SafetyUpMs: 60, SafetyDownMs: 8,
 		CoarseExtraMs: 40, CriticalExtraMs: 120, DefaultRTTMs: 60, PollMs: 250, Probe: true, SureWinAtOpen: true,
@@ -126,10 +135,13 @@ func DefaultParams() Params {
 const (
 	presetAggressive   = `{"ShareBase": 1.45, "ShareHi": 1.0, "Alpha": 0.9, "SkipQuantile": 0.7, "FailsafeFrac": 0.35, "ScarceShareBase": 0.5, "ScarceShareHi": 0.65}`
 	presetConservative = `{"ShareBase": 0.9, "ShareLo": 0.15, "Alpha": 0.6, "SkipQuantile": 0.9, "ScarceShareBase": 0.3, "ScarceShareHi": 0.4}`
+	// Their defaults at d9ff9a4 (2026-12-05 09:18Z), before aa1e104 and 12c906d.
+	presetD9ff = `{"PremiumK": 0, "ContestUtil": 0, "ContestTicks": 0, "Neighbor": false, "NeighborMin": 0}`
 )
 
 func init() {
 	register("covaliu", "")
+	register("covaliu-d9ff", presetD9ff)
 	register("covaliu-agg", presetAggressive)
 	register("covaliu-cons", presetConservative)
 }

@@ -8,7 +8,8 @@ import (
 	"hackitall/bot/internal/zoo/zootest"
 )
 
-// Expected numbers are derived by hand from covaliu's code @ d9ff9a4 (their line numbers):
+// Expected numbers are derived by hand from covaliu's code @ d9ff9a4 (their line numbers; the auction lines are
+// unchanged at 8a00ea1 for the defaults, only shifted):
 // strat/auction.go BidAmountOpts 165-320, GuaranteedBid 117-147, jitterFor 149-156; DefaultConfig brain.go:93-100;
 // DefaultAuctionOpts auction.go:43. Our seat is "covaliu-1": FNV-32a("covaliu-1") = 1173416274, 1173416274 % 37 = 13,
 // so the tie-break jitter is +14 (computed independently in Python).
@@ -262,9 +263,18 @@ func TestSureWinAtOpenProbeAndSafety(t *testing.T) {
 }
 
 func TestTickZero(t *testing.T) {
+	// covaliu (8a00ea1): t = 0 < ContestTicks 3 makes the order contested, so it offers list + PremiumK = 19
+	// (strat/brain.go contestedOrder and OnTick's `offered += b.Cfg.PremiumK`); cost 298 x 19 x 5 = 28,310.
+	tickZero(t, "covaliu", 19)
+	// covaliu-d9ff: no premium, list price 18.
+	tickZero(t, "covaliu-d9ff", 18)
+}
+
+func tickZero(t *testing.T, name string, wantPrice int64) {
+	t.Helper()
 	// zootest world: we own store 2 (zones 1 and 2, rating 3), rivals own 1 and 3; suppliers 18/20/25 -> avg 21,
 	// R = 63. Cap 5 -> T = round(5 / 0.1) = 50.
-	s, _ := core.New("covaliu", nil, 1)
+	s, _ := core.New(name, nil, 1)
 	o := zootest.Playing(true)
 	acts, _ := s.Act(o)
 	zootest.RequirePlay(t, o, acts)
@@ -285,12 +295,25 @@ func TestTickZero(t *testing.T) {
 	if price == nil || price.Store != 2 || price.Price != 64 {
 		t.Fatalf("hold price: %+v", acts)
 	}
-	if sign == nil || sign.Supplier != 1 || sign.Store != 2 || sign.Qty != 298 || sign.Price != 18 || sign.Dur != 5 {
-		t.Fatalf("tick-0 contract: %+v", acts)
+	if sign == nil || sign.Supplier != 1 || sign.Store != 2 || sign.Qty != 298 || sign.Price != wantPrice || sign.Dur != 5 {
+		t.Fatalf("%s tick-0 contract: %+v", name, acts)
 	}
 	// Called again for the same tick (results, timers): nothing.
 	o.Why = core.WhyResults
 	if acts, _ := s.Act(o); len(acts) != 0 {
 		t.Fatalf("acted twice on tick 0: %+v", acts)
+	}
+}
+
+// Neighbor (8a00ea1, ON with NeighborMin 2) changes nothing until weak teams own two stores. Their weak teams come
+// from between-round intel (never in round 1) and our view never fills them, so the HEAD bid is the d9ff9a4 one.
+func TestNeighborGate(t *testing.T) {
+	for _, name := range []string{"covaliu", "covaliu-d9ff"} {
+		if got := amount(t, name, auctionObs(40, ladder, 0, 40, rich)); got != 66_000+jit {
+			t.Errorf("%s: top store bid %d, want 66,014", name, got)
+		}
+		if got := amount(t, name, auctionObs(40, ladder, 0, 1, rich)); got != 3_300 {
+			t.Errorf("%s: token bid %d, want 3,300", name, got)
+		}
 	}
 }

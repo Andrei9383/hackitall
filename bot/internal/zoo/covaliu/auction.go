@@ -165,7 +165,15 @@ func (b *brain) bidAmount(v auctionView) int64 {
 		}
 	}
 	value := func(sid int64) float64 { return storeValue(v.Stores, v.Zones, sid, counts) }
-	if c.Neighbor && len(v.Remaining) > 0 {
+	weakOwned := 0 // 8a00ea1 auction.go:232-239: Neighbor waits until weak teams own NeighborMin stores
+	if c.NeighborMin > 0 {
+		for _, s := range v.Stores {
+			if s != nil && s.Owner != "" && v.WeakTeams[s.Owner] {
+				weakOwned++
+			}
+		}
+	}
+	if c.Neighbor && len(v.Remaining) > 0 && weakOwned >= c.NeighborMin {
 		weakW := c.WeakW
 		if weakW <= 0 {
 			weakW = 0.1
