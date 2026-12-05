@@ -105,10 +105,10 @@ gain there. At T >= 200 the tail games at R <= 2k are the shield deadlock above 
 At the cash spice really keeps, the operating gain is within 0.3-2.5 % of what 40k would give: that is the most a
 bigger reserve could recover, and it would have to be paid for with cheaper / worse stores (3c).
 
-### 3c. Is the reserve level right? (`WorkingCapitalTicks` 4 / 5 vs 3)
+### 3c. Is the reserve level right? (`WorkingCapitalTicks` 2 / 4 / 5 vs 3)
 
 The only constant in the reserve is `WorkingCapitalTicks` = 3, and it binds in almost every game, so the honest
-version of "reserve floor = first contract cycle" is to move it. Same build, params only (`bot/params/wc{4,5}.json`; wc2.json is committed but was not run),
+version of "reserve floor = first contract cycle" is to move it. Same build, params only (`bot/params/wc{2,4,5}.json`),
 gauntlet `--baseline spice`, rooms allin, whale, kamikaze, sniper, mirror + control, 64 games, seeds 80000-80063,
 T = 50/200/500, finals40 and likely (commit ce54b70, after #85).
 
@@ -122,9 +122,19 @@ Total-score change (us - baseline) / baseline, pooled over the 6 rooms per game,
 | #5495/97/99 | wc5 | finals40 | -0.3 % [-2.1, +1.4], 37/22 | **-4.2 % [-6.4, -1.9]**, 58/37 | **-4.4 % [-6.7, -2.0]**, 65/42 |
 | #5496/98/500 | wc5 | likely | +1.1 % [-0.2, +2.3], 36/32 | **-1.9 % [-3.3, -0.5]**, 57/44 | **-2.5 % [-4.0, -1.0]**, 68/53 |
 
+| #5852/54/56 | wc2 | finals40 | **-2.2 % [-2.9, -1.6]**, 25/22 | -0.5 % [-1.3, +0.4], 35/37 | +0.5 % [-0.4, +1.5], 37/42 |
+| #5853/55/57 | wc2 | likely | -1.1 % [-2.2, +0.0], 34/32 | +1.1 % [-0.3, +2.4], 45/44 | **+1.7 % [+0.3, +3.1]**, 50/53 |
+| #5858/60/62 | wc2, seeds 80500-80563 | finals40 | **-1.1 % [-2.0, -0.3]**, 22/18 | +0.8 % [-0.2, +1.8], 31/29 | **+1.8 % [+0.7, +2.9]**, 38/44 |
+| #5859/61/63 | wc2, seeds 80500-80563 | likely | **-2.4 % [-3.3, -1.5]**, 32/22 | +0.0 % [-1.1, +1.1], 42/38 | +0.5 % [-0.6, +1.6], 45/42 |
+
+wc2 post-auction cash (`team/reports/2026-12-05-working-capital-cash.py` on the gauntlet output, 4,608 games of our
+seat): min 5,202 (base 7,802), p5 6.5-7.1k, median 10-12k (base 15-18k), **0 games below 2k** (the deadlock zone),
+0 below 5k; one-store games 1-6 per 384 (base 1-5), DNQ 0.
+
 (An earlier 32-game wc4 run on the pre-#85 build, #5323/#5324, agrees at T=50: +1.3 % [-0.7, +3.2] finals40.)
 
-A bigger reserve buys a little at T=50 (within the interval) and loses 1-4 % at T>=200, with more tail games
+A smaller reserve (wc2) is the mirror image: it loses 1-2.4 % at T=50 in both seed halves (3 of 4 intervals
+exclude 0) and gains 0.5-1.8 % at T=500. A bigger reserve buys a little at T=50 (within the interval) and loses 1-4 % at T>=200, with more tail games
 everywhere: the cash it keeps is worth less than the store quality it gives up. This matches 3b: at the cash spice
 keeps, the operating gain is already within 0.3-2.5 % of its 40k level.
 
@@ -138,9 +148,11 @@ keeps, the operating gain is already within 0.3-2.5 % of its 40k level.
    min(wc, free/2) (>= ~4k with 100k start), every other path keeps >= 2 x wc, measured min 8.4k over 192 games.
    Pinned by `TestAuctionPathsLeaveWorkingCapital`.
 3. The reserve is already map-derived (wc = flow x price x WorkingCapitalTicks) and it binds in most games. Raising
-   it loses (-1.7 % / -4.2 % at T=200 with 4 / 5 ticks). No change to spice is recommended.
-4. Follow-ups, not done here: (a) `WorkingCapitalTicks` 2 (the trend 5 < 4 < 3 at T >= 200 says it may gain at long
-   games and lose at T=50; `bot/params/wc2.json` is ready); (b) a shield-deadlock guard in pricing (sell held
+   it loses (-1.7 % / -4.2 % at T=200 with 4 / 5 ticks); lowering it to 2 ticks trades T=50 (-1.1..-2.4 %, both
+   seed halves) for T=500 (+0.5..+1.8 %). The game length is hidden during the auction, so the reserve cannot follow
+   it. Keep 3: no change to spice is recommended.
+4. Follow-ups, not done here: (a) if the organizers announce a long game (T >= 500) before a round,
+   `bot/params/wc2.json` is worth about +1 % there (measured above); (b) a shield-deadlock guard in pricing (sell held
    stock when nothing is due and no contract is affordable) would only matter with a much smaller starting balance
    or an unforeseen cash crunch; (c) at startingBalance 10k (2-game smoke only) spice bought one store for 1 credit
    and kept 9,999 because 2 x wc exceeded its cash: worth a look if the organizers announce a small balance.
