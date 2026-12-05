@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,10 +18,28 @@ type Client struct {
 	BaseURL string
 	apiKey  string
 	http    *http.Client
+	stream  *http.Client // GET /stream only: a fresh connection per stream (see streamTransport)
 
 	// OnResponse, when set, is called after every HTTP response with the local send and receive times
 	// (epoch ms) and the server's Date header: the driver estimates the server clock from it.
 	OnResponse func(sentMs, recvMs int64, date time.Time)
+
+	streamIdle atomic.Int64 // ns, see SetStreamIdle
+}
+
+// DefaultStreamIdle is three of the server's default heartbeat periods (security.streamHeartbeatMs, 15 s).
+const DefaultStreamIdle = 45 * time.Second
+
+// SetStreamIdle sets how long a stream may stay silent (no event, not even a heartbeat) before it is dropped
+// and reopened; it also bounds the wait for a stream's response head. 0 = DefaultStreamIdle. It applies from
+// the next line read (the driver tightens it while ticks are due).
+func (c *Client) SetStreamIdle(d time.Duration) { c.streamIdle.Store(int64(d)) }
+
+func (c *Client) idleLimit() time.Duration {
+	if v := c.streamIdle.Load(); v > 0 {
+		return time.Duration(v)
+	}
+	return DefaultStreamIdle
 }
 
 func New(baseURL, apiKey string) *Client {
@@ -28,6 +47,7 @@ func New(baseURL, apiKey string) *Client {
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
 		http:    &http.Client{Timeout: 10 * time.Second, Transport: transport()},
+		stream:  &http.Client{Transport: streamTransport()}, // no overall timeout: the stream is long-lived
 	}
 }
 
@@ -37,6 +57,19 @@ func transport() http.RoundTripper {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConns = 64
 	t.MaxIdleConnsPerHost = 32
+	return t
+}
+
+// streamTransport never reuses a connection. When the server ends a stream cleanly (it completes the old
+// stream when another client opens /stream with our key, or at the stream lifetime), the HTTP/1.1 connection
+// looks reusable, and the next GET /stream went out on it. Behind a proxy that pipes the stream until the
+// server closes the socket (arena/rehearse.py; any byte-level relay), nobody reads that request: the bot
+// waited forever, blind (card #64). Before card #55 the stream shared http.DefaultTransport's pool with REST,
+// whose traffic usually took or evicted that connection first.
+func streamTransport() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DisableKeepAlives = true
+	t.ResponseHeaderTimeout = 10 * time.Second
 	return t
 }
 

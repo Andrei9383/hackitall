@@ -67,6 +67,7 @@ type Driver struct {
 	lastTickAt    time.Time
 	pollUntil     time.Time
 	pollNext      time.Time
+	idleSet       time.Duration // stream idle limit last given to the client
 	mapTried      bool
 	probed        bool
 	shelfFetched  map[int64]bool
@@ -153,12 +154,26 @@ func (d *Driver) Run(ctx context.Context) error {
 			d.watch(ctx)
 		}
 		d.log.Flush()
+		if idle := d.streamIdle(); idle != d.idleSet {
+			d.idleSet = idle
+			d.c.SetStreamIdle(idle)
+		}
 		if d.opt.ExitOnFinish && d.sawLive && d.w.Phase == core.Finished {
 			slog.Info("game finished", "tick", d.w.Tick, "balance", d.w.Balance)
 			d.drainResults(ctx)
 			return nil
 		}
 	}
+}
+
+// streamIdle is how long the stream may stay silent before the client drops and reopens it: while PLAYING a
+// tick is due every TickMs, so 4 ticks without any event (at least 10 s) mean a dead stream; otherwise the
+// client's default, a few server heartbeats (0).
+func (d *Driver) streamIdle() time.Duration {
+	if d.w.Phase == core.Playing && d.w.Set.TickMs > 0 {
+		return max(4*time.Duration(d.w.Set.TickMs)*time.Millisecond, 10*time.Second)
+	}
+	return 0
 }
 
 func (d *Driver) nextDeadline() time.Duration {
@@ -192,6 +207,14 @@ func (d *Driver) refresh(ctx context.Context, full bool) {
 		return
 	}
 	if gs.GameName != d.gameName {
+		if d.gameName != "" && d.sawLive && d.opt.ExitOnFinish {
+			// The game we played is no longer the server's active one: once FINISHED, /game/state reports no
+			// game (gameName null), or the next one. It is over. Taking it for a new game reset sawLive and kept
+			// a bot whose stream missed the FINISHED tick running forever (rehearsal, card #64).
+			slog.Info("game over: no longer the server's active game", "game", d.gameName, "now", gs.GameName)
+			d.w.Phase = core.Finished
+			return
+		}
 		if d.gameName != "" {
 			slog.Info("new game", "name", gs.GameName)
 			d.resetGame()
@@ -282,15 +305,17 @@ func (d *Driver) watch(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	ph := phaseOf(gs.Phase)
+	if ph == core.Finished && d.sawLive {
+		d.w.Phase = core.Finished // before the name check: a FINISHED game is no longer active (gameName null)
+		return
+	}
 	if gs.GameName != d.gameName {
 		d.refresh(ctx, true)
 		return
 	}
 	prev := d.w.Phase
-	ph := phaseOf(gs.Phase)
 	switch {
-	case ph == core.Finished && d.sawLive:
-		d.w.Phase = core.Finished
 	case ph == core.Playing && !d.tick0Done && gs.Tick == 0:
 		d.startPlaying(ctx)
 	case ph == core.Playing && prev != core.Playing:

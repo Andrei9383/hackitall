@@ -1,11 +1,15 @@
 package live
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -581,5 +585,229 @@ func TestDriverRoundOpenCalibration(t *testing.T) {
 	d.handleEvent(ctx, auctionEv(4, "D", "OPEN", openAt(later), later))
 	if d.clock.RoundOpenSamples() != 1 {
 		t.Fatal("calibrated on an OPEN long after the last CLOSED")
+	}
+}
+
+// ---------------------------------------------------------------- 5. stream replaced (card #64)
+
+// streamServer is fakeServer plus GET /game/state and a GET /stream the test drives by hand: each /stream
+// request's connection is hijacked and handed to the test, which writes the raw chunked SSE response.
+type streamServer struct {
+	*fakeServer
+	state   atomic.Value // string: the /game/state body
+	streams chan *hijacked
+	busy    atomic.Int32 // >0: answer that many /stream requests 503 STREAM_BUSY first
+}
+
+type hijacked struct {
+	conn net.Conn
+	rd   *bufio.Reader
+}
+
+func (s *streamServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/stream":
+		if s.busy.Add(-1) >= 0 { // the engine, while another stream with our key is still closing
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprint(w, `{"code":"STREAM_BUSY","error":"Previous stream is still closing; retry shortly"}`)
+			return
+		}
+		conn, brw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			panic(err)
+		}
+		s.streams <- &hijacked{conn: conn, rd: brw.Reader}
+	case "/game/state":
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, s.state.Load().(string))
+	default:
+		s.fakeServer.ServeHTTP(w, r)
+	}
+}
+
+func (h *hijacked) head() {
+	fmt.Fprint(h.conn, "HTTP/1.1 200 \r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
+}
+
+func (h *hijacked) event(name, data string) {
+	body := fmt.Sprintf("event:%s\ndata:%s\n\n", name, data)
+	fmt.Fprintf(h.conn, "%x\r\n%s\r\n", len(body), body)
+}
+
+// tickEvents: one tick's events, the way the server sends them.
+func (h *hijacked) tickEvents(tick int64) {
+	h.event("tick", fmt.Sprintf(`{"tick":%d,"phase":"PLAYING","leaderboard":[]}`, tick))
+	h.event("market", `{"stores":[]}`)
+	h.event("contracts", `{"contracts":[],"expired":[],"cancelled":[]}`)
+	h.event("zone-stats", `{"zones":[]}`)
+}
+
+// replaced ends the response cleanly (the last chunk): the engine completes our emitter when another client
+// opens /stream with our key (SseService.register: "replaced"). The socket stays open and whatever the bot
+// sends on it is swallowed: a byte-level relay (arena/rehearse.py's proxy) pipes a stream until the server
+// closes its side, which a keep-alive server does not do.
+func (h *hijacked) replaced() {
+	fmt.Fprint(h.conn, "0\r\n\r\n")
+	go io.Copy(io.Discard, h.rd)
+}
+
+func gameStateJSON(phase, name string, tick int64) string {
+	n := "null"
+	if name != "" {
+		n = fmt.Sprintf("%q", name)
+	}
+	return fmt.Sprintf(`{"phase":%q,"gameName":%s,"tick":%d,
+		"auctionSettings":{"roundDurationSeconds":10,"bidCooldownMs":500,"maxStoresPerTeam":2},
+		"stores":[{"id":1,"name":"A","owner":null}],"zones":[{"id":10,"name":"Z1","population":300}]}`, phase, n, tick)
+}
+
+// pricer sets a price on every tick call: each tick it acts on shows up as a PUT on the server.
+type pricer struct{ recStrategy }
+
+func (p *pricer) Act(o *core.Obs) ([]core.Action, int64) {
+	p.recStrategy.Act(o)
+	if o.Why == core.WhyTick {
+		return []core.Action{{Kind: core.SetPrice, Store: 1, Price: 40 + o.Tick}}, 0
+	}
+	return nil, 0
+}
+
+func (p *pricer) ticks() []int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []int64
+	for _, c := range p.calls {
+		if c.why == core.WhyTick {
+			out = append(out, c.tick)
+		}
+	}
+	return out
+}
+
+// runLive starts a whole driver (Run: stream, loop, worker) against a streamServer.
+func runLive(t *testing.T) (*streamServer, *pricer, <-chan error) {
+	t.Helper()
+	s := &streamServer{fakeServer: &fakeServer{}, streams: make(chan *hijacked, 8)}
+	s.balance.Store(100000)
+	s.state.Store(gameStateJSON("PLAYING", "g", 1))
+	ts := httptest.NewServer(s)
+	t.Cleanup(ts.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	st := &pricer{}
+	d := New(Options{Server: ts.URL, APIKey: "k", Strategy: st, ExitOnFinish: true})
+	done := make(chan error, 1)
+	go func() { done <- d.Run(ctx) }()
+	t.Cleanup(cancel)
+	return s, st, done
+}
+
+func nextHijacked(t *testing.T, s *streamServer, within time.Duration) *hijacked {
+	t.Helper()
+	select {
+	case h := <-s.streams:
+		t.Cleanup(func() { h.conn.Close() })
+		return h
+	case <-time.After(within):
+		t.Fatalf("the driver opened no new stream within %v", within)
+	}
+	return nil
+}
+
+func waitFor(t *testing.T, within time.Duration, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out after %v waiting for %s", within, what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// actedOn: the strategy was called for the tick and every tick call's price reached the server.
+func actedOn(st *pricer, s *streamServer, tick int64) func() bool {
+	return func() bool {
+		return slices.Contains(st.ticks(), tick) && len(s.recs("price")) >= len(st.ticks())
+	}
+}
+
+// Rehearsal fault "second-stream": another client opens /stream with our key, the server ends ours cleanly
+// and refuses us while the other one is closing; the driver must reopen its stream, act on the next ticks and
+// exit when the game finishes.
+func TestStreamReplacedReconnectsAndExits(t *testing.T) {
+	s, st, done := runLive(t)
+
+	s1 := nextHijacked(t, s, 3*time.Second)
+	s1.head()
+	s1.tickEvents(1)
+	waitFor(t, 3*time.Second, "an action on tick 1", actedOn(st, s, 1))
+
+	s.busy.Store(1)
+	s.state.Store(gameStateJSON("PLAYING", "g", 2))
+	s1.replaced()
+	t0 := time.Now()
+	s2 := nextHijacked(t, s, 5*time.Second) // 1 s after the end, then 1 s after the 503
+	s2.head()
+	s2.tickEvents(2)
+	waitFor(t, 3*time.Second, "an action on tick 2, after the reconnect", actedOn(st, s, 2))
+	t.Logf("acting again %v after the stream was replaced", time.Since(t0).Round(time.Millisecond))
+
+	s2.event("tick", `{"tick":3,"phase":"FINISHED","leaderboard":[]}`)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the driver did not exit after FINISHED")
+	}
+	if got := st.ticks(); !slices.Equal(got, []int64{1, 2}) {
+		t.Fatalf("tick calls %v, want [1 2]", got)
+	}
+}
+
+// The stream misses the end of the game (silent, never closed): the watchdog's /game/state must end the run,
+// not start waiting for a "new game". After FINISHED the server has no active game (gameName null); or the
+// organizers already set up the next one, which a fresh process plays (the restart loop relies on exit 0).
+func TestExitsWhenGameGoneWhileBlind(t *testing.T) {
+	for _, c := range []struct{ phase, name string }{{"FINISHED", ""}, {"LOBBY", "g2"}} {
+		t.Run(c.phase+"_"+c.name, func(t *testing.T) {
+			s, st, done := runLive(t)
+			s1 := nextHijacked(t, s, 3*time.Second)
+			s1.head()
+			s1.tickEvents(1)
+			waitFor(t, 3*time.Second, "an action on tick 1", actedOn(st, s, 1))
+
+			s.state.Store(gameStateJSON(c.phase, c.name, 0))
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("Run: %v", err)
+				}
+			case <-time.After(5 * time.Second): // watchdog: every 3 s
+				t.Fatal("the driver did not exit once its game was no longer the server's active one")
+			}
+		})
+	}
+}
+
+func TestStreamIdleWhilePlaying(t *testing.T) {
+	d := New(Options{Server: "http://127.0.0.1:1", APIKey: "k"})
+	if d.streamIdle() != 0 {
+		t.Fatal("lobby: want the client default")
+	}
+	playing(d, 5, 2000)
+	if got := d.streamIdle(); got != 10*time.Second {
+		t.Fatalf("2 s ticks: %v, want the 10 s floor", got)
+	}
+	d.w.Set.TickMs = 5000
+	if got := d.streamIdle(); got != 20*time.Second {
+		t.Fatalf("5 s ticks: %v, want 4 ticks", got)
+	}
+	d.w.Phase = core.Finished
+	if d.streamIdle() != 0 {
+		t.Fatal("finished: want the client default")
 	}
 }

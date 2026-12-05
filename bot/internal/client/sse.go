@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -50,18 +51,31 @@ func (c *Client) Stream(ctx context.Context) <-chan RawEvent {
 }
 
 // readStream reads one connection. It returns how long to wait before reconnecting (0 = use backoff) and
-// whether the stream was established.
+// whether the stream was established. A connection silent for the idle limit (no response head, no line) is
+// abandoned: a dead or half-open socket must not keep the bot blind until the game ends.
 func (c *Client) readStream(ctx context.Context, ch chan<- RawEvent) (time.Duration, bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/stream", nil)
+	idle := c.idleLimit()
+	rctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var silent atomic.Bool
+	watchdog := time.AfterFunc(idle, func() { silent.Store(true); cancel() })
+	defer watchdog.Stop()
+	quiet := func(err error) error {
+		if silent.Load() && ctx.Err() == nil {
+			return fmt.Errorf("stream: silent for %v (%v)", idle, err)
+		}
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(rctx, http.MethodGet, c.BaseURL+"/stream", nil)
 	if err != nil {
 		return 0, false, err
 	}
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("X-Api-Key", c.apiKey)
-	hc := &http.Client{} // no timeout: the stream is long-lived
-	resp, err := hc.Do(req)
+	resp, err := c.stream.Do(req)
 	if err != nil {
-		return 0, false, err
+		return 0, false, quiet(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -71,6 +85,8 @@ func (c *Client) readStream(ctx context.Context, ch chan<- RawEvent) (time.Durat
 		}
 		return wait, false, fmt.Errorf("stream: HTTP %d", resp.StatusCode)
 	}
+	idle = c.idleLimit()
+	watchdog.Reset(idle)
 	send := func(ev RawEvent) bool {
 		select {
 		case ch <- ev:
@@ -87,6 +103,8 @@ func (c *Client) readStream(ctx context.Context, ch chan<- RawEvent) (time.Durat
 	var name string
 	var data strings.Builder
 	for sc.Scan() {
+		idle = c.idleLimit()
+		watchdog.Reset(idle)
 		line := sc.Text()
 		switch {
 		case line == "":
@@ -107,7 +125,7 @@ func (c *Client) readStream(ctx context.Context, ch chan<- RawEvent) (time.Durat
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return 0, true, err
+		return 0, true, quiet(err)
 	}
 	return 0, true, fmt.Errorf("stream closed by server")
 }
