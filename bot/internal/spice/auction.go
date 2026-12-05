@@ -259,10 +259,11 @@ func (s *Spice) bidCap(o *core.Obs, ix *index, v *auctionView, r *core.Round) in
 	case s.p.AuctionOptV2:
 		// Card #60 N3: opportunity-cost cap; replaces Alpha/Greed/BargainFactor/CollapseFactor and rule 3.
 		cap = s.v2Cap(o, ix, v, r, st)
+		cap = s.topLift(o, ix, v, r, st, cap, free) // card #100
 		if v.holding == 0 && chancesLeft(o, v) <= s.p.DNQSafetyRounds+2 {
 			// The end of the sale with no store: never below main's cap (with rule 3), never skip the round.
 			cap = math.Max(cap, s.guardCap(o, ix, v, r, st, s.legacyCap(o, ix, v, st, free)))
-			if base := effectiveBase(o, r, s.bids[r.ID]); base <= free-v.wc {
+			if base := effectiveBase(o, r, s.bids[r.ID]); base <= free-v.wc && s.endgameFloorOK(o, ix, v, st, base, free) {
 				cap = math.Max(cap, float64(base))
 			}
 		}
@@ -711,6 +712,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			amount = c.cap // final recovery shot after repeated BID_TOO_LOW
 		case s.p.AuctionOptV2:
 			amount = s.v2Amount(o, ix, &v, &r, b, base, c.cap, amount) // card #60 N4
+			amount = s.sealFloor(o, ix, &v, &r, c.cap, amount)         // card #100
 		default:
 			amount = s.guardAmount(o, ix, &v, &r, c.cap, amount) // card #49 rule 3
 		}
