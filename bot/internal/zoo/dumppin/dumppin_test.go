@@ -42,8 +42,9 @@ func TestPinPrice(t *testing.T) {
 	}
 }
 
-// Timing: at T = 500 the dump starts at tick 60 (12 %) once the cash is >= 30 % of the start, lasts 30 ticks
-// (6 %), then the pin.
+// Timing: at T = 500 the dump starts at tick 60 (12 %) once the cash pays for half the dump: store 2 serves
+// zone 1 (200 customers) and zone 2 (150), pool 525 units, a shelf of 400: 0.5 x 30 ticks x 400 x 21 (average
+// listed price) = 126,000. It lasts 30 ticks (6 %), then the pin.
 func TestPhases(t *testing.T) {
 	s, err := core.New("delayed-dump-pin", nil, 1)
 	if err != nil {
@@ -55,9 +56,9 @@ func TestPhases(t *testing.T) {
 	o.Set.MaxContractDur = 50
 	for tick := int64(1); tick <= 100; tick++ {
 		o.Tick = tick
-		o.Balance = 20_000
+		o.Balance = 100_000
 		if tick >= 62 {
-			o.Balance = 40_000
+			o.Balance = 130_000
 		}
 		b.Act(o)
 		want := ""
@@ -70,6 +71,9 @@ func TestPhases(t *testing.T) {
 		if got := b.Phase(o); got != want {
 			t.Fatalf("tick %d: phase %q, want %q", tick, got, want)
 		}
+	}
+	if c := b.DumpCash(o); c != 126_000 {
+		t.Fatalf("dump cash %.0f, want 126,000", c)
 	}
 	if b.mainZone != 1 { // store 2: zone 1 (400 people) gives more customers than zone 2 (300)
 		t.Fatalf("main zone %d, want 1", b.mainZone)

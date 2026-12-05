@@ -38,6 +38,7 @@ type Params struct {
 	Base         string  `json:"base"`
 	StartFrac    float64 `json:"startFrac"`    // the dump starts at tick StartFrac x T …
 	MinCash      float64 `json:"minCash"`      // … once the cash is at least MinCash x the starting cash
+	DumpCash     float64 `json:"dumpCash"`     // … and DumpCash x what the dump's units cost (see DumpCash)
 	DumpFrac     float64 `json:"dumpFrac"`     // the dump lasts DumpFrac x T ticks (0 = no dump) …
 	MinDumpTicks int     `json:"minDumpTicks"` // … at least this many
 	PinDiv       float64 `json:"pinDiv"`       // pin = rival price / PinDiv; 0 = no pin (spice's prices after the dump)
@@ -50,7 +51,7 @@ type Params struct {
 // Defaults: the card's description (dump from tick ~60 of 500 for ~30 ticks, pin at q / 1.08) with the
 // self-tune of the report (team/reports/2026-12-05-zoo-families.md).
 func Defaults() Params {
-	return Params{Base: "spice", StartFrac: 0.12, MinCash: 0.3, DumpFrac: 0.06, MinDumpTicks: 5, PinDiv: 1.08,
+	return Params{Base: "spice", StartFrac: 0.12, MinCash: 0.3, DumpCash: 0.5, DumpFrac: 0.06, MinDumpTicks: 5, PinDiv: 1.08,
 		PinFloor: 1.0, Smooth: 0.5, TopDur: 8, TopFill: 1.05}
 }
 
@@ -303,6 +304,9 @@ func (b *bot) observe(o *core.Obs) {
 		b.mainZone = b.chooseZone(o)
 	}
 	b.infer(o)
+	if q := b.RivalPrice(o); q > 0 {
+		b.C["rivalPrice"] = q // the last estimate (report)
+	}
 	for _, st := range o.Stores {
 		if st.Owner != "" {
 			b.prevRating[st.ID] = st.Rating
@@ -312,10 +316,27 @@ func (b *bot) observe(o *core.Obs) {
 		b.prevRev[tm.Name] = tm.Revenue
 	}
 	if b.dumpFrom < 0 && b.mainZone >= 0 && float64(o.Tick) >= b.p.StartFrac*float64(kit.Ticks(o, 500)) &&
-		float64(o.Balance) >= b.p.MinCash*float64(o.Set.StartingBalance) && (b.p.DumpFrac > 0 || b.p.PinDiv > 0) {
+		float64(o.Balance) >= b.p.MinCash*float64(o.Set.StartingBalance) && float64(o.Balance) >= b.DumpCash(o) &&
+		(b.p.DumpFrac > 0 || b.p.PinDiv > 0) {
 		b.dumpFrom = o.Tick
 		b.C["dumpFrom"] = float64(o.Tick)
 	}
+}
+
+// DumpCash: the cash the dump needs before it starts: DumpCash x its ticks x the units its stores can sell
+// (a shelf, or the willing demand at price 0 if smaller) x the average listed price.
+func (b *bot) DumpCash(o *core.Obs) float64 {
+	n := 0
+	for _, m := range o.Mine {
+		if serves(o, m.ID, b.mainZone) {
+			u := pool(o, m.ID)
+			if m.Shelf > 0 && u > m.Shelf {
+				u = m.Shelf
+			}
+			n += u
+		}
+	}
+	return b.p.DumpCash * float64(b.dumpTicks(o)) * float64(n) * kit.AvgListed(o)
 }
 
 // dumpTicks: how long the dump lasts.
@@ -458,6 +479,11 @@ func (b *bot) price(o *core.Obs, m core.MyStore) (int64, bool) {
 	}
 	if p > base && ph == "dump" {
 		p = base
+	}
+	// short of units, the no-stockout floor never lifts us above the rivals: there our own price term
+	// turns negative, which costs more rating than a partial stockout
+	if q := b.RivalPrice(o); q > 0 && float64(p) > q {
+		p = int64(math.Floor(q))
 	}
 	if hi := int64(math.Ceil(r)) - 1; p > hi && hi >= 1 {
 		p = hi
