@@ -511,7 +511,8 @@ m3 x2, s1, s2, v2 x5), T=500, n=768 (tune#9148-9153):
 | gated vs ungated | +0.03 +- 0.04 | +0.03 +- 0.05 | 0 | | | | | |
 
 **#148** (top1SealedCap, off by default): card/148 @17a8a95 at its defaults is bit-identical to its merge base
-(main with #137 + #131 @0bc8b4d) in 70 of 70 episodes over the 35 rooms (score, rank, stores). It merged the
+(main with #137 + #131 @0bc8b4d) in 70 of 70 episodes over the 35 rooms (score, rank, stores), and with #131's
+parameters set to main's it is bit-identical to main before #131 (70 of 70). It merged the
 ungated #131 and needs a sync with main before review.
 
 ## 4. The full-compute tune (Phase C)
