@@ -63,7 +63,7 @@ timeout = "30m"
 setup   = "python3 arena/toolchain.py >/dev/null"
 cmd     = "python3 arena/gorun.py tune --out $LAB_OUTPUT_DIR/tuned.json --time-limit 3h40m"   # stops searching in time for the held-out judgement
 needs   = "cpu"
-cpus    = 16
+cpus    = 8                         # measured ~8.6 busy cores at 16 (#53); 8 avoids idle slots and fits laptop-cpu + 2-3x on bigger hosts
 mem     = "2G"                      # measured: 34 MB RSS at 16 workers (#53)
 timeout = "4h"
 #   lab submit <card> --run tune --grid generations=12 --grid episodes=64 --grid seed=1,2   (~1 h on 16 cores at max-ticks 600)
