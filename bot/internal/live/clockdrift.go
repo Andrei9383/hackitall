@@ -50,7 +50,10 @@ const (
 	driftMinRate = 0.002
 	// stepMatchMs: a jump down this close to a step size already confirmed is that step again.
 	stepMatchMs = 150
-	// stepSafetyMs: a step found by a Date header inside the round is applied this much short (bids early).
+	// stepSafetyMs: a step found by a Date header inside the round is applied this much short (bids early), by
+	// default (Clock.StepSafetyMs). 100 ms (the value measured on the real engine): never late in simulation with
+	// step sizes +-150 ms around the known one, landing ~340 ms before the deadline in those rounds; 50 ms lands
+	// ~290, also before the last broadcast poll at -250 ms, so it hides nothing more.
 	stepSafetyMs = 100
 	// unsteadyWindowMs: the Date-header bounds restarted (became inconsistent) within this window = the server
 	// clock is not steady; only then may few openings switch the model on (two agreeing pairs, or one rising
@@ -170,8 +173,9 @@ func (m *driftModel) open(t, off int64, unsteady bool) {
 	m.dateStep, m.anch, m.anchKind = false, nil, 0
 
 	// A confirmed step in the window keeps the model on (a stepped but steady clock: the old median would take
-	// ~8 rounds to follow a step).
-	if !m.on {
+	// ~8 rounds to follow a step), on an unsteady clock only: a real step makes the Date bounds restart, while two
+	// late OPEN events in a row on a steady clock would otherwise read as a step and make one bid late.
+	if !m.on && unsteady {
 		for _, x := range m.samples {
 			if m.stepSeen[x.t] {
 				m.on = true
@@ -244,10 +248,21 @@ func (c *Clock) observeDrift(sentMs, recvMs, lo, hi int64) {
 		m.dateStep = true
 		guess := hi // the true offset is at most hi: never later than the truth
 		if s, ok := m.knownStep(); ok {
-			guess = min(hi, max(lo, pred-s+stepSafetyMs))
+			guess = min(hi, max(lo, pred-s+c.stepSafety()))
 		}
 		m.anch, m.anchKind = &openSample{mid, guess - ow}, 2
 	}
+}
+
+// stepSafety is Clock.StepSafetyMs: 0 = the default, < 0 = none.
+func (c *Clock) stepSafety() int64 {
+	switch {
+	case c.StepSafetyMs < 0:
+		return 0
+	case c.StepSafetyMs == 0:
+		return stepSafetyMs
+	}
+	return c.StepSafetyMs
 }
 
 // DriftInfo is the drift model's state for the log: rate in ppm (45,000 = the server gains 45 ms per second),

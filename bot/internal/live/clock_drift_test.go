@@ -25,13 +25,25 @@ type sawClock struct {
 	step   float64 // ms stepped back every period (negative: stepped forward)
 	period float64 // local ms between steps (0 = never)
 	phase  float64 // local ms after t0 of the first step
+	vary   float64 // step k is step + vary x u_k, u_k a fixed pseudo-random number in [-1, 1]
 }
 
 func (s sawClock) at(t int64) int64 {
 	x := float64(t - s.t0)
 	off := s.base + s.rate*x
-	off -= s.step * float64(s.steps(x))
+	for k := range s.steps(x) {
+		off -= s.stepSize(k)
+	}
 	return t + int64(math.Round(off))
+}
+
+// stepSize is the size of step k (0-based).
+func (s sawClock) stepSize(k int) float64 {
+	if s.vary == 0 {
+		return s.step
+	}
+	u := math.Mod(math.Abs(math.Sin(float64(k)*12.9898+78.233)*43758.5453), 1) // fixed per k
+	return s.step + s.vary*(2*u-1)
 }
 
 // steps is the number of steps at or before x (local ms since t0).
@@ -63,6 +75,7 @@ type simCfg struct {
 	dates  bool                   // HTTP responses carry Date headers (leaderboard after each close, warm-up, bid)
 	target int64                  // the landing aimed at: lead = 1.5 x one-way + target (spice's hidden window)
 	seed   int64
+	lobby  int // lobby GETs (every 3 s) before the auction: 0 = 20 (a minute), < 0 = none (a restart mid-auction)
 }
 
 type roundOut struct {
@@ -94,9 +107,13 @@ func simulate(c *Clock, cfg simCfg) []roundOut {
 		srv := clk.at(sent + cfg.ow)
 		return sent, recv, time.UnixMilli(srv / 1000 * 1000)
 	}
-	if cfg.dates { // the lobby: the watchdog's GET /game/state every 3 s for a minute before the auction
-		for i := range 20 {
-			s, r, d := date(clk.t0 - 60_000 + int64(i)*3000 + int64(i%7)*41)
+	lobby := cfg.lobby
+	if lobby == 0 {
+		lobby = 20
+	}
+	if cfg.dates { // the lobby: the watchdog's GET /game/state every 3 s before the auction
+		for i := range max(lobby, 0) {
+			s, r, d := date(clk.t0 - int64(lobby)*3000 + int64(i)*3000 + int64(i%7)*41)
 			now = r
 			c.Observe(s, r, d)
 		}
@@ -395,6 +412,128 @@ func TestClockDriftReplayScrims(t *testing.T) {
 		// and makes the round before look early: one non-step round may be off by up to 100 ms.
 		if s.late > 0 || s.inBand+1 < s.nonStep || s.worstNonStep < -100 || s.worstNonStep > 100 {
 			t.Errorf("%s: %v\n%s", tc.name, s, strings.Join(s.lines, "\n"))
+		}
+	}
+}
+
+// Card #137: on a steady clock, two late OPEN events in a row (400 ms each) must not read as a confirmed step
+// (that would put one round's bid ~400 ms late); with a stepped clock (Date bounds restarting) the same pattern
+// is a step and the model follows it.
+func TestClockDriftTwoLateOpensSteady(t *testing.T) {
+	run := func(stepped bool) (*Clock, *Clock) {
+		newC, oldC := &Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500}, &Clock{NoDrift: true}
+		t0 := int64(1_796_000_000_000)
+		srvOff := int64(0) // server - local
+		for _, c := range []*Clock{newC, oldC} {
+			now := t0
+			c.nowFn = func() int64 { return now }
+			for k := 0; k < 12; k++ {
+				open := t0 + int64(k)*10_250
+				if stepped && k >= 6 {
+					srvOff = -400 // the server stepped back 400 ms before round 6
+				} else {
+					srvOff = 0
+				}
+				for i := 0; i < 4; i++ { // REST traffic during the round: Date headers on the server clock
+					sent := open + int64(i)*2_400 + 137
+					recv := sent + 20
+					now = recv
+					c.Observe(sent, recv, time.UnixMilli((sent+10+srvOff)/1000*1000).UTC())
+				}
+				recvOpen := open + openBroadcastLagMs + 10
+				if !stepped && (k == 6 || k == 7) {
+					recvOpen += 400 // two late OPEN events in a row
+				}
+				now = recvOpen
+				c.ObserveRoundOpen(open+srvOff+10_000, 10, time.UnixMilli(recvOpen))
+			}
+		}
+		return newC, oldC
+	}
+	newC, oldC := run(false)
+	if newC.DriftOn() {
+		t.Fatalf("steady clock, two late OPENs: the drift model switched on: %v", newC.DriftInfo())
+	}
+	if a, b := newC.Offset(), oldC.Offset(); a != b {
+		t.Fatalf("steady clock: offset %d, before card #137 %d", a, b)
+	}
+	newC, _ = run(true)
+	if !newC.DriftOn() {
+		t.Logf("stepped clock: model off (%v): the old estimate follows the step", newC.DriftInfo())
+	} else if off := newC.Offset(); off > -400+newC.oneWay()+50+60 {
+		t.Fatalf("stepped clock: offset %d does not follow the 400 ms step back (%v)", off, newC.DriftInfo())
+	}
+}
+
+// Card #137: a short lobby (0-12 s of Date headers before the auction, or a restart mid-auction) on the drifting
+// host. The first round has no fresh opening and the Date bounds have not shown the drift yet: its bid can be
+// late (known risk: start the bot a minute before the auction). From the second round on, never.
+func TestClockDriftShortLobby(t *testing.T) {
+	for _, lobby := range []int{-1, 1, 2, 4} {
+		first := 0
+		for seed := int64(1); seed <= 6; seed++ {
+			c := &Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500}
+			out := simulate(c, simCfg{clk: scrimSaw(0.045, 1400, 31_000), rounds: 10, ow: 20, jitter: lanStyleJitter,
+				dates: true, target: 175, seed: seed, lobby: lobby})
+			if out[0].margin <= 0 {
+				first++
+			}
+			if s := summarize(out, 1); s.late > 0 {
+				t.Errorf("lobby %d seed %d: %v\n%s", lobby, seed, s, strings.Join(s.lines, "\n"))
+			}
+		}
+		t.Logf("lobby %d: first round late in %d of 6 seeds, rounds 2-10 never", lobby, first)
+	}
+}
+
+// Card #137: the host steps its clock during the lobby too (every ~31 s, any phase). With a minute or more of
+// lobby, the first rounds' bids (before the model can decide) land early, never late: the estimate is never
+// below the newest Date header's upper bound while the Date bounds restart (the intersection lags a clock that
+// gains: without that floor, round 0 was late in 1-3 of 24 phases).
+func TestClockDriftLobbySteps(t *testing.T) {
+	for _, lobby := range []int{20, 30} {
+		for seed := int64(1); seed <= 24; seed++ {
+			clk := scrimSaw(0.045, 1400, 31_000)
+			clk.phase = float64(seed*1291%31000) - 6*31_000
+			clk.base += float64(seed * 97 % 1000)
+			c := &Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500}
+			out := simulate(c, simCfg{clk: clk, rounds: 6, ow: 20, jitter: lanStyleJitter, dates: true, target: 175,
+				seed: seed, lobby: lobby})
+			if s := summarize(out, 0); s.late > 0 {
+				t.Errorf("lobby %d s seed %d: %v\n%s", lobby*3, seed, s, strings.Join(s.lines, "\n"))
+			}
+		}
+	}
+}
+
+// Card #137: step sizes that vary around the known one (+-80 and +-150 ms; the scrimmage host's measured steps
+// spread about +-40 ms): with the default step safety (100 ms) no bid is late; a step caught by a Date header
+// lands its round's bid ~340 ms before the deadline.
+func TestClockDriftStepSizeVaries(t *testing.T) {
+	for _, vary := range []float64{80, 150} {
+		late, n, stepN, land, minLand := 0, 0, 0, int64(0), int64(1<<40)
+		for seed := int64(1); seed <= 12; seed++ {
+			clk := scrimSaw(0.045, 1450, 31_000)
+			clk.vary = vary
+			clk.phase += float64(seed * 2300 % 31000)
+			c := &Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500}
+			out := simulate(c, simCfg{clk: clk, rounds: 40, ow: 20, jitter: lanStyleJitter, dates: true, target: 175, seed: seed})
+			for _, r := range out[4:] {
+				n++
+				if r.margin <= 0 {
+					late++
+				}
+				if r.stepIn && r.aim-r.want < 400 { // a step inside the round, caught before the bid
+					stepN++
+					land += r.margin
+					minLand = min(minLand, r.margin)
+				}
+			}
+		}
+		t.Logf("step +-%.0f ms: %d late of %d; %d step rounds caught by a Date header: landing mean %d ms, min %d",
+			vary, late, n, stepN, land/int64(max(stepN, 1)), minLand)
+		if late > 0 {
+			t.Errorf("step +-%.0f ms: %d bids late", vary, late)
 		}
 	}
 }

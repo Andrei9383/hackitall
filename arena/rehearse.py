@@ -407,7 +407,7 @@ def saw_stats(bids: list[dict], zone_ms: int = 2000) -> dict:
     q = lambda f: zone[min(len(zone) - 1, int(f * len(zone)))] if zone else 0  # noqa: E731
     return {"bids": len(bids), "zone": len(zone), "host_late": sum(1 for b in bids if b["host_expired"]),
             "host_ok_refused": sum(1 for b in bids if not b["host_expired"] and b.get("refused") == "engine"
-                                   and b.get("code") == "ROUND_EXPIRED"),
+                                   and b.get("code") in ("ROUND_EXPIRED", "ROUND_CLOSED", "NO_OPEN_ROUND")),
             "p10": q(0.1), "p50": q(0.5), "p90": q(0.9), "min": zone[0] if zone else 0}
 
 
@@ -1098,9 +1098,32 @@ def main() -> int:
             metrics.update({f"saw_{k}_{tag}": v for k, v in ss.items()})
             print(f"[{m.label}] host clock: {ss}")
             (m.out / "saw_bids.json").write_text(json.dumps(m.proxy.saw_bids))
-            clock_opens = [r.get("data") for r in load_log(m.out / "bots" / m.us) if r.get("name") == "clock-open"]
-            if clock_opens:
-                print(f"[{m.label}] clock-open (last): {clock_opens[-1]}")
+            opens = [(r.get("t", 0), r.get("data") or {}) for r in load_log(m.out / "bots" / m.us) if r.get("name") == "clock-open"]
+            if opens:
+                print(f"[{m.label}] clock-open (last): {opens[-1][1]}")
+            # The bot's clock error at each bid: its estimate of the server clock when it sent the bid minus the
+            # host clock then (same machine: local = true time). > 0 = estimate ahead (early bids); the drift
+            # model runs --clock-drift-margin (50 ms) ahead on purpose.
+            sent_err = collections.defaultdict(list)
+            for r in load_log(m.out / "bots" / m.us):
+                if r.get("kind") == "action" and r.get("name") == "bid":
+                    d = r.get("data") or {}
+                    tm = d.get("timing") or {}
+                    if tm.get("sentMs") and tm.get("srvSentMs"):
+                        rid = (d.get("Action") or {}).get("Round")
+                        sent_err[rid].append(round(tm["srvSentMs"] - m.proxy.saw.h(tm["sentMs"])))
+            errs = [e for v in sent_err.values() for e in v]
+            if errs:
+                metrics[f"saw_clock_err_p50_{tag}"] = sorted(errs)[len(errs) // 2]
+                print(f"[{m.label}] clock error at our bids (estimate - host clock, ms): {sorted(errs)}")
+            for b in m.proxy.saw_bids:  # every bid, with the bot's clock state at its round's opening
+                st = next((d for t, d in reversed(opens) if t <= b["t"]), {})
+                ce = sent_err.get(b["round"]) or ["?"]
+                print(f"[{m.label}] saw-bid round {b['round']} margin {b['margin']} (now {b['margin_now']}, real "
+                      f"{b['real_margin']}) {b.get('refused', 'ok')} {b.get('code', '')} clock_err {ce} | clock r{st.get('round')} "
+                      f"model {st.get('model')} ppm {st.get('driftPpm')} pairs {st.get('pairs')} steps {st.get('steps')} "
+                      f"jump {st.get('jump')} pending {st.get('pending')} anch {st.get('anch')} restarts {st.get('restarts')} "
+                      f"rtt {st.get('rtt')} off {st.get('offset')}")
     if any(m.proxy.saw for m in matches):
         allb = [b for m in matches for b in m.proxy.saw_bids]
         metrics.update({f"saw_{k}": v for k, v in saw_stats(allb).items()})

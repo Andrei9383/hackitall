@@ -629,6 +629,15 @@ func DefaultParams() Params {
 		WhaleFlagFrac:    0,
 		WhaleFlagCapMult: 1.5,
 		LadderOrders:     48,
+		// I18 (card #139 gauntlet): ladder-sq-v2 on by default (= params/ladder-sq-v2.json): +2.41 % [1.55, 3.27]
+		// paired total score at T=500 over 30 rooms (3,404 episodes), no room loss.
+		LadderPrice:    2,
+		RivalCond:      2,
+		LadderFitFloor: 0.1,
+		LadderFitScope: 1,
+		// card #147: the ladder off on maps with fewer than 1.75 stores per house (card #139's sweep: I18 -1.5 % at
+		// 1.25, -1.7 % at 1.5, +0.4 % at 2.0, +2.8 %* at 3.0 stores per house; -2.7 %* on the 20-house scrim maps).
+		LadderMinSph: 1.75,
 
 		CostPremium:  1,
 		PremEvidence: false,
@@ -638,11 +647,13 @@ func DefaultParams() Params {
 		ScarceBusyPremium:  2,
 		ScarceMaxPremium:   6,
 
-		// card #142 scratch: #131 off by default (= main) so every opponent built on spice's defaults stays main's;
-		// the gauntlet switches it on per variant (bot/tune/gauntlet/variants/c131.json).
-		DomRatioLo:   2,
-		DomRatioHi:   4,
-		DomLeadRatio: 3, // card #131 gate (review #425); inert while DomFirstLeadMs is 0
+		DomLiftMax:     0.95, // card #131 (team/reports/trial/dominant-store.md): on by default
+		DomRatioLo:     1.25,
+		DomRatioHi:     4,
+		DomKeepRatio:   3,
+		DomFullBid:     true,
+		DomFirstLeadMs: 700,
+		DomLeadRatio:   3,
 
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
