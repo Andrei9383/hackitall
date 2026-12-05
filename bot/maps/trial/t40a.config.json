@@ -1,0 +1,35 @@
+{
+ "config": {
+  "playingTicks": 500,
+  "tickIntervalMs": 1000,
+  "auctionRoundDurationSeconds": 5,
+  "auctionPollIntervalMs": 250,
+  "auctionBidCooldownMs": 500,
+  "auctionMaxStoresPerTeam": 2,
+  "auctionMinBid": 1,
+  "auctionMaxBid": 1000000,
+  "startingBalance": 100000,
+  "contractCancelPenaltyPercent": 20,
+  "maxContractDurationFraction": 0.1,
+  "initialRating": 3.0,
+  "minRating": 0.5,
+  "maxRating": 5.0,
+  "demandPerCustomer": 1.5,
+  "fulfillmentTarget": 0.8,
+  "fulfillmentRewardScale": 0.02,
+  "stockoutPenaltyScale": 0.05,
+  "ratingDeltaScale": 0.05,
+  "demandElasticityK": 3.0,
+  "publicStoreVisibility": false,
+  "exposeQueuedDemand": false,
+  "auctionStrategy": "SEQUENTIAL"
+ },
+ "houses": 20,
+ "activeHouses": 19,
+ "source": {
+  "mapId": 4,
+  "mapName": "T Forty A",
+  "gameName": "Game 2 - Standard 40",
+  "competitionLabel": "Trial run"
+ }
+}

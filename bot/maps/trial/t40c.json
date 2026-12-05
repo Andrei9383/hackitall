@@ -1,0 +1,323 @@
+{
+ "name": "trial-t40c",
+ "stores": [
+  {
+   "name": "Ironwood Salt Shop II",
+   "shelfCapacity": 670
+  },
+  {
+   "name": "Mirage Water Market II",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Agave Trade Depot II",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Ashfall Water Market II",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Vulture Provision House II",
+   "shelfCapacity": 490
+  },
+  {
+   "name": "Dustveil Trading Post II",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Heat Haze Supply Counter II",
+   "shelfCapacity": 670
+  },
+  {
+   "name": "Eastgate Dry Goods II",
+   "shelfCapacity": 700
+  },
+  {
+   "name": "Falcon Exchange II",
+   "shelfCapacity": 390
+  },
+  {
+   "name": "Stillwater Supply Counter II",
+   "shelfCapacity": 390
+  },
+  {
+   "name": "Drywell Water Market II",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Brasswork Bazaar II",
+   "shelfCapacity": 490
+  },
+  {
+   "name": "Agave Bazaar II",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Dustveil Dry Goods II",
+   "shelfCapacity": 360
+  },
+  {
+   "name": "Stillwater Night Market II",
+   "shelfCapacity": 570
+  },
+  {
+   "name": "Falcon Night Market II",
+   "shelfCapacity": 700
+  },
+  {
+   "name": "Redrock Trading Post II",
+   "shelfCapacity": 670
+  },
+  {
+   "name": "Brasswork Outfitter II",
+   "shelfCapacity": 360
+  },
+  {
+   "name": "Lizard Spice Vault II",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Longshadow Trade Depot II",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Stillwater Caravan Market II",
+   "shelfCapacity": 360
+  },
+  {
+   "name": "Sage Trading Post II",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Ginger Night Market II",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Nomad Caravan Market II",
+   "shelfCapacity": 490
+  },
+  {
+   "name": "Thistle Trading Post II",
+   "shelfCapacity": 570
+  },
+  {
+   "name": "Ashfall Outfitter II",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Camel Caravan Market II",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "White Cliff Salt Shop II",
+   "shelfCapacity": 360
+  },
+  {
+   "name": "Fig Storehouse II",
+   "shelfCapacity": 670
+  },
+  {
+   "name": "Wayfarer Provision House II",
+   "shelfCapacity": 390
+  },
+  {
+   "name": "Scorpion Dry Goods II",
+   "shelfCapacity": 570
+  },
+  {
+   "name": "Ibex Outfitter II",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Brasswork Night Market II",
+   "shelfCapacity": 450
+  },
+  {
+   "name": "Cinder Trading Post II",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Longshadow Water Market II",
+   "shelfCapacity": 360
+  },
+  {
+   "name": "Myrrh Exchange II",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Basalt Waystation II",
+   "shelfCapacity": 570
+  },
+  {
+   "name": "Aloe Supply Counter II",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Lamplight Exchange II",
+   "shelfCapacity": 700
+  },
+  {
+   "name": "Sunbleach Supply Counter II",
+   "shelfCapacity": 700
+  }
+ ],
+ "zones": [
+  {
+   "name": "Dusk Gap",
+   "population": 670,
+   "stores": [
+    "Ironwood Salt Shop II",
+    "Heat Haze Supply Counter II",
+    "Redrock Trading Post II",
+    "Fig Storehouse II"
+   ]
+  },
+  {
+   "name": "Glass Terrace",
+   "population": 450,
+   "stores": [
+    "Agave Trade Depot II",
+    "Ashfall Water Market II",
+    "Ibex Outfitter II",
+    "Brasswork Night Market II"
+   ]
+  },
+  {
+   "name": "Tamarisk Ridge",
+   "population": 700,
+   "stores": [
+    "Eastgate Dry Goods II",
+    "Falcon Night Market II",
+    "Lamplight Exchange II",
+    "Sunbleach Supply Counter II"
+   ]
+  },
+  {
+   "name": "Dustveil Refuge",
+   "population": 360,
+   "stores": [
+    "Drywell Water Market II",
+    "Dustveil Dry Goods II",
+    "Brasswork Outfitter II",
+    "White Cliff Salt Shop II"
+   ]
+  },
+  {
+   "name": "Glass Flats",
+   "population": 600,
+   "stores": [
+    "Dustveil Trading Post II",
+    "Redrock Trading Post II",
+    "Ginger Night Market II",
+    "Camel Caravan Market II"
+   ]
+  },
+  {
+   "name": "Ember Basin",
+   "population": 650,
+   "stores": [
+    "Mirage Water Market II",
+    "Agave Bazaar II",
+    "Sage Trading Post II",
+    "Ashfall Outfitter II"
+   ]
+  },
+  {
+   "name": "Dustveil Mesa",
+   "population": 360,
+   "stores": [
+    "Stillwater Night Market II",
+    "Stillwater Caravan Market II",
+    "Scorpion Dry Goods II",
+    "Longshadow Water Market II"
+   ]
+  },
+  {
+   "name": "Sunwake Plateau",
+   "population": 430,
+   "stores": [
+    "Drywell Water Market II",
+    "Longshadow Trade Depot II",
+    "Cinder Trading Post II",
+    "Aloe Supply Counter II"
+   ]
+  },
+  {
+   "name": "Glass Wash",
+   "population": 490,
+   "stores": [
+    "Mirage Water Market II",
+    "Vulture Provision House II",
+    "Brasswork Bazaar II",
+    "Nomad Caravan Market II"
+   ]
+  },
+  {
+   "name": "Oryx Steps",
+   "population": 570,
+   "stores": [
+    "Stillwater Night Market II",
+    "Thistle Trading Post II",
+    "Scorpion Dry Goods II",
+    "Basalt Waystation II"
+   ]
+  },
+  {
+   "name": "Russet Cistern",
+   "population": 650,
+   "stores": [
+    "Lizard Spice Vault II",
+    "Myrrh Exchange II",
+    "Lamplight Exchange II"
+   ]
+  },
+  {
+   "name": "Tamarisk Basin",
+   "population": 390,
+   "stores": [
+    "Falcon Exchange II",
+    "Stillwater Supply Counter II",
+    "Wayfarer Provision House II",
+    "Brasswork Night Market II"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Saltglass Carriers II",
+   "pricePerUnit": 19,
+   "capacityPerTick": 1648
+  },
+  {
+   "name": "Farstrike Spice Company II",
+   "pricePerUnit": 25,
+   "capacityPerTick": 1417
+  },
+  {
+   "name": "Mirage Spice Company II",
+   "pricePerUnit": 26,
+   "capacityPerTick": 1666
+  },
+  {
+   "name": "Dunecrest Extraction Works II",
+   "pricePerUnit": 26,
+   "capacityPerTick": 1900
+  },
+  {
+   "name": "Stonewake Spice Company II",
+   "pricePerUnit": 21,
+   "capacityPerTick": 1412
+  },
+  {
+   "name": "Longhaul Spice Company II",
+   "pricePerUnit": 23,
+   "capacityPerTick": 2018
+  },
+  {
+   "name": "Brightwater Supply Cooperative II",
+   "pricePerUnit": 20,
+   "capacityPerTick": 1794
+  }
+ ]
+}

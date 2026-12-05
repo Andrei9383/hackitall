@@ -1,0 +1,280 @@
+{
+ "name": "trial-m2",
+ "stores": [
+  {
+   "name": "Redrock Dry Goods III",
+   "shelfCapacity": 3220
+  },
+  {
+   "name": "Mesquite Provision House III",
+   "shelfCapacity": 260
+  },
+  {
+   "name": "Highdune Caravan Market III",
+   "shelfCapacity": 240
+  },
+  {
+   "name": "Creosote Provision House III",
+   "shelfCapacity": 250
+  },
+  {
+   "name": "Thistle Waystation III",
+   "shelfCapacity": 360
+  },
+  {
+   "name": "Greystone Dry Goods III",
+   "shelfCapacity": 480
+  },
+  {
+   "name": "Mesquite Salt Shop III",
+   "shelfCapacity": 2930
+  },
+  {
+   "name": "Fig Provision House III",
+   "shelfCapacity": 110
+  },
+  {
+   "name": "Lamplight Market Hall III",
+   "shelfCapacity": 600
+  },
+  {
+   "name": "Falcon Bazaar III",
+   "shelfCapacity": 1750
+  },
+  {
+   "name": "Drywell Dry Goods III",
+   "shelfCapacity": 70
+  },
+  {
+   "name": "Greystone Storehouse III",
+   "shelfCapacity": 50
+  },
+  {
+   "name": "Thistle Caravan Market III",
+   "shelfCapacity": 2000
+  },
+  {
+   "name": "Goldsand Exchange III",
+   "shelfCapacity": 190
+  },
+  {
+   "name": "Smuggler Caravan Market III",
+   "shelfCapacity": 680
+  },
+  {
+   "name": "Drywell Night Market III",
+   "shelfCapacity": 430
+  },
+  {
+   "name": "Sage Supply Counter III",
+   "shelfCapacity": 580
+  },
+  {
+   "name": "Greystone Waystation III",
+   "shelfCapacity": 3180
+  },
+  {
+   "name": "Basalt Outfitter III",
+   "shelfCapacity": 610
+  },
+  {
+   "name": "Lowmarch Bazaar III",
+   "shelfCapacity": 350
+  },
+  {
+   "name": "White Cliff Storehouse III",
+   "shelfCapacity": 620
+  },
+  {
+   "name": "Smuggler Spice Vault III",
+   "shelfCapacity": 630
+  },
+  {
+   "name": "White Cliff Night Market III",
+   "shelfCapacity": 280
+  },
+  {
+   "name": "Aloe Dry Goods III",
+   "shelfCapacity": 720
+  },
+  {
+   "name": "Brasswork Storehouse III",
+   "shelfCapacity": 210
+  },
+  {
+   "name": "Redrock Waystation III",
+   "shelfCapacity": 960
+  },
+  {
+   "name": "Gazelle Night Market III",
+   "shelfCapacity": 280
+  },
+  {
+   "name": "Ibex Trade Depot III",
+   "shelfCapacity": 440
+  },
+  {
+   "name": "Lamplight Spice Vault III",
+   "shelfCapacity": 180
+  },
+  {
+   "name": "Drover Storehouse III",
+   "shelfCapacity": 270
+  },
+  {
+   "name": "Heat Haze Water Market III",
+   "shelfCapacity": 1200
+  },
+  {
+   "name": "Cedar Storehouse III",
+   "shelfCapacity": 70
+  },
+  {
+   "name": "Wayfarer Night Market III",
+   "shelfCapacity": 550
+  },
+  {
+   "name": "Tinker Storehouse III",
+   "shelfCapacity": 990
+  },
+  {
+   "name": "Pilgrim Salt Shop III",
+   "shelfCapacity": 200
+  },
+  {
+   "name": "Fennec Trade Depot III",
+   "shelfCapacity": 170
+  },
+  {
+   "name": "Sandfire Bazaar III",
+   "shelfCapacity": 30
+  },
+  {
+   "name": "Farwatch Market Hall III",
+   "shelfCapacity": 90
+  },
+  {
+   "name": "Nomad Storehouse III",
+   "shelfCapacity": 410
+  },
+  {
+   "name": "Sunstone Outfitter III",
+   "shelfCapacity": 500
+  }
+ ],
+ "zones": [
+  {
+   "name": "Moon Mesa II",
+   "population": 170,
+   "stores": [
+    "Creosote Provision House III",
+    "Thistle Waystation III",
+    "Greystone Dry Goods III",
+    "Lamplight Market Hall III",
+    "Gazelle Night Market III",
+    "Lamplight Spice Vault III"
+   ]
+  },
+  {
+   "name": "Kestrel Sink II",
+   "population": 310,
+   "stores": [
+    "Mesquite Provision House III",
+    "Lowmarch Bazaar III",
+    "White Cliff Storehouse III",
+    "Smuggler Spice Vault III",
+    "Redrock Waystation III",
+    "Drover Storehouse III"
+   ]
+  },
+  {
+   "name": "Sunwake Ridge II",
+   "population": 560,
+   "stores": [
+    "Falcon Bazaar III",
+    "Thistle Caravan Market III",
+    "Greystone Waystation III",
+    "Heat Haze Water Market III",
+    "Wayfarer Night Market III",
+    "Tinker Storehouse III"
+   ]
+  },
+  {
+   "name": "Sunwake Steps II",
+   "population": 80,
+   "stores": [
+    "Goldsand Exchange III",
+    "White Cliff Storehouse III",
+    "Cedar Storehouse III",
+    "Fennec Trade Depot III",
+    "Sandfire Bazaar III",
+    "Farwatch Market Hall III"
+   ]
+  },
+  {
+   "name": "Dustveil Terrace II",
+   "population": 200,
+   "stores": [
+    "Highdune Caravan Market III",
+    "Thistle Waystation III",
+    "Smuggler Caravan Market III",
+    "Basalt Outfitter III",
+    "Gazelle Night Market III",
+    "Sunstone Outfitter III"
+   ]
+  },
+  {
+   "name": "Flint Reach II",
+   "population": 130,
+   "stores": [
+    "Mesquite Salt Shop III",
+    "Drywell Night Market III",
+    "White Cliff Night Market III",
+    "Ibex Trade Depot III",
+    "Pilgrim Salt Shop III",
+    "Nomad Storehouse III"
+   ]
+  },
+  {
+   "name": "Dusk Hollow II",
+   "population": 1010,
+   "stores": [
+    "Redrock Dry Goods III",
+    "Mesquite Salt Shop III",
+    "Falcon Bazaar III",
+    "Sage Supply Counter III",
+    "Greystone Waystation III",
+    "Aloe Dry Goods III"
+   ]
+  },
+  {
+   "name": "Saffron Mesa II",
+   "population": 60,
+   "stores": [
+    "Fig Provision House III",
+    "Drywell Dry Goods III",
+    "Greystone Storehouse III",
+    "Brasswork Storehouse III",
+    "Drover Storehouse III",
+    "Cedar Storehouse III"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Glasswind Carriers IV",
+   "pricePerUnit": 5,
+   "capacityPerTick": 941
+  },
+  {
+   "name": "Stonewake Carriers IV",
+   "pricePerUnit": 1,
+   "capacityPerTick": 941
+  },
+  {
+   "name": "Longhaul Extraction Works IV",
+   "pricePerUnit": 7,
+   "capacityPerTick": 941
+  }
+ ]
+}

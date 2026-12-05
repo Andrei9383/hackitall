@@ -41,7 +41,7 @@ type Spec struct {
 	// (a store in NO zone is not in the game at all: GameService.resolveMapStores)
 	ShelfTicks   float64 // shelf ≈ this many ticks of the store's full demand (default 2)
 	ShelfJitter  float64 // ± fraction (default 0.25)
-	ShelfMode    string  // "demand" (default), "zonepop" (as Default: ≈ population of its largest zone), "flat" (= ShelfFlat), "inverse" (big shelves on small stores)
+	ShelfMode    string  // "demand" (default), "zonepop" (as Default: ≈ population of its largest zone), "zonepop-exact" (= it, as the trial maps), "flat" (= ShelfFlat), "inverse" (big shelves on small stores)
 	ShelfFlat    int
 	ShelfMin     int // default 200 (as Default's 220–440)
 	ShelfMax     int // default 600
@@ -55,7 +55,7 @@ type DrillGroup struct {
 	Price    float64 // base price per unit
 	PriceVar float64 // ± fraction
 	CapShare float64 // share of the total capacity (shares are normalized)
-	CapMode  string  // "price" (capacity ∝ price, as Default), "equal", "random"
+	CapMode  string  // "price" (capacity ∝ price, as Default), "equal", "random", "jitter" (1 ± 20 %, independent of price, as the trial maps)
 }
 
 // Organizer drills: 7 drills at 22 ± 20 %.
@@ -247,7 +247,7 @@ func BuildSpec(name string, s Spec, seed int64) core.MapDef {
 		switch s.ShelfMode {
 		case "flat":
 			v = float64(s.ShelfFlat)
-		case "zonepop":
+		case "zonepop", "zonepop-exact":
 			zp := 0
 			for _, z := range storeZones[min(st, s.Stores-1)] {
 				zp = max(zp, pops[z])
@@ -255,7 +255,11 @@ func BuildSpec(name string, s Spec, seed int64) core.MapDef {
 			if st >= s.Stores || zp == 0 { // junk store / only empty zones: looks like any other
 				zp = s.Population / max(1, nZones)
 			}
-			v = float64(zp) * (1 + 0.1*(2*rng.Float64()-1))
+			if s.ShelfMode == "zonepop" {
+				v = float64(zp) * (1 + 0.1*(2*rng.Float64()-1))
+			} else {
+				v = float64(zp)
+			}
 		}
 		shelf := int(math.Round(v))
 		if shelf >= 100 {
@@ -297,6 +301,8 @@ func addDrills(m *core.MapDef, rng *rand.Rand, names *namer, groups []DrillGroup
 				weights[i] = 1
 			case "random":
 				weights[i] = 0.2 + rng.Float64()
+			case "jitter":
+				weights[i] = 1 + 0.2*(2*rng.Float64()-1)
 			default:
 				weights[i] = float64(prices[i])
 			}
@@ -802,9 +808,9 @@ func finals40Maps() []SuiteMap {
 	}
 }
 
-// SuiteByName finds a suite entry.
+// SuiteByName finds a suite entry (the extra entries of trialEntries included).
 func SuiteByName(name string) (SuiteMap, bool) {
-	for _, e := range Suite() {
+	for _, e := range append(Suite(), trialEntries()...) {
 		if e.Name == name {
 			return e, true
 		}
@@ -812,12 +818,14 @@ func SuiteByName(name string) (SuiteMap, bool) {
 	return SuiteMap{}, false
 }
 
-// SelectSuite picks entries by "all", tags or names (comma-separated, mixed).
+// SelectSuite picks entries by "all", tags or names (comma-separated, mixed). "all" is Suite(); the trial
+// entries (trialEntries: tags trial, trial-default, trial-edge, trial-all, triallike) are only picked by name or tag.
 func SelectSuite(sel string) ([]SuiteMap, error) {
 	all := Suite()
 	if sel == "" || sel == "all" {
 		return all, nil
 	}
+	all = append(all, trialEntries()...)
 	var out []SuiteMap
 	seen := map[string]bool{}
 	for _, w := range strings.Split(sel, ",") {
