@@ -380,6 +380,12 @@ type Params struct {
 	// ladderPrices when ladderPrice is 0). Holds with any ladderPrice.
 	LadderFitFloor float64 `json:"ladderFitFloor"`
 	LadderFitScope int     `json:"ladderFitScope"`
+	// LadderMinSph > 0 (card #147): the whole ladder (LadderPrice, RivalCond, the fit) is off for a game whose map has
+	// fewer than LadderMinSph stores per house when the auction starts (stores / houses at the first auction call,
+	// from the map: nothing hardcoded), and spice plays auction v2 as with ladderPrice 0 and rivalCond 0. Card #139:
+	// with 20 houses on the 24-26-store scrim maps the ladder gives up the second store twice as often (-2.7 %).
+	// 0 = the ladder always plays.
+	LadderMinSph float64 `json:"ladderMinSph"`
 
 	// ---- supply premiums (card #95) ----
 
@@ -610,6 +616,15 @@ func DefaultParams() Params {
 		WhaleFlagFrac:    0,
 		WhaleFlagCapMult: 1.5,
 		LadderOrders:     48,
+		// I18 (card #139 gauntlet): ladder-sq-v2 on by default (= params/ladder-sq-v2.json): +2.41 % [1.55, 3.27]
+		// paired total score at T=500 over 30 rooms (3,404 episodes), no room loss.
+		LadderPrice:    2,
+		RivalCond:      2,
+		LadderFitFloor: 0.1,
+		LadderFitScope: 1,
+		// card #147: the ladder off on maps with fewer than 1.75 stores per house (card #139's sweep: I18 -1.5 % at
+		// 1.25, -1.7 % at 1.5, +0.4 % at 2.0, +2.8 %* at 3.0 stores per house; -2.7 %* on the 20-house scrim maps).
+		LadderMinSph: 1.75,
 
 		CostPremium:  1,
 		PremEvidence: false,
@@ -671,6 +686,7 @@ func (p Params) validate() error {
 		p.WhaleFlagFrac < 0, p.WhaleFlagFrac >= 1, p.WhaleFlagCapMult < 0, p.WhaleFlagMaxSnipe < 0, p.WhaleFlagMinSnipe < 0,
 		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7,
 		p.LadderFitFloor < 0, p.LadderFitFloor >= 1, math.IsNaN(p.LadderFitFloor), p.LadderFitScope < 0, p.LadderFitScope > 2,
+		p.LadderMinSph < 0, math.IsNaN(p.LadderMinSph),
 		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
 		math.IsNaN(p.TopLiftFrac),
 		p.DomLiftMax < 0, p.DomLiftMax > 1, math.IsNaN(p.DomLiftMax), p.DomRatioLo < 1, math.IsNaN(p.DomRatioLo),

@@ -9,8 +9,11 @@ import (
 
 func TestLadderFitFloorDefaultsOff(t *testing.T) {
 	p := DefaultParams()
-	if p.LadderFitFloor != 0 || p.LadderFitScope != 0 {
-		t.Fatalf("card #113 defaults: ladderFitFloor %v ladderFitScope %d", p.LadderFitFloor, p.LadderFitScope)
+	if p.LadderFitFloor != 0.1 || p.LadderFitScope != 1 { // I18 (card #139): ladder-sq-v2 is the default
+		t.Fatalf("defaults: ladderFitFloor %v ladderFitScope %d, want ladder-sq-v2's 0.1 / 1", p.LadderFitFloor, p.LadderFitScope)
+	}
+	if v2 := parseFile(t, "../../params/ladder-sq-v2.json"); v2 != p {
+		t.Fatal("ladder-sq-v2.json is not the defaults")
 	}
 	sq := parseFile(t, "../../params/ladder-sq.json")
 	if sq.LadderFitFloor != 0 || sq.LadderFitScope != 0 {
@@ -22,12 +25,12 @@ func TestLadderFitFloorDefaultsOff(t *testing.T) {
 			t.Errorf("%s must be refused", bad)
 		}
 	}
-	s := mustNew(t, `{"ladderPrice": 2, "rivalCond": 2}`)
+	s := mustNew(t, `{"ladderPrice": 2, "rivalCond": 2, "ladderFitFloor": 0, "ladderFitScope": 0}`)
 	if s.robustFit(true) || s.robustFit(false) {
 		t.Fatal("floor 0: the fit over every win applies everywhere")
 	}
 	// A scope without a floor changes nothing.
-	s = mustNew(t, `{"ladderPrice": 2, "rivalCond": 2, "ladderFitScope": 1}`)
+	s = mustNew(t, `{"ladderPrice": 2, "rivalCond": 2, "ladderFitFloor": 0, "ladderFitScope": 1}`)
 	if s.robustFit(true) || s.robustFit(false) {
 		t.Fatal("scope without a floor must be inert")
 	}
@@ -53,7 +56,7 @@ func pollutedWins(ppc float64) []ladderWin {
 }
 
 func TestLadderFitFloorDropsUncontested(t *testing.T) {
-	s := mustNew(t, `{"ladderPrice": 2, "rivalCond": 2, "ladderFitFloor": 0.1}`)
+	s := mustNew(t, `{"ladderPrice": 2, "rivalCond": 2, "ladderFitFloor": 0.1, "ladderFitScope": 0}`)
 	ld := s.ladderState()
 	ld.wins = pollutedWins(120)
 	st := ld.stats(0.1)
@@ -106,7 +109,7 @@ func TestLadderFitScope(t *testing.T) {
 // With fewer than 4 contested wins the robust fit is not used: auction v2's bid applies (ok = false), even
 // though the fit over every win (4+ wins with the leftovers) would be.
 func TestLadderFitFloorFewContestedWins(t *testing.T) {
-	s := mustNew(t, `{"ladderPrice": 2, "rivalCond": 2, "ladderFitFloor": 0.1}`)
+	s := mustNew(t, `{"ladderPrice": 2, "rivalCond": 2, "ladderFitFloor": 0.1, "ladderFitScope": 0}`)
 	ws := pollutedWins(120)
 	s.ladderState().wins = append(ws[:3:3], ws[8:]...)
 	if st := s.ladderState().stats(0.1); !st.fitOK || st.robOK || st.robN != 3 {
@@ -131,7 +134,7 @@ func TestLadderFitFloorDecisiveBid(t *testing.T) {
 		cap = s.bidCap(o, ix, &v, &o.Open[0])
 		return s.v2Amount(o, ix, &v, &o.Open[0], nil, 1, cap, 1), cap, rs[0].bid
 	}
-	rawAmt, rawCap, rawPred := amount(`{"ladderPrice": 2, "rivalCond": 2}`)
+	rawAmt, rawCap, rawPred := amount(`{"ladderPrice": 2, "rivalCond": 2, "ladderFitFloor": 0, "ladderFitScope": 0}`)
 	robAmt, robCap, robPred := amount(`{"ladderPrice": 2, "rivalCond": 2, "ladderFitFloor": 0.1, "ladderFitScope": 1}`)
 	if rawCap != robCap {
 		t.Errorf("scope 1 must leave the cap alone: %d vs %d", robCap, rawCap)
@@ -180,9 +183,9 @@ func TestLadderFitScopeWithoutWalk(t *testing.T) {
 		}
 		return true
 	}
-	raw := run(`{"rivalCond": 2}`)
-	s1 := run(`{"rivalCond": 2, "ladderFitFloor": 0.1, "ladderFitScope": 1}`)
-	s2 := run(`{"rivalCond": 2, "ladderFitFloor": 0.1, "ladderFitScope": 2}`)
+	raw := run(`{"ladderPrice": 0, "rivalCond": 2, "ladderFitFloor": 0, "ladderFitScope": 0}`)
+	s1 := run(`{"ladderPrice": 0, "rivalCond": 2, "ladderFitFloor": 0.1, "ladderFitScope": 1}`)
+	s2 := run(`{"ladderPrice": 0, "rivalCond": 2, "ladderFitFloor": 0.1, "ladderFitScope": 2}`)
 	if raw.amt != raw.other || raw.amt > 15_000 {
 		t.Fatalf("setup: floor 0 predicts %.0f / %.0f (want the same, far under the 30,000 market)", raw.amt, raw.other)
 	}
@@ -199,5 +202,23 @@ func TestLadderFitScopeWithoutWalk(t *testing.T) {
 	if s2.amt != raw.amt || math.Abs(s2.other-30_000) > 3_000 {
 		t.Errorf("scope 2 without the walk: decisive %.0f (want %.0f), alternative %.0f (want ~30,000)",
 			s2.amt, raw.amt, s2.other)
+	}
+}
+
+// Card #147 (I18, card #139's gauntlet): the defaults are ladder-sq-v2, field for field, and default.json says so.
+func TestI18DefaultsAreLadderSqV2(t *testing.T) {
+	p := DefaultParams()
+	v2 := parseFile(t, "../../params/ladder-sq-v2.json")
+	if p.LadderPrice != v2.LadderPrice || p.RivalCond != v2.RivalCond || p.LadderFitFloor != v2.LadderFitFloor ||
+		p.LadderFitScope != v2.LadderFitScope {
+		t.Fatalf("defaults ladderPrice %d rivalCond %d ladderFitFloor %v ladderFitScope %d, ladder-sq-v2 %d %d %v %d",
+			p.LadderPrice, p.RivalCond, p.LadderFitFloor, p.LadderFitScope,
+			v2.LadderPrice, v2.RivalCond, v2.LadderFitFloor, v2.LadderFitScope)
+	}
+	if p.LadderPrice != 2 || p.RivalCond != 2 || p.LadderFitFloor != 0.1 || p.LadderFitScope != 1 {
+		t.Fatalf("ladder-sq-v2 changed: %d %d %v %d", p.LadderPrice, p.RivalCond, p.LadderFitFloor, p.LadderFitScope)
+	}
+	if d := parseFile(t, "../../params/default.json"); d != p {
+		t.Fatal("default.json is not DefaultParams()")
 	}
 }
