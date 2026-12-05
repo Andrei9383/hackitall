@@ -235,10 +235,14 @@ func TestDockerfileCopiesOnlyLinkedPackages(t *testing.T) {
 	for _, line := range strings.Split(string(data), "\n") {
 		f := strings.Fields(line)
 		if len(f) == 3 && f[0] == "COPY" && f[1] != "go.mod" && !strings.HasPrefix(f[1], "--") {
-			if "./"+f[1] != f[2] {
+			src, ok := strings.CutSuffix(f[1], "/*.go")
+			if !ok {
+				t.Errorf("COPY %s: copy a package's own files (dir/*.go), never a whole directory (subpackages would come too)", f[1])
+			}
+			if "./"+src+"/" != f[2] {
 				t.Errorf("COPY %s %s: the target must mirror the source", f[1], f[2])
 			}
-			got[f[1]] = true
+			got[src] = true
 		}
 	}
 	for p := range want {

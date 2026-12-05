@@ -58,9 +58,14 @@ func TestStreamReconnectsAndHeaders(t *testing.T) {
 	out := make(chan event, 8)
 	go a.stream(ctx, out, 8, 20*time.Second)
 	var got []string
+	opens := 0
 	for len(got) < 2 {
 		select {
 		case ev := <-out:
+			if ev.conn { // the (re)connect marker the driver uses to fetch the map and a snapshot again
+				opens++
+				continue
+			}
 			got = append(got, string(ev.data))
 		case msg := <-bad:
 			t.Fatal(msg)
@@ -69,8 +74,8 @@ func TestStreamReconnectsAndHeaders(t *testing.T) {
 		}
 	}
 	cancel()
-	if conns.Load() < 2 || !strings.Contains(got[1], `"tick":2`) {
-		t.Fatalf("no reconnect: %v", got)
+	if conns.Load() < 2 || !strings.Contains(got[1], `"tick":2`) || opens < 2 {
+		t.Fatalf("no reconnect: %v (%d connect markers)", got, opens)
 	}
 	select {
 	case msg := <-bad:

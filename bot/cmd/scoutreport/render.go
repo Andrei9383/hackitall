@@ -97,7 +97,7 @@ func (r *Room) lastTick() int64 {
 
 func (r *Room) profile(name string) *Profile {
 	t := r.team(name)
-	p := &Profile{Name: name, Display: t.Display, Us: name == r.Me && r.Me != "", Class: t.Class, FirstBuy: -1}
+	p := &Profile{Name: name, Display: t.Display, Us: r.us(name), Class: t.Class, FirstBuy: -1}
 	// auction
 	for _, ro := range r.Rounds {
 		var mine []BidObs
@@ -296,10 +296,19 @@ func (r *Room) Render() string {
 	w("# Scout report: %s\n\n", title)
 	w("Recorder mode **%s**%s; %d records (%d unreadable), %.0f s, %d stream connection(s); %d auction rounds, %d PLAYING ticks seen; starting cash %s, auction poll %d ms.\n\n",
 		r.Mode, func() string {
-			if r.Me != "" {
-				return ", we were " + r.Me
+			var ours []string
+			for n := range r.Ours {
+				ours = append(ours, n)
 			}
-			return ""
+			sort.Strings(ours)
+			s := ""
+			if r.Logs > 1 {
+				s = fmt.Sprintf(", %d seat logs merged", r.Logs)
+			}
+			if len(ours) > 0 {
+				s += ", we were " + strings.Join(ours, ", ")
+			}
+			return s
 		}(), r.Records, r.Bad, float64(r.SpanMs)/1000, r.Reconnects, len(r.Rounds), len(r.Ticks), k(r.Start), r.PollMs)
 	w("Visible to this viewer: rivals' prices **%v**, rivals' stock **%v**, store revenue **%v**, drill links **%v**, queued demand **%v**.",
 		r.Visible.Prices, r.Visible.Inventory, r.Visible.Revenue, r.Visible.Suppliers, r.Visible.Queued)
@@ -307,6 +316,7 @@ func (r *Room) Render() string {
 		w(" Contract duration cap %d ticks (game ≈ %d ticks).", r.DurCap, r.DurCap*10)
 	}
 	w("\n\n")
+	r.renderReads(&b)
 
 	w("## Room summary\n\n")
 	w("| # | house | stores won (round/of, price) | final score | rev/tick (last ¼) | contract buys (n, median, first tick) | flags |\n")
@@ -333,6 +343,8 @@ func (r *Room) Render() string {
 	}
 	w("\n")
 	r.renderAuction(&b)
+	r.renderProbes(&b)
+	r.renderLinks(&b)
 	for _, p := range ps {
 		r.renderTeam(&b, p)
 	}
@@ -564,7 +576,18 @@ func (r *Room) storeLine(s *StoreInfo, owner string) string {
 		if s.Shelf > 0 {
 			fill = fmt.Sprintf(" (%.0f%% of the shelf)", 100*mean(xs)/float64(s.Shelf))
 		}
-		parts = append(parts, fmt.Sprintf("stock mean %.0f%s, empty at %d of %d snapshots", mean(xs), fill, zero, len(xs)))
+		var st []int64
+		for tk := range s.Stock {
+			st = append(st, tk)
+		}
+		sort.Slice(st, func(i, j int) bool { return st[i] < st[j] })
+		var seq []string
+		for i, tk := range st { // at most 12 points, evenly spread
+			if len(st) <= 12 || i*12/len(st) != (i-1)*12/len(st) {
+				seq = append(seq, fmt.Sprintf("t%d:%d", tk, s.Stock[tk]))
+			}
+		}
+		parts = append(parts, fmt.Sprintf("stock mean %.0f%s, empty at %d of %d snapshots [%s]", mean(xs), fill, zero, len(xs), strings.Join(seq, " ")))
 	}
 	if len(parts) == 0 {
 		return "no per-store data"
