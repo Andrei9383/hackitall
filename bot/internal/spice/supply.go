@@ -1004,12 +1004,9 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 			if pl.shelf > 0 {
 				buffer = math.Min(buffer, math.Max(0, float64(pl.shelf)-qHat-2))
 			}
-			margin := s.p.SupplyMargin
-			if stockAfter >= buffer {
-				margin = 0 // stop adding +5% chronic surplus once the shelf is already buffered
-			}
-			// Drain excess above 1*buffer (not 2*buffer, which is unreachable whenever shelf <= 3*q).
-			target := qHat*(1+margin) - math.Max(0, stockAfter-buffer)/s.p.BufferAdjustTicks
+			// No chronic +5% SupplyMargin on long contracts (the short buf contract tops up lean shelves);
+			// drain excess above 1*buffer (not 2*buffer, which is unreachable whenever shelf <= 3*q).
+			target := qHat - math.Max(0, stockAfter-buffer)/s.p.BufferAdjustTicks
 			need = int(math.Ceil(target)) - flow2
 			buf = int(math.Ceil(buffer - stockAfter))
 			if extra := flow2 + maxInt(need, 0) - int(math.Ceil(qHat)); extra > 0 {

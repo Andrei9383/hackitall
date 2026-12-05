@@ -576,8 +576,9 @@ func TestTickZeroProbeThenFirstContracts(t *testing.T) {
 	s := mustNew(t, "")
 	o := world()
 	o.Balance = 60_000
-	own(o, 1, 0, 133, 2, 3)
-	own(o, 4, 0, 133, 5)
+	// Empty shelves carry the empty-shelf shield since the auction (ZeroStockMaxShield: the highest legal price).
+	own(o, 1, 0, maxLegalPrice, 2, 3)
+	own(o, 4, 0, maxLegalPrice, 5)
 	acts, _ := s.Act(o)
 	signs := kinds(acts, core.Sign)
 	if len(signs) != 1 || signs[0].Dur != probeDur || signs[0].Qty != 1 || signs[0].Tag != probeTag ||
@@ -715,6 +716,7 @@ func TestNoContractPastTheEndOfTheGame(t *testing.T) {
 				params = ""
 			}
 			s := mustNew(t, params)
+			s.m.ticksHinted = true // the operator's hint: 50 is the real length, not "10 x the cap"
 			o := world()
 			o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = tc.tick, 5, 50
 			own(o, 1, 0, 45, 2, 3)
@@ -1148,7 +1150,9 @@ func TestPriceSentOnlyWhenItChanges(t *testing.T) {
 	if acts, _ := s.Act(o); len(kinds(acts, core.SetPrice)) != 0 {
 		t.Fatalf("repeat after acceptance: %v", acts)
 	}
+	// Some units sold (a zero-sale tick at a confirmed selling price would rightly cap the reservation price).
 	o.Results, o.Why, o.Tick = nil, core.WhyTick, 21
+	o.Mine[0].Stock = 470
 	if acts, _ := s.Act(o); len(kinds(acts, core.SetPrice)) != 0 {
 		t.Fatalf("same price next tick: %v", acts)
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 
 	"hackitall/bot/internal/core"
 )
@@ -237,6 +238,38 @@ type Params struct {
 	// QueuedVisibility: when the game exposes the demand queued at each drill, a drill with a queue is
 	// contested (busy premium) and its queued units are not counted as free capacity.
 	QueuedVisibility bool `json:"queuedVisibility"`
+
+	// ---- pricing & world model v2 (card #59) ----
+
+	// N1: a game length that is only an estimate (no hint, or the drivers' "10 x the duration cap") never makes
+	// a tick the last one (no stock dump, shield kept), and once play runs past it the horizon expands.
+	SoftHiddenHorizon bool `json:"softHiddenHorizon"`
+	// At the rating cap (or floor) a rating that did not move is a censored measurement: it still bounds the
+	// zone average from below (cap) or above (floor); the rivals' average is moved toward that bound.
+	CensoredRatingUpdate bool `json:"censoredRatingUpdate"`
+	// At the rating cap a small price-induced dip (everyone served) is valued as the area of its refill,
+	// gain^2 / (2 x drift), not gain x horizon (never worse than linear; stockouts stay linear).
+	AsymCapDip bool `json:"asymCapDip"`
+	// N5: our own stores in a shared zone are not rivals: the reputation value counts only customers taken
+	// from other houses, the zone average includes our other store's price, and stores sharing a zone are
+	// priced jointly (coordinate descent on the sum of their scores).
+	JointOwnZones bool `json:"jointOwnZones"`
+	// An empty shelf is priced at 1,000,000 (nobody willing whatever k is: no stockout rating hit).
+	ZeroStockMaxShield bool `json:"zeroStockMaxShield"`
+	// Rivals' public prices (when the game shows them) set the zone average directly.
+	UsePublicPrice bool `json:"usePublicPrice"`
+	// A zero-sale tick at a selling price caps the reservation price at that price; a confirmed stockout
+	// rating drop is inverted to the real willing demand (dpc raised) and followed by one upward probe.
+	StockoutInvertCal bool `json:"stockoutInvertCal"`
+	// N4: the rating scales are calibrated from every store's public rating (tick-1 drops = stockout penalty,
+	// monopolies' rises = fulfillment reward) and rivals' prices are inferred from their revenue.
+	PublicCalibrate bool `json:"publicCalibrate"`
+	// N6: at the rating cap, step the price up toward the edge of the free band (+1 a tick while the rating
+	// stays pinned), lock on the measured edge after a dip.
+	EdgeRiding bool `json:"edgeRiding"`
+	// Weight of the rivals' rating loss (our lower price drags their zone average down) counted as our own
+	// rating gain, converted through the customer split; 0 = off.
+	RivalDrainWeight float64 `json:"rivalDrainWeight"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -337,6 +370,17 @@ func DefaultParams() Params {
 		ExactQueueCancel:     false,
 		SoftEndgame:          false,
 		QueuedVisibility:     true,
+
+		SoftHiddenHorizon:    true,
+		CensoredRatingUpdate: true,
+		AsymCapDip:           true,
+		JointOwnZones:        true,
+		ZeroStockMaxShield:   true,
+		UsePublicPrice:       true,
+		StockoutInvertCal:    false,
+		PublicCalibrate:      false,
+		EdgeRiding:           false,
+		RivalDrainWeight:     0,
 	}
 }
 
@@ -371,7 +415,8 @@ func (p Params) validate() error {
 		p.GuardEndReserve < 0, p.GuardLossLimit < 0,
 		p.HiddenTargetMs < 0, p.HiddenTargetMs > 2000, p.AuctionHorizon <= 0, p.SealedBidSigma <= 0,
 		p.WinProbPrior <= 0, p.WinProbPrior > 1,
-		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1:
+		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
+		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight):
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil
