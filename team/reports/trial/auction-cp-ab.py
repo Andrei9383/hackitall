@@ -50,6 +50,11 @@ from baseline import MIXES  # noqa: E402
 T95 = [(1, 12.71), (2, 4.30), (3, 3.18), (4, 2.78), (5, 2.57), (8, 2.31), (10, 2.23), (15, 2.13), (20, 2.09),
        (30, 2.04), (60, 2.00), (120, 1.98)]
 COUNTERS = ("aguard_toplift", "aguard_slot2fill", "aguard_cpartner")
+# Named variant lists (--variants may be one of these names): slow rooms split over two runs, spice in both.
+VSETS = {
+    "lift-cp": "spice,spice@params/c100-lift75.json,spice@params/c135-cp.json",
+    "fill-all": "spice,spice@params/c135-fill.json,spice@params/c135-all.json",
+}
 TRIAL_ZOO11 = ("trial-ph-bench:1+trial-ph-sniper:1+trial-ph-ladder:1+ra7van-trial:2+trial-diana:2+trial-regular:1+"
                "trial-teamd:1+trial-teame:1+trial-apex:1")
 SCRIM_S1 = "trial-andrei:3+trial-moto2:1+trial-moto1:1+trial-regular:3+trial-teamd:1+trial-ph-weak:1+idle:1"
@@ -138,7 +143,7 @@ def main() -> int:
     ap.add_argument("--league-bin", default="")
     a = ap.parse_args()
 
-    variants = a.variants.split(",")
+    variants = VSETS.get(a.variants, a.variants).split(",")
     cells = [c if c not in NAMED else f"{c}={NAMED[c]}" for c in a.cells.split(",")]
     ticks = [int(t) for t in a.ticks.split(",")]
     exe = Path(a.league_bin) if a.league_bin else toolchain.build_go(
