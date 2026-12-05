@@ -19,6 +19,7 @@
   "monopolyBonus": 0.0,
   "snipeRTTMult": 1.5,
   "snipeFailsafeN": 2,
+  "snipeMissWindow": 6,
   "guardSlotPanic": true,
   "guardSlotMargin": 2,
   "guardFailsafeRounds": 3,
