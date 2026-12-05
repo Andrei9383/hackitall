@@ -22,6 +22,7 @@ type bidState struct {
 	ok       bool  // the server accepted it
 	dead     bool  // the server told us this round is over for us
 	early    bool  // the insurance bid was used
+	snipe    bool  // card #137: the in-flight bid was sent in its snipe window (its result tells our timing)
 	retries  int   // network / rate-limit retries in a row
 
 	flagged      bool // card #96: the whale flag was sent on this round
@@ -712,7 +713,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 				}
 				acts = append(acts, core.Action{Kind: core.Bid, Round: r.ID, Amount: flag, Tag: "flag"})
 				b.amount, b.highAt, b.sentAtMs, b.endsAtMs = flag, r.HighBid, now, r.EndsAtMs
-				b.pending, b.ok, b.flagged = true, false, true
+				b.pending, b.ok, b.flagged, b.snipe = true, false, true, false
 				setWake(fire) // outbid before our snipe time: the normal snipe still comes
 				s.nextBidMs = now + cool
 				s.rep["bids"]++
@@ -768,7 +769,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		}
 		acts = append(acts, core.Action{Kind: core.Bid, Round: r.ID, Amount: amount, Tag: "bid"})
 		b.amount, b.highAt, b.sentAtMs, b.endsAtMs = amount, r.HighBid, now, r.EndsAtMs
-		b.pending, b.ok = true, false
+		b.pending, b.ok, b.snipe = true, false, r.EndsAtMs > 0 && now >= fire
 		if b.flagged {
 			b.flagFollowed = true // card #96
 		}
@@ -815,7 +816,7 @@ func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 	}
 	if r.OK {
 		b.ok, b.retries, b.lowHits = true, 0, 0
-		s.snipeMisses = 0
+		s.snipeHit(b)
 		return
 	}
 	b.ok = false
@@ -848,10 +849,10 @@ func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 		}
 	case "ALREADY_LEADING":
 		b.ok = true
-		s.snipeMisses = 0
+		s.snipeHit(b)
 	case "ROUND_EXPIRED", "NO_OPEN_ROUND", "ROUND_CLOSED":
 		b.dead = true
-		s.snipeMisses++
+		s.snipeMiss()
 		s.rep["snipe_expired"]++
 		if len(s.net.rtt) <= 1 {
 			s.rep["snipe_expired_first"]++ // sent before any bid RTT was known (this result is the first)

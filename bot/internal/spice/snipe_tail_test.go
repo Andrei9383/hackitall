@@ -223,3 +223,71 @@ func TestTailLeadPollPeriod(t *testing.T) {
 		t.Errorf("period change: period %.0f, den %.0f, n %d: sums not restarted", s.net.period, s.net.den, s.net.n)
 	}
 }
+
+// Card #137: with SnipeMissWindow, accepted bids sent before their snipe window do not clear late misses; the
+// failsafe counts the misses among the last SnipeMissWindow snipe results (here 2 of the last 6).
+func TestSnipeMissWindow(t *testing.T) {
+	o := auctionWorld()
+	o.Set.RoundSeconds = 10
+	res := func(s *Spice, id int64, snipe bool, code string) {
+		s.bids[id] = &bidState{sentAtMs: 1000, endsAtMs: 10_000, pending: true, amount: 500, snipe: snipe}
+		o.NowMs = 1040
+		s.bidResult(o, core.Result{Action: core.Action{Kind: core.Bid, Round: id}, OK: code == "", Code: code})
+	}
+	s := mustNew(t, "")
+	if s.p.SnipeMissWindow != 6 {
+		t.Fatalf("default snipeMissWindow %d, want 6", s.p.SnipeMissWindow)
+	}
+	ref := mustNew(t, "") // the lead without misses, after the same 40 ms bid RTTs
+	res(ref, 99, true, "")
+	base := ref.hiddenSnipeLead(o)
+	// The scrimmage pattern: late, early bid OK, late, early bid OK: the failsafe now fires.
+	res(s, 1, true, "ROUND_EXPIRED")
+	res(s, 2, false, "")
+	res(s, 3, true, "ROUND_EXPIRED")
+	res(s, 4, false, "")
+	if s.snipeMisses != 2 || s.hiddenSnipeLead(o) != base+150 {
+		t.Fatalf("misses %d lead %d, want 2 and %d", s.snipeMisses, s.hiddenSnipeLead(o), base+150)
+	}
+	// One snipe on time keeps them (2 of the last 3); four more push the first miss out of the window.
+	res(s, 5, true, "")
+	if s.snipeMisses != 2 {
+		t.Fatalf("a snipe on time cleared the window: misses %d", s.snipeMisses)
+	}
+	for id := int64(6); id <= 9; id++ {
+		res(s, id, true, "")
+	}
+	if s.snipeMisses != 1 || s.hiddenSnipeLead(o) != base {
+		t.Fatalf("after 5 snipes on time: misses %d lead %d, want 1 and %d", s.snipeMisses, s.hiddenSnipeLead(o), base)
+	}
+	// Window 0: as before card #137 (any accepted bid clears the consecutive misses).
+	s = mustNew(t, `{"snipeMissWindow": 0}`)
+	res(s, 1, true, "ROUND_EXPIRED")
+	res(s, 2, false, "")
+	res(s, 3, true, "ROUND_EXPIRED")
+	if s.snipeMisses != 1 {
+		t.Fatalf("window 0: misses %d, want 1", s.snipeMisses)
+	}
+}
+
+// Card #137: the bid sent at the snipe time is marked as a snipe; the insurance bid is not.
+func TestSnipeMarked(t *testing.T) {
+	s := mustNew(t, `{"earlyBidFrac": 0.3}`)
+	o := auctionWorld()
+	o.Set.RoundSeconds = 10
+	o.Why = core.WhyAuction
+	end := int64(2_000_000)
+	o.Open = []core.Round{{ID: 7, StoreID: o.Stores[0].ID, EndsAtMs: end, Open: true}}
+	o.NowMs = end - 9_000
+	acts, _ := s.Act(o)
+	if b := s.bids[7]; len(acts) == 0 || b == nil || !b.pending || b.snipe {
+		t.Fatalf("insurance bid: acts %v state %+v", acts, s.bids[7])
+	}
+	s.bidResult(o, core.Result{Action: core.Action{Kind: core.Bid, Round: 7}, OK: true})
+	o.NowMs = end - 100
+	o.Open[0].HighBid, o.Open[0].Leader = s.bids[7].amount+50, "rival"
+	acts, _ = s.Act(o)
+	if b := s.bids[7]; len(acts) == 0 || !b.pending || !b.snipe {
+		t.Fatalf("snipe: acts %v state %+v", acts, s.bids[7])
+	}
+}

@@ -430,7 +430,7 @@ func (r *Room) PriceReactions(w *Window) []PriceReaction {
 // DrillReaction is one rival's inferred buying around a drill window.
 type DrillReaction struct {
 	House    string
-	Buys     [3]int
+	Buys     [3]int // buy ticks
 	Spent    [3]int64
 	FirstBuy int64 // ticks after the window opened of its first buy in it, -1 = none
 	Refunds  [3]int64
@@ -577,8 +577,8 @@ func (r *Room) renderProbes(b *strings.Builder) {
 		case "drill":
 			w("### Drill window: %s bought the spare capacity of %s, ticks %d..%d (%d contracts, %d units/tick in all)\n\n",
 				win.House, win.DrillName, win.Start, win.End-1, win.Corners, win.Units)
-			w("Inferred prepayments per rival, before / during / after (each as long as the window):\n\n")
-			w("| rival | buys | spent | refunds | first buy in the window |\n|---|---|---|---|---|\n")
+			w("Inferred prepayments per rival, before / during / after (each as long as the window); buy ticks are ticks with a net cash drop (not contracts), net refunds a lower bound:\n\n")
+			w("| rival | buy ticks | spent (net) | net refunds | first buy tick in the window |\n|---|---|---|---|---|\n")
 			for _, x := range r.DrillReactions(win) {
 				first := "-"
 				if x.FirstBuy >= 0 {
