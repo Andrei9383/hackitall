@@ -93,6 +93,14 @@ type Params struct {
 	SupPremiumAdapt      bool    // thermostat on the supplier premium from the stuck rate
 	SupPremiumMax        float64 // bound of the adapted premium (0 = 0.5)
 	SupContestedDuration float64 // fraction of the duration to prepay at contested suppliers (0 = off)
+	// 70e0c2c (card #145, v4.go)
+	SupBufferAdapt bool    // per store thermostat: empty shelf -> TargetBuffer x1.15, shelf 80 % full -> x0.85 (0.5x..2.5x)
+	SupCashAdapt   bool    // thermostat: raise the stock cash share while cash blocks orders for empty shelves
+	AucReactive    bool    // not ported (params/reactive.json only; COMPETE.md never names it)
+	PosAdapt       bool    // leaderboard dial: outside the top 3 and far behind -> chase; safely top 3 -> safe
+	PosChaseCut    float64 // chase mode price cut (0 = 0.04)
+	CodeV4         bool    // ours: the code-only changes of 95449f0 (SupFreeShare claims the supplier for the tick;
+	// every supplier contested while the stuck rate > 15 %), so the older names keep their behaviour
 
 	// Pricing (Ana, b0f2f92 params.go:95-104)
 	PrcDamped          bool
@@ -173,6 +181,19 @@ var clodOnJSON []byte
 //
 //go:embed competition.json
 var competitionJSON []byte
+
+// competitionV4JSON is their params/competition.json at 70e0c2c (= anti-queue-reserve.json: their night2e league,
+// mean rank 5.6 vs 14.7 for two-phase-fix); adaptiveV4JSON their params/adaptive.json (COMPETE.md's between-games
+// switch for empty shelves / stuck orders); codeV4JSON is ours (CodeV4 on).
+//
+//go:embed competition-v4.json
+var competitionV4JSON []byte
+
+//go:embed adaptive-v4.json
+var adaptiveV4JSON []byte
+
+//go:embed code-v4.json
+var codeV4JSON []byte
 
 // loopJSON is params/clod-short-contested.json on branch feat/claudiu-loop (7817d47): the kept candidate of
 // their LOOP-LOG.md batch 3 (every anti-queue flag on, SupContestedDuration 0.5).
