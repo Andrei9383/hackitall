@@ -64,7 +64,7 @@ func TestFinalsRooms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rooms) != 5*2*3 {
+	if len(rooms) != 6*2*3 {
 		t.Fatalf("%d rooms", len(rooms))
 	}
 	train, err := makeEpisodes(rooms, 120, 7, 600, false, 4)
@@ -124,7 +124,7 @@ func TestHoldoutStrategiesFromLineups(t *testing.T) {
 			t.Fatalf("%s still has it: %s", r.Name, r.Lineup)
 		}
 	}
-	if len(rooms) != 30 { // h2h-opus2 keeps its 9 spice
+	if len(rooms) != 36 { // h2h-opus2 keeps its 9 spice
 		t.Fatalf("%d rooms", len(rooms))
 	}
 }
