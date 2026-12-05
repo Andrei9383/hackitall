@@ -13,7 +13,7 @@ won by Team B 1 "ph0en1x 1" (2,549,885 against 2,453,305).
 2. **Rank is decided at the auction** (MEASURED): score ~ store customers alone has R2 0.80 / 0.77; 1 sd of customers = +439k / +546k, of margin +171k / +179k; both winners rank 14th of 16 and 12th of 17 on profit per customer. Stores return 21-37x their price; the spread of bids (sd 20.5k) is 1 % of the mean score. Change: treat every auction parameter as "customers per coin", never save cash (already so in v2). Confidence high.
 3. **Top stores sold early cost more than `spice` will pay; the same stores sold late cost half** (MEASURED): two-zone stores 57.7k -> 33.9k (g2) and 61.8k -> 21.1k (g3) from first to second half; a 43.3k bid (`firstStoreBudgetFrac` 0.50) wins 0 of 6 early two-zone stores, 7 of 9 late ones. MODELLED replay of a 21st house: cap 0.5 + discipline = 610 customers in g2 (best of the room; winner had 545) and 449 in g3 (4th; winner 542). Change: keep `firstStoreBudgetFrac` 0.50 and `guardDiscipline`; set `topLiftFrac` 0.65-0.75 (`auction_rush.go` `topLift`, now 0; `bot/params/c100-lift.json` and `c100-lift75.json` exist): g2 unchanged, g3 449 -> 465 (518 at 0.75-0.8 if the outbid house does not re-raise; a cap >= 0.9 drops g2 to 420). Gain 0 to +4 % score (+15 % best case). Confidence low-medium (2 sales, no cascade). Check: `league --suite trial` (#128) with rival bids at trial levels, `topLiftFrac` 0 / 0.65 / 0.75, 16 seeds, total score.
 4. **Our sim's room under-bids and leaves the cheap drill free** (MEASURED vs the #128 sim runs): real winning bids mean 29.8k / 33.6k, max 70.4k / 78.7k, ph0en1x houses put 55-79 % of cash on store 1; the sim's field pays 23k mean, ~50k max, and lets `spice` buy for 43k + 40k the stores that really went for 70.4k and 55.2k. Real cheapest drills are 94-98 % used. Change: add these bid levels and a cheap-drill squatter (Razvan: +1, 50 ticks) to the zoo before trusting any auction or supply A/B (#82 and #100 were measured against the softer room). Confidence high that the gap exists.
-5. **The static monopoly price loses 19-32 % here; undercut-to-the-cap then raise is right and `spice` already does it** (MODELLED single-store replays, rivals at recorded prices): constant (R+c)/2 = -19 % / -32 %; 15 % under the zone average until rating 5, then +4 % = +15 % / +16 % over what the houses really did; depth 10-35 % all within 3 points; +4 % vs +0 % at the cap = +0.1-0.4 points. The room is soft (MEASURED): median price 81-88 % of monopoly until tick 300, nobody more than 6 % under its zone. Change: none (`maxUndercut` 0.15, `repHorizonCap` 200, `edgeRiding` off stay). Confidence medium. Check: on the trial maps `spice` reaches rating 5.0 by tick ~180.
+5. **The static monopoly price loses 19-32 % here; undercut-to-the-cap then raise is right and `spice` already does it** (MODELLED single-store replays, rivals at recorded prices): constant (R+c)/2 = -19 % / -32 %; 15 % under the zone average until rating 5, then +4 % = +15 % / +16 % over what the houses really did; going deeper (25-35 %) adds 1.5-3.3 points on paper; +4 % vs +0 % at the cap = +0.1-0.4 points. Exception, game 1 (300 ticks, zones with one owner or a cost-price dumper): the same rule loses 10-18 % and the monopoly price is about right (+3 %). The room is soft (MEASURED): median price 81-88 % of monopoly until tick 300, nobody more than 6 % under its zone. Change: none (`maxUndercut` 0.15, `repHorizonCap` 200, `edgeRiding` off stay). Confidence medium. Check: on the trial maps `spice` reaches rating 5.0 by tick ~180.
 6. **Supply is where the winners were weak; `spice`'s contract policy is the cheap one** (MEASURED): a contract delivers d-1 of d paid ticks: <= 5 ticks 68-71 % delivered, 31-50 ticks 97.4 %. B 1 / B 2 paid 22.4-22.7 per sold unit, the Razvan houses 20.0-20.4 (g2) and 21.1-21.3 (g3): 230k-480k per game left on the table. Capacity never binds (sales = 32-37 % of it); only the cheapest drill is full, and there first-chance activation is 72-87 % at +1, 95-99 % at +2, while the next drill at list gives 97-100 %. Change: none (`cancelLast`, longest duration, `busyPremium` 0 with the learned bump up to `maxPremium` 2; a fixed `busyPremium` 2 would pay 21 in g3 where 20 at list was free). 1 coin per unit = ~175k = 6 % of a score, so verify. Confidence medium. Check: `spice`'s cost per sold unit on the trial maps <= cheapest drill + 2.4 with squatters in the room.
 7. **The opening is set by the first contract's duration, not by cash kept** (MEASURED): corr(cash at tick 0, fill in ticks 1-10) = -0.44 / -0.53; B 2 starts with 13.6k-14.0k for ~530 customers and fills 100 % from tick 2 (3-tick contracts, opening price 39-44); the big Razvan houses keep 35k, sign 17-tick contracts and fill 54-65 %. Change: none; `workingCapitalTicks` 3 (~6.7k per store) matches the winner's 27 coins per customer; cash kept beyond that is customers not bought. Confidence high. Check: `spice`'s fill in ticks 2-10 >= 95 % on the trial maps.
 8. **A store next to a dead house serves 14-19 % more customers than its count says (median; up to +79 %)** (MEASURED): g3 store 168 (122 by equal share) served 219 because both neighbours (Team A 3 / A 4, no supply, rating 0.66) starved; store 178: 182 against 108 (neighbour B 4). The same three houses were weak in both games. Change (optional, rounds 2-3 on Sunday only): count a store owned by a house that was dead in the previous round as 0.2 of a store in `marginalCustomers` (`auction.go`). Gain up to +100 customers on one store (+400k) when it applies. Confidence medium; needs the names entered by hand between rounds.
@@ -28,9 +28,11 @@ won by Team B 1 "ph0en1x 1" (2,549,885 against 2,453,305).
 | 4 | Optional, between rounds: discount zone neighbours owned by houses that were dead in the previous round (rating 0.5-0.7: they take 15-20 % of a normal store's customers) | `auction.go` `marginalCustomers`, a list in the params file | up to +400k on one store when it applies | medium | Unit test on game 3's zone 107: 122 -> about 210 customers |
 | 5 | Watch on Sunday's first round, from our own log: cost per sold unit (target <= cheapest + 2.4), first tick at rating 5 (target <= 180), price paid per customer at the sale (target <= 190) | telemetry | Early warning that the room differs | - | `econ_*.py` on the export if we get it |
 
-Nothing in the data argues for a larger change than these. `spice`, as it plays in the sim on these two maps (#128),
-would have been at or near the top of both trial games if its sim behaviour transfers; the three places where the
-trial room differs from the sim's room (bids, drill contention, soft prices) are what to test tonight.
+Nothing in the data argues for a larger change than these. MODELLED: the replay's 610 / 449 customers (cap 0.5,
+discipline) at the median store's profit per customer-tick are worth a score of about 3.4M / 2.65M, against the
+winners' 2.55M / 2.93M: first in game 2, third in game 3, before any gain from pricing or supply. That holds only if
+`spice` behaves in the real room as it does in the sim; the three places where the trial room differs from the sim's
+room (higher bids on top stores, a full cheapest drill, softer prices) are what to test tonight.
 
 ---
 
@@ -224,11 +226,17 @@ against the store's own recorded pricing, same cost and shelf assumptions.
 | 10 % under until rating 5, then +4 % | +14.5 % (+9.7 %) | +14.4 % (+7.1 %) |
 | 15 % under until rating 5, then +4 % (`spice`'s regime) | +14.8 % (+8.8 %) | +15.9 % (+8.6 %) |
 | 20 % under until rating 5, then +4 % | +15.5 % (+9.3 %) | +17.2 % (+9.4 %) |
-| 25 % / 35 % under until rating 5, then +4 % (every other store; on the same stores 15 % gives median +12.2 % / +4.9 %) | median +13.5 % / +14.1 % | median +5.8 % / +6.8 % |
+| 25 % under until rating 5, then +4 % (floor cost + 1) | +16.1 % (+10.8 %) | +18.4 % (+10.1 %) |
+| 35 % under until rating 5, then +4 % (floor cost + 1) | +17.0 % (+12.2 %) | +19.2 % (+11.0 %) |
 | best two-phase per store in hindsight (cost + 4 until tick 150, then 38 / 41) | median +13.7 % | median +9.8 % |
 
 - At the cap, +0 % and +4 % over the average are within 0.4 points of each other; +7 % is 1-1.5 points worse.
-- Deep undercut reaches rating 5 at tick ~177 (15 %), ~126 (25 %), ~120 (35 %).
+- First tick at rating 5 (median): 178 at 15 % under, 126 at 25 %, 120 at 35 %.
+- Game 1 (300 ticks, one store each, 11 of 24 stores unsold, two houses selling at cost) is the counter-example: the
+  constant monopoly price is +3.4 % in total, every "under the average" rule loses (5 % under: -0.7 %; 10-20 % under
+  until the cap: -10 to -18 %). Three reasons: the cap is reached at tick ~225 of 300, too late to pay back (in the
+  500-tick games at ~178, leaving 320 ticks of harvest; `repHorizonGame` 0.5 is what scales this with T); a zone with
+  one owner has no price term to win; and where a neighbour sells at cost the average is not worth following.
 - By family, best policy found against own pricing: A +4-5 % (already near), C +7-17 %, B (ph0en1x) +21-24 %,
   D +19-27 %. The winners left the most on the table here too.
 
@@ -237,8 +245,12 @@ against the store's own recorded pricing, same cost and shelf assumptions.
 - Everyone but family A leaves 10-20 % on the table by sitting at the zone average; the profitable deviation is to
   go under it until the cap and never stay under it after.
 - Staying under the average after the cap is the expensive mistake (always 15-20 % under: -19 to -50 %).
-- The depth of the undercut matters little between 10 % and 35 %; `maxUndercut` 0.15 is in the flat part. Deeper is
-  +1-2 points on paper and removes margin if a second undercutter is in the zone: not worth it.
+- The depth of the undercut matters little: 10 % to 35 % under span 14.4-19.2 % in total. `maxUndercut` 0.15 is in the
+  flat part; 25-35 % is +1.5 to +3.3 points on paper, with rivals that do not react, and removes the margin if a second
+  undercutter is in the zone: not worth it tonight.
+- The rule must not be applied blindly: in a zone we own alone, or next to a house selling at cost, the monopoly price
+  is right (game 1). `spice` maximizes profit + rating value per tick instead of following the average, which covers
+  this; the floor `rivalAvg x (1 - maxUndercut)` is only a guard.
 - Riding the free band at the cap (`edgeRiding`) is worth at most +0.4 points on paper: leave it off.
 - Limits of the model: rivals do not react. Against rivals that follow the zone average (family A, E) the undercut
   drags the average down and the gain is smaller; the 15-16 % is an upper bound. A second `spice`-like house in the
