@@ -74,6 +74,36 @@ type Params struct {
 	SupQuietDuration   float64 // fraction of the allowed duration to use without a rush; 0 = off
 	SupProtectShelf    bool    // reserve shelf space for deliveries even if sales stop
 
+	// b0f2f92 params.go:70-93 (two-phase auction, anti-queue supply) and 7817d47 (SupContestedDuration). Off by default.
+	AucTwoPhase          bool    // first store: only top stores at full price; second store: cheap until late
+	AucTopFrac           float64 // phase 1: "top" = this best fraction of the map's stores (static score)
+	AucOffTop            float64 // phase 1: bid multiplier outside the top
+	AucSecondMult        float64 // phase 2: bid multiplier on the second store before AucSecondLate
+	AucSecondLate        float64 // phase 2: after this fraction of rounds, bid the second store normally
+	AucMarketMemory      bool    // seed the market cap with earlier games' prices (--memory; see MarketPrior*)
+	SupTickBudget        bool    // one stock budget per tick (cash x CashForStock), shared across stores
+	SupOverflowCancel    float64 // shelf fill at which the longest ACTIVE contract of the store is cancelled (0 = off)
+	SupStuckMemory       int     // ticks a supplier where our contract got stuck counts as contested (0 = off)
+	SupStuckAfter        int     // cancel a contract still QUEUED this many ticks after submit (0 = 2)
+	SupEffectivePick     bool    // pick the supplier by the price we would really offer
+	SupQueueAware        bool    // count a supplier's queued quantity as used capacity
+	SupFreeShare         float64 // order at most this share of a supplier's free capacity (0 = off)
+	AucKeepWon           bool    // auction reserve also keeps first-stock cash for stores already won
+	AucReserveDurFrac    float64 // reserve for max(InitDuration, this x D) ticks (0 = off)
+	SupPremiumAdapt      bool    // thermostat on the supplier premium from the stuck rate
+	SupPremiumMax        float64 // bound of the adapted premium (0 = 0.5)
+	SupContestedDuration float64 // fraction of the duration to prepay at contested suppliers (0 = off)
+
+	// Pricing (Ana, b0f2f92 params.go:95-104)
+	PrcDamped          bool
+	PrcScaleUndercut   bool
+	PrcSolo            bool
+	PrcRivalSheet      bool
+	PrcNoiseRatio      float64 // minimum relative rating movement
+	PrcStepScale       float64
+	PrcHighRatingRatio float64 // fraction of the maximum rating (5)
+	PrcLateFraction    float64 // remaining fraction at which downward reactions stop
+
 	// ---- their flags (cmd/bot/main.go:35-48), at their defaults ----
 	Style            string  // --strategy: A, B or C (compete.sh default C)
 	PlayingTicks     int64   // --playing-ticks: 0 = estimate T from the contract cap (compete.sh passes none)
@@ -92,6 +122,11 @@ type Params struct {
 	ActAtTick0 bool
 	// PollMs: period of their auction loop's wall-clock ticker (spice.go:166).
 	PollMs int64
+	// MarketPriorFrac, MarketPriorGames stand for their memory-market.json (AucMarketMemory): the median price per
+	// unit of relative score / starting balance seen in MarketPriorGames earlier games. 0 = no earlier game (a
+	// fresh --memory, i.e. their first game of the day).
+	MarketPriorFrac  float64
+	MarketPriorGames int
 }
 
 // defaults reproduces their params.Default() (params.go:61-73) and flag defaults (main.go:35-48).
@@ -106,6 +141,8 @@ func defaults() Params {
 		CashForStock: 0.6, InitDuration: 5, EndgameTicks: 3, ChunkQty: 50, CancelAndRoll: true,
 		PriceStep: 0.03, MinPriceMult: 0.3, MinMargin: 0.05, LearnDemand: true, LearnRate: 0.2,
 		AucFinalMs: 250, AucShrink: 1, AucDNQRamp: 1, AucMarketMult: 1.3, AucMarketMin: 3, // 2638b41 params.go:83
+		PrcNoiseRatio: .005, PrcStepScale: .5, PrcHighRatingRatio: .9, PrcLateFraction: .1, // b0f2f92 params.go:116-119
+		AucTopFrac: 0.3, AucOffTop: 0.3, AucSecondMult: 0.5, AucSecondLate: 0.7,
 
 		Style: "C", PlayingTicks: 0, ExpectedTicks: 500, ElasticityK: 3.0, DemandPerCust: 1.5,
 		DurationFraction: 0.1, CancelPenalty: 0.2,
@@ -131,6 +168,17 @@ var auctionV2JSON []byte
 //
 //go:embed clod-on.json
 var clodOnJSON []byte
+
+// competitionJSON is their params/competition.json at b0f2f92 (= two-phase-fix.json), what COMPETE.md plays.
+//
+//go:embed competition.json
+var competitionJSON []byte
+
+// loopJSON is params/clod-short-contested.json on branch feat/claudiu-loop (7817d47): the kept candidate of
+// their LOOP-LOG.md batch 3 (every anti-queue flag on, SupContestedDuration 0.5).
+//
+//go:embed clod-short-contested.json
+var loopJSON []byte
 
 // Defaults = their Default() with best.json on top, clamped as their Load does.
 func Defaults() Params { return layered(bestJSON) }
@@ -253,4 +301,23 @@ func clamp(p *Params) {
 	cf(&p.SupRushThreshold, 0, 1, def.SupRushThreshold)
 	cf(&p.SupRushPremium, 0, 1, def.SupRushPremium)
 	cf(&p.SupQuietDuration, 0, 1, def.SupQuietDuration)
+	// b0f2f92 params.go:182-189, 7817d47
+	cf(&p.SupOverflowCancel, 0, 1, def.SupOverflowCancel)
+	p.SupStuckMemory = max(0, p.SupStuckMemory)
+	p.SupStuckAfter = max(0, p.SupStuckAfter)
+	cf(&p.SupPremiumMax, 0, 1, def.SupPremiumMax)
+	cf(&p.SupFreeShare, 0, 1, def.SupFreeShare)
+	cf(&p.AucReserveDurFrac, 0, 1, def.AucReserveDurFrac)
+	cf(&p.SupContestedDuration, 0, 1, def.SupContestedDuration)
+	// b0f2f92 params.go:240-243, 255-258
+	cf(&p.PrcNoiseRatio, 0, 1, def.PrcNoiseRatio)
+	cf(&p.PrcStepScale, 0, 1, def.PrcStepScale)
+	cf(&p.PrcHighRatingRatio, 0, 1, def.PrcHighRatingRatio)
+	cf(&p.PrcLateFraction, 0, 1, def.PrcLateFraction)
+	cf(&p.AucTopFrac, 0, 1, def.AucTopFrac)
+	cf(&p.AucOffTop, 0, 1, def.AucOffTop)
+	cf(&p.AucSecondMult, 0, 1, def.AucSecondMult)
+	cf(&p.AucSecondLate, 0, 1, def.AucSecondLate)
+	cf(&p.MarketPriorFrac, 0, 1, 0)
+	p.MarketPriorGames = max(0, p.MarketPriorGames)
 }

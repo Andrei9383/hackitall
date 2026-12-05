@@ -1,0 +1,325 @@
+{
+ "name": "trial-t40a",
+ "stores": [
+  {
+   "name": "Sage Storehouse",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Falcon Provision House",
+   "shelfCapacity": 500
+  },
+  {
+   "name": "Lizard Provision House",
+   "shelfCapacity": 530
+  },
+  {
+   "name": "Eastgate Provision House",
+   "shelfCapacity": 620
+  },
+  {
+   "name": "Lowmarch Provision House",
+   "shelfCapacity": 660
+  },
+  {
+   "name": "Stillwater Storehouse",
+   "shelfCapacity": 530
+  },
+  {
+   "name": "Wayfarer Market Hall",
+   "shelfCapacity": 660
+  },
+  {
+   "name": "Addax Dry Goods 2",
+   "shelfCapacity": 660
+  },
+  {
+   "name": "Yucca Market Hall",
+   "shelfCapacity": 760
+  },
+  {
+   "name": "Sandfire Water Market",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Cactus Outfitter",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Basalt Market Hall",
+   "shelfCapacity": 760
+  },
+  {
+   "name": "Greystone Water Market",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Smuggler Water Market",
+   "shelfCapacity": 350
+  },
+  {
+   "name": "Nomad Trade Depot",
+   "shelfCapacity": 510
+  },
+  {
+   "name": "Brasswork Waystation",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Sunbleach Water Market",
+   "shelfCapacity": 760
+  },
+  {
+   "name": "Camel Spice Vault",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Ginger Supply Counter",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Dustveil Spice Vault",
+   "shelfCapacity": 510
+  },
+  {
+   "name": "Ironwood Provision House",
+   "shelfCapacity": 650
+  },
+  {
+   "name": "Ironwood Supply Counter",
+   "shelfCapacity": 620
+  },
+  {
+   "name": "Yucca Outfitter",
+   "shelfCapacity": 500
+  },
+  {
+   "name": "Smuggler Salt Shop",
+   "shelfCapacity": 510
+  },
+  {
+   "name": "Heat Haze Caravan Market",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Cinder Supply Counter",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Mesa Outfitter",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Farwatch Trading Post",
+   "shelfCapacity": 540
+  },
+  {
+   "name": "Lowmarch Caravan Market",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Windscar Waystation",
+   "shelfCapacity": 500
+  },
+  {
+   "name": "Lowmarch Outfitter",
+   "shelfCapacity": 500
+  },
+  {
+   "name": "Lowmarch Market Hall",
+   "shelfCapacity": 760
+  },
+  {
+   "name": "Drywell Spice Vault",
+   "shelfCapacity": 370
+  },
+  {
+   "name": "Creosote Storehouse",
+   "shelfCapacity": 510
+  },
+  {
+   "name": "Agave Salt Shop",
+   "shelfCapacity": 620
+  },
+  {
+   "name": "Greystone Caravan Market",
+   "shelfCapacity": 620
+  },
+  {
+   "name": "Cinder Waystation",
+   "shelfCapacity": 660
+  },
+  {
+   "name": "Smuggler Storehouse",
+   "shelfCapacity": 350
+  },
+  {
+   "name": "Cinder Spice Vault",
+   "shelfCapacity": 400
+  },
+  {
+   "name": "Lowmarch Dry Goods",
+   "shelfCapacity": 370
+  }
+ ],
+ "zones": [
+  {
+   "name": "Flint Terrace",
+   "population": 660,
+   "stores": [
+    "Lowmarch Provision House",
+    "Wayfarer Market Hall",
+    "Addax Dry Goods 2",
+    "Cinder Waystation"
+   ]
+  },
+  {
+   "name": "Mesquite Ridge",
+   "population": 400,
+   "stores": [
+    "Sage Storehouse",
+    "Cactus Outfitter",
+    "Heat Haze Caravan Market",
+    "Cinder Spice Vault"
+   ]
+  },
+  {
+   "name": "Cinder Terrace",
+   "population": 760,
+   "stores": [
+    "Yucca Market Hall",
+    "Basalt Market Hall",
+    "Sunbleach Water Market",
+    "Lowmarch Market Hall"
+   ]
+  },
+  {
+   "name": "Russet Pass",
+   "population": 350,
+   "stores": [
+    "Falcon Provision House",
+    "Smuggler Water Market",
+    "Ginger Supply Counter",
+    "Smuggler Storehouse"
+   ]
+  },
+  {
+   "name": "Lantern Ridge",
+   "population": 500,
+   "stores": [
+    "Falcon Provision House",
+    "Yucca Outfitter",
+    "Windscar Waystation",
+    "Lowmarch Outfitter"
+   ]
+  },
+  {
+   "name": "Tamarisk Refuge",
+   "population": 370,
+   "stores": [
+    "Cactus Outfitter",
+    "Brasswork Waystation",
+    "Cinder Supply Counter",
+    "Lowmarch Caravan Market"
+   ]
+  },
+  {
+   "name": "Cinder Reach",
+   "population": 650,
+   "stores": [
+    "Lowmarch Provision House",
+    "Greystone Water Market",
+    "Brasswork Waystation",
+    "Ironwood Provision House"
+   ]
+  },
+  {
+   "name": "Gazelle Hollow",
+   "population": 540,
+   "stores": [
+    "Camel Spice Vault",
+    "Ginger Supply Counter",
+    "Mesa Outfitter",
+    "Farwatch Trading Post"
+   ]
+  },
+  {
+   "name": "Sunwake Flats",
+   "population": 370,
+   "stores": [
+    "Sandfire Water Market",
+    "Dustveil Spice Vault",
+    "Drywell Spice Vault",
+    "Lowmarch Dry Goods"
+   ]
+  },
+  {
+   "name": "Glass Dunes",
+   "population": 620,
+   "stores": [
+    "Eastgate Provision House",
+    "Ironwood Supply Counter",
+    "Agave Salt Shop",
+    "Greystone Caravan Market"
+   ]
+  },
+  {
+   "name": "Saltglass Reach",
+   "population": 530,
+   "stores": [
+    "Lizard Provision House",
+    "Stillwater Storehouse",
+    "Basalt Market Hall",
+    "Ironwood Supply Counter"
+   ]
+  },
+  {
+   "name": "Hollow Hollow",
+   "population": 510,
+   "stores": [
+    "Nomad Trade Depot",
+    "Dustveil Spice Vault",
+    "Smuggler Salt Shop",
+    "Farwatch Trading Post",
+    "Creosote Storehouse"
+   ]
+  }
+ ],
+ "suppliers": [
+  {
+   "name": "Sunspar Supply Cooperative",
+   "pricePerUnit": 21,
+   "capacityPerTick": 1724
+  },
+  {
+   "name": "Farstrike Carriers",
+   "pricePerUnit": 22,
+   "capacityPerTick": 1787
+  },
+  {
+   "name": "Glasswind Extraction Works",
+   "pricePerUnit": 18,
+   "capacityPerTick": 1760
+  },
+  {
+   "name": "Mirage Supply Cooperative",
+   "pricePerUnit": 22,
+   "capacityPerTick": 1839
+  },
+  {
+   "name": "Glasswind Carriers",
+   "pricePerUnit": 18,
+   "capacityPerTick": 1421
+  },
+  {
+   "name": "Stonewake Carriers",
+   "pricePerUnit": 24,
+   "capacityPerTick": 1561
+  },
+  {
+   "name": "Longhaul Extraction Works",
+   "pricePerUnit": 21,
+   "capacityPerTick": 1650
+  }
+ ]
+}

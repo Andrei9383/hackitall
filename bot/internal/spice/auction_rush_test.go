@@ -61,7 +61,7 @@ func TestRushRoomLiveOnly(t *testing.T) {
 		// The unseen rivals' predicted bid follows it.
 		q := s.m.expectedCustomers(ix, ix.store[3], v.closed)
 		H := s.v2Horizon(o)
-		for _, rb := range s.v2Rivals(o, ix, &v, ix.store[3], H, s.v2Pi(ix, &v, ix.store[3])) {
+		for _, rb := range s.v2Rivals(o, ix, &v, ix.store[3], H, s.v2Pi(ix, &v, ix.store[3]), true) {
 			if !rb.seen && rb.bid != tc.want*q {
 				t.Errorf("%s: %s predicted %.0f, want %.0f", tc.name, rb.name, rb.bid, tc.want*q)
 			}

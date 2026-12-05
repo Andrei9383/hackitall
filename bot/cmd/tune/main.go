@@ -2,6 +2,7 @@
 //
 //	tune --generations 30 --pop 16 --episodes 96 --out params/tuned-room.json
 //	tune --rooms finals ...             the finals rooms: finals40 maps × opponent mixes × presets × game lengths
+//	tune --rooms trialfield ...         the fixed fields of trial-server imitations (league --room trialfield-*, card #132)
 //	tune --room room.json ...           tune for a believed room (opponent mix, settings) — e.g. after round 1
 //	tune --eval params/tuned-x.json     only compare a parameter file with --base on held-out episodes (per room)
 //	tune --space tune/space-spice.json  the search space (a JSON file: add new spice.Params fields there)
@@ -41,7 +42,9 @@ var finalsDefaults = map[string]string{"generations": "24", "pop": "16", "episod
 func main() {
 	roomFile := flag.String("room", "", "rooms JSON (a Room or a list); overrides --rooms")
 	roomSet := flag.String("rooms", "default", "built-in room set: default (scenarios × registered strategies) or finals "+
-		"(finals40 maps × mixed15/shark/h2h-gemini2/h2h-opus2/selfplay × presets finals/arena × T 50/200/500)")
+		"(finals40 maps × mixed15/shark/h2h-gemini2/h2h-opus2/selfplay × presets finals/arena × T 50/200/500), diverse, trial (finals mixes on the 2 organizers' trial maps, T 500), "+
+		"or trialfield (card #132: the fixed fields of trial-server imitations of league --room trialfield-*: g2, g2-bench, g3, g3-bench on the trial maps "+
+		"with the trial games' settings, sunday on trial/finals40/triallike with the finals preset; T 500, length hidden, equal weights)")
 	spaceFile := flag.String("space", "tune/space-spice.json", "search space JSON: {\"dims\": [{name,min,max,kind}, …]}")
 	baseFile := flag.String("base", "params/default.json", "parameter file the search starts from (and is judged against)")
 	evalFile := flag.String("eval", "", "only compare this parameter file with --base on held-out episodes (paired, per room)")

@@ -294,6 +294,20 @@ type Params struct {
 	// mediocre stores) so we don't shade away top stores to unseen snipers.
 	RankAwarePart bool `json:"rankAwarePart"`
 
+	// ---- settings robustness (card #125); both inert at the server defaults (100k start, 2 stores) ----
+
+	// LowCashRef > 0: with a starting balance below it, the working capital the auction keeps per store (the
+	// map-derived reserve, absolute credits: 4-10k on finals40 maps) shrinks to wc x (startingBalance /
+	// LowCashRef)^LowCashWCExp. At or above LowCashRef, or with the balance unknown, it is unchanged.
+	LowCashRef   int64   `json:"lowCashRef"`
+	LowCashWCExp float64 `json:"lowCashWCExp"`
+	// SlotEndRounds > 0: with more than 2 store slots per house, once we hold a store and at most SlotEndRounds
+	// other stores are still to be sold (chancesLeft), v2Worth stops setting cash aside to fill our further slots at
+	// the rivals' predicted prices, and the FirstStoreBudgetFrac cap is off: the next store may take all the
+	// spendable cash (every slot's working capital is still kept). Main's reserve for the third slot, priced at the
+	// flat bidders' ~30k, left store 2 a negative budget at the end of the sale: one store in 16-23 of 128 games.
+	SlotEndRounds int `json:"slotEndRounds"`
+
 	// ---- pricing robustness (card #83) ----
 
 	// Calibrate the hidden rating scales (stockoutPenaltyScale from the tick-1 drops, fulfillmentRewardScale
@@ -351,6 +365,16 @@ type Params struct {
 	// before bids its own median share of the cash it holds (learned from closed rounds), else auction v2's;
 	// 7 = 3 for rivals seen leading or winning a round, auction v2's bid for the others.
 	RivalCond int `json:"rivalCond"`
+	// LadderFitFloor > 0 (card #113): the room fit of RivalCond 2 (log price on log customers) leaves out the wins
+	// whose price per customer is below LadderFitFloor x the upper quartile of the rivals' prices per customer:
+	// stores nobody contested (taken at about the minimum bid) say nothing about what a contest for a store costs,
+	// and in log space one 4-coin win pulls the fit down as hard as a 40k one holds it up. With fewer than 4 wins
+	// left the fit is not used (auction v2's bid applies). 0 = every win above 1 coin, as before.
+	// LadderFitScope: where that fit applies: 0 = everywhere, 1 = the decisive bid only (v2Best, so v2Amount's
+	// win probability), 2 = the alternatives' prices only (so the cap: the ladder walk, or v2Rivals from v2Cap /
+	// ladderPrices when ladderPrice is 0). Holds with any ladderPrice.
+	LadderFitFloor float64 `json:"ladderFitFloor"`
+	LadderFitScope int     `json:"ladderFitScope"`
 
 	// ---- supply premiums (card #95) ----
 
@@ -409,6 +433,23 @@ type Params struct {
 	// are contracts too big for the free capacity (a contract activates whole or not at all); the queue
 	// skips them, so they are neither queued ahead of us nor a sign of a busy drill.
 	StuckQueueGuard bool `json:"stuckQueueGuard"`
+
+	// ---- card #107: shield against a zone dump (pricing.go, model.go); off = main ----
+
+	// DumpShield: while the rivals' average price our rating measured is below DumpShieldFrac x our unit cost (a
+	// rival selling below cost drags the zone's sales-weighted average under every price we can sell at, and the
+	// engine's price term has no lower bound), the shield (a price nobody pays: no sale, no rating change, the
+	// stock kept) is a candidate of the price search even with stock to spare. It wins only when it scores more
+	// than the best selling price (rating loss x its value against the margin and the units a full shelf would
+	// destroy); during the dump the rating is valued at the margin of the reference price from before the dump
+	// (without that the shield seldom won). After DumpShieldMaxRun consecutive shield ticks one tick sells at the search's best price: its
+	// rating change measures the zone average again. A measurement that crosses the threshold, or the first sale
+	// after a shield run, replaces the running estimate instead of being smoothed into it (the dump's start and
+	// end are steps). A store held at the dump shield signs no new contracts, and its shield ticks do not count
+	// toward NoSaleRescue (the run cap is their freeze guard; every other no-sale tick still counts).
+	DumpShield       bool    `json:"dumpShield"`
+	DumpShieldFrac   float64 `json:"dumpShieldFrac"`
+	DumpShieldMaxRun int     `json:"dumpShieldMaxRun"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -528,6 +569,10 @@ func DefaultParams() Params {
 		Slot1BudgetGuard: true,
 		RankAwarePart:    true,
 
+		LowCashRef:    100_000, // card #125: inert at the server default (100k start)
+		LowCashWCExp:  1,
+		SlotEndRounds: 5, // card #125: inert at the server default (2 stores per house)
+
 		ScaleCalibrate: false,
 
 		WhaleFlagFrac:    0,
@@ -541,6 +586,10 @@ func DefaultParams() Params {
 		ScarceOfferPremium: 1,
 		ScarceBusyPremium:  2,
 		ScarceMaxPremium:   6,
+
+		DumpShield:       false,
+		DumpShieldFrac:   1.0,
+		DumpShieldMaxRun: 4,
 	}
 }
 
@@ -581,8 +630,11 @@ func (p Params) validate() error {
 		p.RewardScalePrior < 0, p.NoSaleDescentAfter < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0,
 		p.WhaleFlagFrac < 0, p.WhaleFlagFrac >= 1, p.WhaleFlagCapMult < 0, p.WhaleFlagMaxSnipe < 0, p.WhaleFlagMinSnipe < 0,
 		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7,
+		p.LadderFitFloor < 0, p.LadderFitFloor >= 1, math.IsNaN(p.LadderFitFloor), p.LadderFitScope < 0, p.LadderFitScope > 2,
 		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
-		math.IsNaN(p.TopLiftFrac):
+		math.IsNaN(p.TopLiftFrac),
+		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
+		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

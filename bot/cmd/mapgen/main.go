@@ -6,6 +6,7 @@
 //	mapgen --suite markdown                     → the catalogue as a markdown table (team/maps.md)
 //	mapgen --suite all --dir bot/maps/suite     → every suite map (variant 1) as <name>.json + <name>.zip
 //	mapgen --suite hub,supply --variant 4 --dir /tmp/v4 → selected maps / tags, another random instance
+//	mapgen --from maps/trial/t40a.json --out maps/trial/t40a → the server-upload ZIP of an existing map JSON
 package main
 
 import (
@@ -19,6 +20,7 @@ import (
 
 	"hackitall/bot/internal/core"
 	"hackitall/bot/internal/mapgen"
+	"hackitall/bot/maps"
 )
 
 func main() {
@@ -29,7 +31,21 @@ func main() {
 	suite := flag.String("suite", "", "suite maps: list | all | tags and names, comma-separated")
 	variant := flag.Int64("variant", 1, "suite variant (random instance) to build")
 	dir := flag.String("dir", "maps/suite", "directory for --suite files")
+	from := flag.String("from", "", "a map JSON (core.MapDef): validate it and write --out.zip (server upload)")
 	flag.Parse()
+
+	if *from != "" {
+		m, err := maps.Load(*from)
+		must(err)
+		if errs := mapgen.Validate(m); len(errs) > 0 {
+			must(fmt.Errorf("%s: the server would refuse it: %v", *from, errs))
+		}
+		must(writeZip(*out+".zip", m))
+		p := mapgen.Describe(m)
+		fmt.Printf("%s.zip: %d zones, %d stores, %d suppliers, population %d, capacity %d (cap/d %.2f)\n", *out,
+			p.Zones, p.Stores, p.Suppliers, p.Population, p.Capacity, p.CapacityRatio)
+		return
+	}
 
 	if *suite == "markdown" {
 		for _, e := range mapgen.Suite() {

@@ -31,10 +31,12 @@ type supply struct {
 	overflow map[int64]int
 	acts     *[]core.Action
 	nTag     int
+
+	contestedUntil map[int64]int64 // v2 queue-aware supply: drill -> tick until which it counts as crowded
 }
 
 func newSupply(p *Params, w *world, est *estimators, acts *[]core.Action) *supply {
-	return &supply{p: p, w: w, est: est, overflow: map[int64]int{}, acts: acts}
+	return &supply{p: p, w: w, est: est, overflow: map[int64]int{}, acts: acts, contestedUntil: map[int64]int64{}}
 }
 
 // probeDuration (supply.py:41-63): the contract-length limit the driver learned from its own refused probe.
@@ -51,7 +53,7 @@ func (s *supply) probeDuration() {
 
 func (s *supply) pRange(x int) (int64, int64) { // supply.py:65-71
 	lo, hi := int64(10*x), int64(10*x+9)
-	if float64(x) >= float64(s.p.AssumedPlayingTicks)*0.6 {
+	if !s.p.CodeV2 && float64(x) >= float64(s.p.AssumedPlayingTicks)*0.6 { // v2: no 'limit = whole game' case
 		lo, hi = int64(x), int64(x)
 	}
 	return lo, hi
@@ -84,7 +86,10 @@ func (s *supply) inflow(sid int64, tau int64) int {
 		if c.Status == core.Active && c.EndTick >= tau {
 			tot += c.Qty
 		} else if c.Status == core.Queued && c.EndTick >= tau && tau >= s.w.tick+2 {
-			tot += c.Qty
+			// v2 queue_aware_supply: after a second missed activation a queued contract no longer counts
+			if !s.p.QueueAwareSupply || s.w.tick-(c.EndTick-int64(c.Duration)) < 2 {
+				tot += c.Qty
+			}
 		}
 	}
 	for _, p := range s.pend {
@@ -192,6 +197,10 @@ func (s *supply) chooseSuppliers(qty int, opening bool, rotate int) []pick {
 			break
 		}
 		fr := free(&sp) - s.queuedOn(sp.ID)
+		crowded := s.p.QueueAwareSupply && s.isContested(sp.ID)
+		if crowded {
+			fr = int(float64(fr) * 0.5) // one of our contracts just got stuck here: a hidden queue ahead of us
+		}
 		if opening {
 			fr = int(float64(fr) * 0.35)
 		} else {
@@ -206,16 +215,20 @@ func (s *supply) chooseSuppliers(qty int, opening bool, rotate int) []pick {
 			continue
 		}
 		offered := sp.Price
-		contested := opening || float64(free(&sp)) < 0.35*float64(sp.Capacity)
-		if contested && s.p.SupplierPremium > 0 {
-			nxt := sp.Price + s.p.SupplierPremium
+		contested := opening || float64(free(&sp)) < 0.35*float64(sp.Capacity) || crowded
+		premium := s.p.SupplierPremium
+		if s.p.SupplierPremiumFrac > 0 { // v2: a share of the listed price, at least 1
+			premium = max(1, int64(pyRound(s.p.SupplierPremiumFrac*float64(sp.Price))))
+		}
+		if contested && premium > 0 {
+			nxt := sp.Price + premium
 			for _, x := range byPrice[i+1:] {
 				if x.Price > sp.Price {
 					nxt = x.Price
 					break
 				}
 			}
-			offered = min(sp.Price+s.p.SupplierPremium, nxt+s.p.MaxPremiumOverNext)
+			offered = min(sp.Price+premium, nxt+s.p.MaxPremiumOverNext)
 			offered = max(offered, sp.Price)
 		}
 		out = append(out, pick{sp, part, offered})
@@ -223,6 +236,20 @@ func (s *supply) chooseSuppliers(qty int, opening bool, rotate int) []pick {
 		left -= part
 	}
 	return out
+}
+
+func (s *supply) isContested(id int64) bool {
+	t, ok := s.contestedUntil[id]
+	return ok && t >= s.w.tick
+}
+
+// minCash: cash kept free (v2: a share of the starting cash). No fallback to the balance when StartingBalance is
+// 0, unlike reserveNeeded: upstream's Supply.min_cash (supply.py:81-83 @4847a8f) has none either, so we mirror it.
+func (s *supply) minCash() int64 {
+	if s.p.MinCashReserveFrac > 0 {
+		return int64(s.p.MinCashReserveFrac * float64(s.w.set.StartingBalance))
+	}
+	return s.p.MinCashReserve
 }
 
 func pyFloorDiv(a, b int64) int64 {
@@ -239,7 +266,7 @@ func (s *supply) submit(sid int64, sp core.Supplier, qty int, offered int64, dur
 		return false
 	}
 	cost := int64(qty) * offered * int64(duration)
-	avail := s.w.balance - s.p.MinCashReserve
+	avail := s.w.balance - s.minCash()
 	if cost > avail {
 		d2 := int(pyFloorDiv(avail, max(1, int64(qty)*offered)))
 		if d2 >= max(2, s.p.LadderMinDuration) || (d2 >= 2 && duration < s.p.LadderMinDuration) {
@@ -337,7 +364,10 @@ func (s *supply) opening(prices map[int64]int64) {
 	if cmin == 0 {
 		unit = float64(1 + s.p.SupplierPremium)
 	}
-	avail := math.Max(0, float64(s.w.balance-s.p.MinCashReserve))
+	if s.p.SupplierPremiumFrac > 0 {
+		unit = float64(max(cmin, 1)) * (1 + s.p.SupplierPremiumFrac)
+	}
+	avail := math.Max(0, float64(s.w.balance-s.minCash()))
 	costOf := func(ds []int) float64 {
 		sum := 0
 		for _, d := range ds {
@@ -428,8 +458,14 @@ func (s *supply) handleQueued() {
 			continue
 		}
 		waited := t - (c.EndTick - int64(c.Duration))
+		if s.p.QueueAwareSupply {
+			s.contestedUntil[c.SupplierID] = t + int64(s.p.ContestedTicks)
+		}
 		patience := max(int64(s.p.QueuedPatienceTicks),
 			int64(s.p.QueuedWaitFrac*float64(cancelPct)/100.0*float64(c.Duration)))
+		if s.p.QueueAwareSupply { // cancel on the second missed activation, buy elsewhere with the refund
+			patience = int64(s.p.QueuedPatienceTicks)
+		}
 		if waited <= patience || c.EndTick-t <= 1 {
 			continue
 		}
@@ -438,6 +474,9 @@ func (s *supply) handleQueued() {
 		}
 		*s.acts = append(*s.acts, core.Action{Kind: core.Cancel, Contract: c.ID, Tag: "r7-cancel-queued"})
 		c.Status = "CANCELLED"
+		if s.p.QueueAwareSupply { // the refund is credited now; this tick's planning uses it
+			s.w.balance += int64(float64(int64(c.Qty)*c.Price*int64(c.Duration)) * (1 - float64(cancelPct)/100.0))
+		}
 	}
 }
 
@@ -460,6 +499,9 @@ func (s *supply) cancelForOverflow(sid int64, excess int) {
 		avoided := float64(min(c.Qty, excess)) * float64(c.Price) * left
 		penalty := pen * float64(c.Qty) * float64(c.Price) * refundTicks
 		rebuy := float64(max(0, c.Qty-excess)) * float64(c.Price) * left * 0.06
+		if s.p.CodeV2 { // v2: the replacement's activation lag, one tick of a contract of the current length
+			rebuy = float64(max(0, c.Qty-excess)) * float64(c.Price) * left / float64(max(2, s.durationNow()))
+		}
 		net := avoided - penalty - rebuy
 		if net > bestNet {
 			best, bestNet = i, net

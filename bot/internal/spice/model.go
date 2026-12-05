@@ -120,6 +120,13 @@ type track struct {
 	// card #83 (NoSaleDescent)
 	zeroTop     int64 // lowest price confirmed in force at which a stocked tick sold nothing (0 = none)
 	descentFrom int64 // price of the last no-sale tick while no sale followed (0 = none)
+
+	// card #107 (DumpShield)
+	dsWant  bool    // this tick's pricing chose the dump shield (remember copies it to dsNext)
+	dsNext  bool    // the price in force at the next shopping is the dump shield
+	dsRun   int     // consecutive completed ticks held at the dump shield
+	dsProbe bool    // the completed tick sold right after a dump-shield run: its measurement replaces the estimates
+	dsRef   float64 // the plan's reference price before the rivals' average fell below our cost
 }
 
 const (
@@ -585,10 +592,22 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 	for _, c := range t.custNext {
 		custTotal += c.cust
 	}
+	dumpHeld := false
+	if m.p.DumpShield { // card #107: the run of dump-shield ticks, and the first sale after one
+		dumpHeld = t.dsNext
+		run := t.dsRun
+		if dumpHeld {
+			t.dsRun++
+		} else {
+			t.dsRun = 0
+		}
+		t.dsProbe = !dumpHeld && run > 0 && price >= 0 && price < shieldFrom
+	}
 	if m.maxResv > 0 && sold > 0 && price > 0 && float64(price) >= m.maxResv {
 		m.maxResv = 0 // someone bought at or above the zero-sale bound: it was wrong
 	}
-	if price >= shieldFrom && price < maxLegalPrice && sold == 0 && avail > 0 && stock == avail && custTotal > 0 &&
+	// A dump-shield tick (card #107) is a chosen freeze with its own cap, not a model gone wrong.
+	if !dumpHeld && price >= shieldFrom && price < maxLegalPrice && sold == 0 && avail > 0 && stock == avail && custTotal > 0 &&
 		avail >= m.defaultWilling(ix, t.custNext) {
 		// Held at the shield with a full tick of demand on the shelf by the default demand line: as below,
 		// the model is likely wrong (engine #20: 400 units held at 500 for 340 ticks).
@@ -678,12 +697,21 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 			// is real information (the zone average fell), not noise.
 			t.noComp = false
 			est := float64(price) / (1 - x)
+			ra := m.rivalAverage(ix, id, t, price, sold, x)
+			if m.p.DumpShield && ra > 0 && t.rivalAvg > 0 {
+				// Card #107: a dump starts and ends as a step. A reading below the threshold while the estimate is
+				// above it (the start), or the first sale after a shield run (the end, or not yet), replaces the
+				// estimates: smoothed, the step would take ticks of rating loss to show.
+				if thr := m.p.DumpShieldFrac * m.unitCost(ix); t.dsProbe || (ra < thr && t.rivalAvg >= thr) {
+					t.avg, t.rivalAvg = 0, 0
+				}
+			}
 			if t.avg <= 0 {
 				t.avg = est
 			} else {
 				t.avg += m.p.AvgSmooth * (est - t.avg)
 			}
-			if ra := m.rivalAverage(ix, id, t, price, sold, x); ra > 0 {
+			if ra > 0 {
 				if t.rivalAvg <= 0 {
 					t.rivalAvg = ra
 				} else {
@@ -725,7 +753,11 @@ func (m *model) censoredRating(ix *index, id int64, t *track, price int64, sold 
 			}
 		}
 		if ra > 0 && cur < ra {
-			t.rivalAvg = cur + censorNudge*(ra-cur)
+			if m.p.DumpShield && t.dsProbe {
+				t.rivalAvg = ra // card #107: the sale after a dump-shield run cost no rating: the dump is over
+			} else {
+				t.rivalAvg = cur + censorNudge*(ra-cur)
+			}
 		}
 		return
 	}

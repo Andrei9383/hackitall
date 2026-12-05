@@ -628,8 +628,9 @@ type rivalBid struct {
 
 // v2Rivals: the predicted bid of every rival that can still buy, on store st (descending). A rival's price per
 // customer is its own median, else the room's; before any round closed, 0.35 x H x pi (at most 0.45 x the
-// starting cash).
-func (s *Spice) v2Rivals(o *core.Obs, ix *index, v *auctionView, st *core.Store, H, pi float64) []rivalBid {
+// starting cash). amt: the caller is the decisive bid (v2Best), not the price of an alternative store (the cap);
+// only ladderFitScope tells the two apart (card #113).
+func (s *Spice) v2Rivals(o *core.Obs, ix *index, v *auctionView, st *core.Store, H, pi float64, amt bool) []rivalBid {
 	w := s.v2State()
 	q := s.m.expectedCustomers(ix, st, v.closed)
 	room := s.v2RoomMedian(o, v, w)
@@ -653,7 +654,7 @@ func (s *Spice) v2Rivals(o *core.Obs, ix *index, v *auctionView, st *core.Store,
 			cash = float64(t.Balance)
 		}
 		rb := rivalBid{name: t.Name, cash: cash}
-		if b, seen, ok := s.ladderRivalBid(t, w.ppc[t.Name], room, q); ok { // card #78 C2
+		if b, seen, ok := s.ladderRivalBid(t, w.ppc[t.Name], room, q, amt); ok { // card #78 C2
 			rb.bid, rb.seen = math.Min(b, cash), seen
 			out = append(out, rb)
 			continue
@@ -766,7 +767,7 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 			a.price = math.Max(minBid, p) // card #78 C1
 		} else if s.ladderModelNow().rival != 0 {
 			// card #78 C2: the rival model lives in v2Rivals
-			if rs := s.v2Rivals(o, ix, v, a.st, H, a.pi); len(rs) > 0 {
+			if rs := s.v2Rivals(o, ix, v, a.st, H, a.pi, false); len(rs) > 0 { // an alternative's price: the cap
 				a.price = math.Max(minBid, rs[0].bid)
 			}
 		} else if len(rivalMeds) > 0 {
@@ -837,10 +838,21 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 		reserve += prices[i]
 	}
 	free := o.Balance - v.committed
+	// Card #125, 3+ slots: at the end of the sale, holding a store, the reserve for our further slots (the
+	// cheapest alternatives at the top rival's predicted bid: ~30k each against flat bidders) left the next store
+	// a negative budget and we ended with one store. With few stores left, buy the next one with all spendable cash.
+	slotEnd := s.p.SlotEndRounds > 0 && maxStores(o) > 2 && v.holding >= 1 && k >= 2 &&
+		chancesLeft(o, v) <= s.p.SlotEndRounds
+	if slotEnd {
+		reserve = 0
+	}
 	avail = float64(free-v.wc*int64(v.holding+1)) - reserve - float64(k-1)*float64(v.wc)
 	applySlotCap := k >= 2 && g < k-1
 	if s.p.Slot1BudgetGuard {
 		applySlotCap = k >= 2 && (g < k-1 || (g <= 2 && left > k+2))
+	}
+	if slotEnd {
+		applySlotCap = false
 	}
 	if applySlotCap {
 		// When we still need another store, keep at least (1 - FirstStoreBudgetFrac) of spendable cash.
@@ -889,7 +901,7 @@ func (s *Spice) v2Best(o *core.Obs, ix *index, v *auctionView, r *core.Round, st
 	H := s.v2Horizon(o)
 	worth, _ := s.v2Worth(o, ix, v, st)
 	worth = math.Max(worth, float64(cap))
-	rs := s.v2Rivals(o, ix, v, st, H, s.v2Pi(ix, v, st))
+	rs := s.v2Rivals(o, ix, v, st, H, s.v2Pi(ix, v, st), true) // the decisive bid
 	var contest []rivalBid
 	for _, x := range rs {
 		if x.name == r.Leader || x.cash < float64(base) {

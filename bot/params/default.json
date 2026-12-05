@@ -107,6 +107,9 @@
   "lowCashT0": true,
   "slot1BudgetGuard": true,
   "rankAwarePart": true,
+  "lowCashRef": 100000,
+  "lowCashWCExp": 1,
+  "slotEndRounds": 5,
 
   "scaleCalibrate": false,
   "rewardScalePrior": 0,
@@ -121,6 +124,8 @@
   "ladderPrice": 0,
   "ladderOrders": 48,
   "rivalCond": 0,
+  "ladderFitFloor": 0,
+  "ladderFitScope": 0,
   "whaleFlagFrac": 0,
   "whaleFlagCapMult": 1.5,
   "whaleFlagMaxSnipe": 0,
@@ -137,5 +142,8 @@
   "scarceBusyPremium": 2,
   "scarceMaxPremium": 6,
   "phantomPriceGuard": false,
-  "stuckQueueGuard": false
+  "stuckQueueGuard": false,
+  "dumpShield": false,
+  "dumpShieldFrac": 1,
+  "dumpShieldMaxRun": 4
 }

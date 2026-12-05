@@ -72,6 +72,9 @@ func finalsRooms() []*Room {
 		{"gta67", "gta67:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
 		// "buys everything at first" (card #99): a tuned early store rush; 1 copy -3..-5 %, 4 copies -7..-15 % for spice
 		{"rusher", "rusher:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
+		// rival team Ra7van's public bot at 4847a8f (card #118): MPC pricer, cash-share cap, valuation v2; one copy
+		// -1.7 / -2.5 %, four copies -4.2 / -8.4 % for spice (old ra7van -0.4 / -1.7, -2.8 / -5.8)
+		{"ra7van", "ra7van-v2:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
 	}
 	pres := []struct {
 		name string
@@ -148,6 +151,53 @@ func diverseRooms() []*Room {
 	return out
 }
 
+// trialRooms: finalsRooms' opponent mixes on the organizers' two trial maps (card #128: suite "trial", 40 stores,
+// 20 houses), at T=500 as the trial games were played.
+func trialRooms() []*Room {
+	var out []*Room
+	for _, r := range finalsRooms() {
+		if len(r.Ticks) != 1 || r.Ticks[0] != 500 {
+			continue
+		}
+		r.Suite = "trial"
+		r.Name = "trial-" + r.Name
+		out = append(out, r)
+	}
+	return out
+}
+
+// trialfieldRooms: card #132's fixed fields of trial-server imitations (bot/maps/trialrooms.go, the rooms of league
+// --room trialfield-*): g2, g2-bench, g3, g3-bench and sunday, equal weights. League's trialfield-sunday plays its
+// three suites (trial, finals40, triallike) in turn; here it is three rooms of a third of the weight each, so each
+// suite gets the same share whatever its number of maps.
+func trialfieldRooms() []*Room {
+	var out []*Room
+	for _, tr := range maps.TrialRooms() {
+		w := 1.0
+		switch {
+		case tr.Name == "trialfield-sunday":
+			continue // = the three trialfield-sunday-<suite> rooms below
+		case strings.HasPrefix(tr.Name, "trialfield-sunday-"):
+			w = 1.0 / 3
+		}
+		out = append(out, trialfieldRoom(tr, w))
+	}
+	return out
+}
+
+// trialfieldRoom is a trialfield room as a tune Room: the 19-house field as the lineup, its suites, its settings
+// (the finals preset, or every setting of the trial game but the length, which Ticks gives so that --max-ticks caps it).
+func trialfieldRoom(tr maps.TrialRoom, weight float64) *Room {
+	r := &Room{Name: tr.Name, Lineup: tr.Lineup(), Weight: weight, Suite: strings.Join(tr.Suites, ","),
+		Ticks: []int{tr.Config.PlayingTicks}, HideTicks: tr.HideTicks, Visible: tr.MapVisible, Preset: tr.Preset}
+	if tr.Preset == "" {
+		b, _ := json.Marshal(tr.Config)
+		_ = json.Unmarshal(b, &r.Config)
+		delete(r.Config, "playingTicks")
+	}
+	return r
+}
+
 // builtinRooms selects a built-in room set by name.
 func builtinRooms(name string) ([]*Room, error) {
 	switch name {
@@ -157,8 +207,12 @@ func builtinRooms(name string) ([]*Room, error) {
 		return finalsRooms(), nil
 	case "diverse":
 		return diverseRooms(), nil
+	case "trial":
+		return trialRooms(), nil
+	case "trialfield":
+		return trialfieldRooms(), nil
 	}
-	return nil, fmt.Errorf("--rooms %q: want default, finals or diverse (or --room file.json)", name)
+	return nil, fmt.Errorf("--rooms %q: want default, finals, diverse, trial or trialfield (or --room file.json)", name)
 }
 
 type episode struct {
