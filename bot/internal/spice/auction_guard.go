@@ -850,6 +850,27 @@ func (s *Spice) v2Amount(o *core.Obs, ix *index, v *auctionView, r *core.Round, 
 	if st == nil || v.desperate || (v.ri.known && v.ri.slots == 0) || cap < base {
 		return legacy
 	}
+	best := s.v2Best(o, ix, v, r, st, base, cap)
+	if b != nil && b.lowHits > 0 && legacy > best {
+		best = legacy // after BID_TOO_LOW the rival is above our guess: step up toward the cap
+	}
+	if best < cap-20 {
+		best += 1 + int64(s.rng.Intn(19)) // never tie a copy of ourselves
+	}
+	if best > cap {
+		best = cap
+	}
+	if best < base {
+		best = base
+	}
+	s.rep["av2_bids"]++
+	return best
+}
+
+// v2Best is v2Amount's sealed-bid optimizer (card #60 N4) without the BID_TOO_LOW step-up, the anti-tie jitter and
+// the clamps: the amount maximising (worth - bid + bonus) x P(win). Pure (no random draw, no report): card #96
+// also asks it at round open what the snipe would be.
+func (s *Spice) v2Best(o *core.Obs, ix *index, v *auctionView, r *core.Round, st *core.Store, base, cap int64) int64 {
 	H := s.v2Horizon(o)
 	worth, _ := s.v2Worth(o, ix, v, st)
 	worth = math.Max(worth, float64(cap))
@@ -913,18 +934,5 @@ func (s *Spice) v2Amount(o *core.Obs, ix *index, v *auctionView, r *core.Round, 
 			best, bestV = c, val
 		}
 	}
-	if b != nil && b.lowHits > 0 && legacy > best {
-		best = legacy // after BID_TOO_LOW the rival is above our guess: step up toward the cap
-	}
-	if best < cap-20 {
-		best += 1 + int64(s.rng.Intn(19)) // never tie a copy of ourselves
-	}
-	if best > cap {
-		best = cap
-	}
-	if best < base {
-		best = base
-	}
-	s.rep["av2_bids"]++
 	return best
 }

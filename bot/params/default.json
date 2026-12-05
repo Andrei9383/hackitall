@@ -116,5 +116,10 @@
   "noSaleDescent": false,
   "noSaleDescentAfter": 0,
   "noSaleBoundCap": false,
-  "rewardCalibrate": false
+  "rewardCalibrate": false,
+  "whaleFlagFrac": 0,
+  "whaleFlagCapMult": 1.5,
+  "whaleFlagMaxSnipe": 0,
+  "whaleFlagMinSnipe": 0,
+  "whaleFlagStopOnLoss": false
 }

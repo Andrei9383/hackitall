@@ -30,6 +30,7 @@ type Spice struct {
 	snipeMisses int      // consecutive late snipe misses (ROUND_EXPIRED / unrecoverable BID_TOO_LOW)
 	net         netStats // card #65: bid RTT samples and broadcast jitter (auction.go)
 	gd          *guard   // auction_guard.go (card #49); nil until first used
+	flagLost    int      // card #96: flagged rounds lost (whaleflag.go)
 
 	// pricing
 	assume     map[int64]int64 // the price each of our stores is expected to charge at the next shopping (this call)
