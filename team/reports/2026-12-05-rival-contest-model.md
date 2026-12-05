@@ -53,7 +53,8 @@ games); covaliu buys at 0.66, allin at 0.88: hence the 0.55 "big buy" share of p
   349b578: 16 cells (spice default and ladder-sq x control, warrior, covaliu-notoken, allin, faulty-crash, gta67 at
   T=500, suite likely T=200, scenarios), 32 games each, base vs branch and branch vs branch --trace all identical,
   negative control (control vs warrior) differs: `identical=1`. Unit test `TestContestDefaultsOff`: no contest state
-  is kept with the defaults. RERUN_PLACEHOLDER
+  is kept with the defaults. Re-run at 9198dd0 (after holdByWinners), seed 86600: lab run 6706, again all 32 comparisons
+  identical, negative control differs, `identical=1`.
 - Real engine, every switch on (`c86-all.json`: liveRounds 5, topBuyers 2, holdLosses 2), sim 6695/6696 (seeds 1, 2,
   T=50): both rank 1, 2 stores, no error.
 
@@ -71,10 +72,21 @@ below -25 % against the baseline's control (us/base); DNQ 0 everywhere.
 | (b) top buyers, ladder only | c86-b | 6677 | +0.04 % [-0.12, +0.20] | 98/97 | allin +0.8 % [-0.6, +2.2], covaliu-notoken -0.4 % [-0.9, +0.1]; 5 rooms identical |
 | (b) + rule 2 reach | c86-b2 | 6678 | **-1.86 %** [-2.49, -1.23] | 147/97 | covaliu -8.0 % [-10.2, -5.8] (tails 37/10), allin -5.2 %, covaliu-notoken -4.0 %, gta67 -2.0 % |
 | (c) hold top-2 | c86-c | 6679 | -0.41 % [-0.84, +0.01] | 112/97 | covaliu -4.5 % [-6.8, -2.3] (tails 24/10), covaliu-notoken -0.9 % [-3.5, +1.7] (mean +1.9 %), allin +0.3 % [+0.0, +0.6] |
-| (c) held by the winners only | c86-cw | 6693 | CW_PLACEHOLDER |
+| (c) held by the winners only | c86-cw | 6693 | +0.14 % [-0.01, +0.28] | 94/97 | faulty-timeout +0.6 % [-0.2, +1.4], covaliu +0.2 % [-0.2, +0.5], allin +0.1 %; fires in few games (2 of 64 covaliu games locally) |
 | a + b + c | c86-abc | 6680 | **-1.30 %** [-1.90, -0.70] | 126/97 | covaliu -5.6 % [-7.9, -3.3] (tails 29/10), covaliu-notoken -2.2 %, allin -1.8 %, faulty-noserve -1.4 % |
 
-MORE_PLACEHOLDER
+The two parts that were not negative at T=500, at the other lengths, under latency noise and on the fresh confirm set
+(vs ladder-sq; the c86-c follow-ups were cancelled once its T=500 cell was negative):
+
+| preset | cell | run | ab_total [95 % CI] | tails us/base |
+|---|---|---|---|---|
+| c86-b | T=50, seed 86000 | 6699 | -0.05 % [-0.17, +0.08] | 32/31 |
+| c86-b | T=200, seed 86000 | 6700 | +0.02 % [-0.12, +0.16] | 90/90 |
+| c86-b | T=500, --jitter 150 --clock-skew 100, seed 86100 | 6703 | -0.08 % [-0.26, +0.10] | 132/131 (allin -0.5 %: its +0.8 % does not survive latency noise) |
+| c86-cw | T=50, seed 86000 | 6707 | +0.04 % [-0.03, +0.11] | 30/31 |
+| c86-cw | T=200, seed 86000 | 6708 | +0.13 % [+0.00, +0.27] | 86/90 |
+| c86-cw | T=500, --jitter 150 --clock-skew 100, seed 86100 | 6710 | -0.01 % [-0.08, +0.05] | 130/131 |
+| c86-cw | **T=500, fresh confirm seed 86800** | 6709 | **+0.20 % [+0.00, +0.41]** | 104/115 (faulty-timeout +0.6 %, allin +0.3 %, every room >= 0) |
 
 **vs main** (`--baseline spice`), T=500, seed 86000:
 
@@ -82,6 +94,7 @@ MORE_PLACEHOLDER
 |---|---|---|---|---|
 | ladder-sq (card/78) | 6690 | +0.57 % [-0.33, +1.47] | 86/84 | control +2.4 % [+1.0, +3.7]; allin -4.0 % [-6.5, -1.6] (tails 17/7) |
 | c86-b | 6691 | +0.61 % [-0.28, +1.49] | 86/84 | allin -3.3 % [-5.5, -1.0] (tails 16/7): part (b) wins back ~0.7 of ladder-sq's 4.0 points in allin, not significant |
+| c86-cw | 6711 | +0.71 % [-0.19, +1.60] | 82/84 | control +2.4 % [+1.0, +3.7] (ladder-sq's), allin -4.0 % [-6.4, -1.5] |
 
 ## 5. Why each part fails or does nothing (replays and bid logs)
 
@@ -110,6 +123,13 @@ MORE_PLACEHOLDER
 
 ## 6. Recommendation
 
-Switch nothing on. Every part is off by default and stays off; the code is kept because it is inert at its defaults
-and gives later cards the hooks (a contest state per rival, the ladder post-processing and the hold).
-REC_PLACEHOLDER
+- Do not switch on (a), (b) 1, (b) 2, (c) or a+b+c: (a), (b) 2 and a+b+c lose with CIs below zero at T=500 and raise
+  tail games; (b) 1 is inert (+0.0 % at T=50/200/500 and under jitter); (c) loses -0.4 % with covaliu tails 24 vs 10.
+- `c86-cw` (hold only while a rival that beat us at >= 1.25x can still pay that price) is the only variant that never
+  loses: +0.14 % dev, +0.20 % [+0.00, +0.41] on the fresh confirm set, tails 104 vs 115, every room >= 0; neutral under
+  jitter (-0.01 %). It is safe to add on top of ladder-sq (`{"holdLosses": 2, "holdByWinners": true}`), but the gain is
+  at the edge of what 128 games resolve; I would not merge it for its own sake.
+- Everything stays off by default; the code is inert at the defaults (identity runs 6681, 6706) and leaves hooks for
+  later cards. What these numbers say for the next card: ladder-sq's allin loss (-4.0 % [-6.5, -1.6] vs main, run 6690)
+  is not a mispriced-alternatives problem part (b) can fix (it wins back ~0.7 points); and rule 2's veto should not be
+  loosened against one-shot buyers (b2).
