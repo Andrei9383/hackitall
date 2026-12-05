@@ -436,6 +436,8 @@ def run_room(exe: Path, room: str, t: int, a, out: Path, workers: int, us: str |
         cmd.append("--tick0-window")
         if tick0 == "fast":
             cmd += ["--tick0-fast", "us"]
+    for kv in getattr(a, "set", None) or []:
+        cmd += ["--set", kv]
     t0 = time.time()
     p = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
     (out / f"{prefix}{stem(room, t)}.txt").write_text(p.stdout + p.stderr)
@@ -471,6 +473,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="our seat's driver at the start of PLAYING: fast = the opening book (league --tick0-fast us)")
     ap.add_argument("--base-tick0", choices=["fast", "classic"], default="classic",
                     help="the same for the baseline's seat (A/B)")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                    help="league --set game setting override in every room, repeatable (e.g. contractCancelPenaltyPercent=100)")
     if argv is None:  # on the lab every --grid parameter arrives as LAB_PARAM_<NAME> (as in arena/gorun.py)
         argv = sys.argv[1:] + [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_")
                                for x in (f"--{k[10:].lower().replace('_', '-')}", v)]

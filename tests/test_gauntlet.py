@@ -235,3 +235,21 @@ def test_network_flags_reach_league(tmp_path, monkeypatch):
     a.jitter, a.clock_skew = None, None
     g.run_room(Path("/x/league"), "control", 50, a, tmp_path, 1)
     assert "--jitter" not in seen[0] and "--clock-skew" not in seen[0]
+
+
+def test_set_and_tick0_flags_reach_league(tmp_path, monkeypatch):
+    seen = []
+
+    class P:
+        returncode, stdout, stderr = 0, "", ""
+
+    monkeypatch.setattr(g.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or P())
+    a = g.argparse.Namespace(us="spice", suite="finals40", preset="finals", games=2, seed=1, map_hidden=False,
+                             tick0_window=True, set=["contractCancelPenaltyPercent=100"])
+    g.run_room(Path("/x/league"), "control", 50, a, tmp_path, 1, tick0="fast")
+    cmd = seen[0]
+    assert cmd[cmd.index("--set") + 1] == "contractCancelPenaltyPercent=100"
+    assert "--tick0-window" in cmd and cmd[cmd.index("--tick0-fast") + 1] == "us"
+    seen.clear()
+    g.run_room(Path("/x/league"), "control", 50, a, tmp_path, 1)
+    assert "--tick0-window" in seen[0] and "--tick0-fast" not in seen[0]
