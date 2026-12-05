@@ -88,12 +88,19 @@ type StoreResult struct {
 
 // RoundResult is one auction round.
 type RoundResult struct {
-	Store  string   `json:"store"`
-	Zones  int      `json:"zones"`
-	Winner string   `json:"winner,omitempty"`
-	Price  int64    `json:"price"`
-	Bids   int      `json:"bids"`
-	Log    []BidLog `json:"log,omitempty"` // Options.BidLog
+	Store  string `json:"store"`
+	Zones  int    `json:"zones"`
+	Winner string `json:"winner,omitempty"`
+	Price  int64  `json:"price"`
+	Bids   int    `json:"bids"`
+	// For the overpay analysis (card #81): the highest bid by a house other than the winner (0: none), how many
+	// distinct houses bid, and, at the close, how many other houses still had a free slot and at least the
+	// minimum bid in cash (Able) and the most cash any of them had (AbleCash): what the winner could know.
+	Second   int64    `json:"second,omitempty"`
+	Bidders  int      `json:"bidders,omitempty"`
+	Able     int      `json:"able"`
+	AbleCash int64    `json:"ableCash,omitempty"`
+	Log      []BidLog `json:"log,omitempty"` // Options.BidLog (card #79)
 }
 
 // BidLog is one bid attempt on a round, in arrival order (Options.BidLog).
@@ -111,8 +118,15 @@ type TickTrace struct {
 	Score   []int64   `json:"score"`
 	Rating  []float64 `json:"rating"`
 	Stock   []int     `json:"stock"`
-	Price   []int64   `json:"price,omitempty"` // the price each store sold at this tick (-1 = never set)
-	Sold    []int     `json:"sold,omitempty"`  // units each store sold this tick
+	// Per store (card #77): owner (house index, -1 none), price in force, units sold, willing demand and the
+	// price term of its rating change at this tick's shopping (price -1 = never set); per zone: the units-weighted average price
+	// (0 = fewer than two sellers, no price term).
+	Owner      []int     `json:"owner,omitempty"`
+	Price      []int64   `json:"price,omitempty"`
+	Sold       []int     `json:"sold,omitempty"`
+	Willing    []int     `json:"willing,omitempty"`
+	PriceDelta []float64 `json:"priceDelta,omitempty"`
+	ZoneAvg    []float64 `json:"zoneAvg,omitempty"`
 }
 
 // Result of a game.
@@ -601,10 +615,17 @@ func (rn *runner) record() {
 		t.Score = append(t.Score, g.score(h).score)
 	}
 	for i := range g.stores {
-		t.Rating = append(t.Rating, g.stores[i].rating)
-		t.Stock = append(t.Stock, g.stores[i].stock)
-		t.Price = append(t.Price, g.stores[i].price)
-		t.Sold = append(t.Sold, g.stores[i].sold)
+		s := &g.stores[i]
+		t.Rating = append(t.Rating, s.rating)
+		t.Stock = append(t.Stock, s.stock)
+		t.Owner = append(t.Owner, s.owner)
+		t.Price = append(t.Price, s.price)
+		t.Sold = append(t.Sold, s.sold)
+		t.Willing = append(t.Willing, s.demanded)
+		t.PriceDelta = append(t.PriceDelta, s.priceDelta)
+	}
+	for i := range g.zones {
+		t.ZoneAvg = append(t.ZoneAvg, g.zones[i].avg)
 	}
 	rn.trace = append(rn.trace, t)
 }
@@ -660,6 +681,14 @@ func (rn *runner) result(m core.MapDef) *Result {
 			for _, a := range r.log {
 				rr.Log = append(rr.Log, BidLog{House: g.houses[a.house].name, Amount: a.amount, LeftMs: r.end - a.at, Code: a.code})
 			}
+			seen := map[int]bool{}
+			for _, b := range r.bids {
+				seen[b.house] = true
+				if b.house != r.winner && b.amount > rr.Second {
+					rr.Second = b.amount
+				}
+			}
+			rr.Bidders, rr.Able, rr.AbleCash = len(seen), r.able, r.ableCash
 			res.Rounds = append(res.Rounds, rr)
 		}
 	}

@@ -38,6 +38,8 @@ type round struct {
 	winner     int       // house index, -1
 	paid       int64
 	outcome    string
+	able       int   // at the close: other houses with a free slot and >= the minimum bid in cash
+	ableCash   int64 // the most cash of those
 }
 
 type auction struct {
@@ -195,6 +197,12 @@ func (au *auction) close(g *game, r *round) {
 			r.outcome = "FALLBACK"
 		}
 		break
+	}
+	for _, h := range g.houses {
+		if h.idx != r.winner && len(h.owned) < g.cfg.AuctionMaxStoresPerTeam && h.balance >= g.cfg.AuctionMinBid {
+			r.able++
+			r.ableCash = max(r.ableCash, h.balance)
+		}
 	}
 	if r.winner < 0 {
 		r.outcome = "NO_WINNER"
