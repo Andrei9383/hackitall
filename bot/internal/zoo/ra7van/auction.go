@@ -378,6 +378,8 @@ func (a *auction) denialBonus(sid int64) float64 {
 // consensusScore (_consensus_score @a42526e): what a 'sort by shelf + population' bot thinks a store is worth,
 // the mean of its percentiles by shelf and by reachable population. Cached per store count, as theirs.
 func (a *auction) consensusScore(sid int64) float64 {
+	// Keyed on the store count only, like upstream (auction.py:268-279 @4847a8f): zones learned later from rounds
+	// (learnRoundZones) do not refresh it, so under hidden storeIds stale pop=0 stays. Mirrors their bug on purpose.
 	if a.consensus == nil || a.consensusN != len(a.w.stores) {
 		shelf, pop := map[int64]float64{}, map[int64]float64{}
 		var sv, pv []float64

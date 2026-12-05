@@ -243,7 +243,8 @@ func (s *supply) isContested(id int64) bool {
 	return ok && t >= s.w.tick
 }
 
-// minCash: cash kept free (v2: a share of the starting cash).
+// minCash: cash kept free (v2: a share of the starting cash). No fallback to the balance when StartingBalance is
+// 0, unlike reserveNeeded: upstream's Supply.min_cash (supply.py:81-83 @4847a8f) has none either, so we mirror it.
 func (s *supply) minCash() int64 {
 	if s.p.MinCashReserveFrac > 0 {
 		return int64(s.p.MinCashReserveFrac * float64(s.w.set.StartingBalance))
