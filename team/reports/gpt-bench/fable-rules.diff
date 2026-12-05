@@ -1,0 +1,271 @@
+diff --git i/bot/internal/spice/auction.go w/bot/internal/spice/auction.go
+index f808c99..2897fc8 100644
+--- i/bot/internal/spice/auction.go
++++ w/bot/internal/spice/auction.go
+@@ -594,6 +594,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
+ 	s.guardObserve(o, ix, &v) // card #49 rule 3
+ 	if s.p.AuctionOptV2 {
+ 		s.v2Observe(o, ix, &v) // card #60
++		s.sealObserve(o)       // card #122
+ 
+ 		// card #78: what the room pays by store count; the probe is for the offline evaluation only
+ 		s.ladderObserve(o, ix, &v)
+diff --git i/bot/internal/spice/auction_guard.go w/bot/internal/spice/auction_guard.go
+index 3364967..b679052 100644
+--- i/bot/internal/spice/auction_guard.go
++++ w/bot/internal/spice/auction_guard.go
+@@ -44,6 +44,8 @@ type guard struct {
+ 	losses int            // wanted rounds we bid on that went to a rival
+ 
+ 	v2 *v2room // card #60 (auction v2): what the room pays per customer, our win rate
++
++	seal *sealWatch // card #122: sealed late buyers (auction_seal.go)
+ }
+ 
+ func (s *Spice) guardState() *guard {
+@@ -843,9 +845,17 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store)
+ 	if s.p.Slot1BudgetGuard {
+ 		applySlotCap = k >= 2 && (g < k-1 || (g <= 2 && left > k+2))
+ 	}
++	if s.p.SlotCapAlways && k >= 2 {
++		applySlotCap = true // card #122
++	}
+ 	if applySlotCap {
+ 		// When we still need another store, keep at least (1 - FirstStoreBudgetFrac) of spendable cash.
+-		slotCap := s.p.FirstStoreBudgetFrac * float64(free-int64(v.holding+k)*v.wc)
++		spend := float64(free - int64(v.holding+k)*v.wc)
++		best := 0.0
++		if len(alts) > 0 {
++			best = alts[len(alts)-1].pi // alts are sorted by pi, ascending
++		}
++		slotCap := s.slotFrac(o, v, piNow, best, k, spend, left-1-F) * spend // card #122 (FirstStoreBudgetFrac unless a switch is on)
+ 		if slotCap < avail {
+ 			avail = slotCap
+ 		}
+diff --git i/bot/internal/spice/params.go w/bot/internal/spice/params.go
+index 2e8a364..34fab42 100644
+--- i/bot/internal/spice/params.go
++++ w/bot/internal/spice/params.go
+@@ -389,6 +389,17 @@ type Params struct {
+ 	// (the first-store budget is what stops us otherwise).
+ 	TopLiftFrac float64 `json:"topLiftFrac"`
+ 
++	// ---- card #122: store-1 budget against sealed late buyers (auction_seal.go); all off by default ----
++	SealLiftFrac  float64 `json:"sealLiftFrac"`  // 0 = off; first-store share on the best store once sealed big wins were seen
++	SealLiftAdapt bool    `json:"sealLiftAdapt"` // the share follows the highest sealed big win seen (at most SealLiftFrac)
++	SealLiftSpare int     `json:"sealLiftSpare"` // lift only with this many stores no rival can take (0 = no test)
++	SealLiftNeed  int     `json:"sealLiftNeed"`  // sealed big wins needed (default 1)
++	SealBigFrac   float64 `json:"sealBigFrac"`   // a win is big from this share of the starting cash (default 0.45)
++	KnownBuyers   string  `json:"knownBuyers"`   // "prefix=share,...": rival name prefix -> its sealed bid, share of the starting cash
++	KnownEdge     float64 `json:"knownEdge"`     // lift only when pi >= (1 + KnownEdge) x the best alternative's
++	KnownMaxFrac  float64 `json:"knownMaxFrac"`  // most of the cash for two stores a known buyer may cost us (default 0.70)
++	SlotCapAlways bool    `json:"slotCapAlways"` // first-store budget whenever two slots are free
++
+ 	// ---- premium only where priority pays (card #101) ----
+ 
+ 	// PremSwitch: a map-level switch read at the first supply call: on a map where supply is the binding
+@@ -565,6 +576,10 @@ func DefaultParams() Params {
+ 		ScarceBusyPremium:  2,
+ 		ScarceMaxPremium:   6,
+ 
++		SealLiftNeed: 1,
++		SealBigFrac:  0.45,
++		KnownMaxFrac: 0.70,
++
+ 		DumpShield:       false,
+ 		DumpShieldFrac:   1.0,
+ 		DumpShieldMaxRun: 4,
+@@ -611,6 +626,8 @@ func (p Params) validate() error {
+ 		p.LadderFitFloor < 0, p.LadderFitFloor >= 1, math.IsNaN(p.LadderFitFloor), p.LadderFitScope < 0, p.LadderFitScope > 2,
+ 		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
+ 		math.IsNaN(p.TopLiftFrac),
++		p.SealLiftFrac < 0, p.SealLiftFrac > 0.9, p.SealLiftNeed < 0, p.SealBigFrac <= 0, p.SealBigFrac > 1,
++		p.KnownEdge < 0, p.KnownMaxFrac <= 0, p.KnownMaxFrac > 0.9,
+ 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1:
+ 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
+ 	}
+diff --git i/bot/params/default.json w/bot/params/default.json
+index adc6ed9..3829dda 100644
+--- i/bot/params/default.json
++++ w/bot/params/default.json
+@@ -133,6 +133,15 @@
+   "endgameKeep": false,
+   "sealFloorMu": 0,
+   "topLiftFrac": 0,
++  "sealLiftFrac": 0,
++  "sealLiftAdapt": false,
++  "sealLiftSpare": 0,
++  "sealLiftNeed": 1,
++  "sealBigFrac": 0.45,
++  "knownBuyers": "",
++  "knownEdge": 0,
++  "knownMaxFrac": 0.70,
++  "slotCapAlways": false,
+   "premSwitch": true,
+   "scarceOfferPremium": 1,
+   "scarceBusyPremium": 2,
+diff --git 1/bot/internal/spice/auction_seal.go 2/bot/internal/spice/auction_seal.go
+new file mode 100644
+index 0000000..bd4e0d6
+--- /dev/null
++++ 2/bot/internal/spice/auction_seal.go
+@@ -0,0 +1,159 @@
++package spice
++
++import (
++	"math"
++	"strconv"
++	"strings"
++
++	"hackitall/bot/internal/core"
++)
++
++// Card #122 (analysis): store-1 budget rules against sealed late buyers. Every switch is off by default (then
++// the auction is main's, bit for bit).
++//
++//   SealLiftFrac: with no store, on the best store still for sale, the first-store budget share rises from
++//   FirstStoreBudgetFrac to SealLiftFrac once the room has shown SealLiftNeed sealed big wins (a rival won at
++//   >= SealBigFrac x the starting cash with a bid that was not on the board the last time we saw the round) and a
++//   rival with no store and that much cash is still there. Slot 2 keeps (1 - SealLiftFrac) of the cash for two.
++//
++//   KnownBuyers (a per-rival book, e.g. written between Sunday's rounds from the previous round's log): name
++//   prefix -> its sealed bid as a share of the starting cash. While such a rival has a free slot, that cash and
++//   no purchase near that price yet, the best store still for sale is budgeted at 1 % above its bid, within
++//   KnownMaxFrac of the cash for two stores, and only when the store's profit is >= (1 + KnownEdge) x the best
++//   alternative's.
++//
++//   SlotCapAlways: the first-store budget applies whenever two slots are free, also on maps where leftovers are
++//   guaranteed (there the second slot is otherwise left with whatever the first purchase did not take).
++
++// sealWatch is what the closed rounds showed about sealed late bids.
++type sealWatch struct {
++	lastHigh   map[int64]int64  // round -> the high bid the last time we saw it open
++	lastLeader map[int64]string // round -> who led then
++	done       map[int64]bool
++	nBig       int              // sealed big wins by rivals
++	topBig     int64            // the highest of them
++	paid       map[string]int64 // rival -> the most it paid for a store
++	known      []knownBuyer     // KnownBuyers, parsed once
++	parsed     bool
++}
++
++type knownBuyer struct {
++	prefix string
++	share  float64
++}
++
++// knownBuyers parses KnownBuyers ("prefix=share,prefix=share"); malformed entries are ignored.
++func (s *Spice) knownBuyers() []knownBuyer {
++	w := s.sealState()
++	if !w.parsed {
++		w.parsed = true
++		for _, e := range strings.Split(s.p.KnownBuyers, ",") {
++			name, val, ok := strings.Cut(strings.TrimSpace(e), "=")
++			if a, err := strconv.ParseFloat(val, 64); ok && err == nil && name != "" && a > 0 && a <= 1 {
++				w.known = append(w.known, knownBuyer{name, a})
++			}
++		}
++	}
++	return w.known
++}
++
++func (s *Spice) sealState() *sealWatch {
++	g := s.guardState()
++	if g.seal == nil {
++		g.seal = &sealWatch{lastHigh: map[int64]int64{}, lastLeader: map[int64]string{}, done: map[int64]bool{},
++			paid: map[string]int64{}}
++	}
++	return g.seal
++}
++
++// sealObserve is the hook at the start of each auction call: public information only (round broadcasts).
++func (s *Spice) sealObserve(o *core.Obs) {
++	w := s.sealState()
++	for i := range o.Open {
++		r := &o.Open[i]
++		if r.EndsAtMs > 0 && r.EndsAtMs-o.NowMs < 50 {
++			continue // the final broadcast reaches us after the deadline: it is not "on the board" for a bidder
++		}
++		w.lastHigh[r.ID], w.lastLeader[r.ID] = r.HighBid, r.Leader
++	}
++	for i := range o.Closed {
++		r := &o.Closed[i]
++		if w.done[r.ID] {
++			continue
++		}
++		w.done[r.ID] = true
++		price := r.PricePaid
++		if price <= 0 && r.Winner != "" && r.Winner == r.Leader {
++			price = r.HighBid // the payer's price is not always public; the final high bid is
++		}
++		if r.Winner == "" || r.Winner == o.Me || price <= 0 {
++			continue
++		}
++		if price > w.paid[r.Winner] {
++			w.paid[r.Winner] = price
++		}
++		sealed := w.lastLeader[r.ID] != r.Winner || price > w.lastHigh[r.ID]
++		big := float64(price) >= s.p.SealBigFrac*float64(o.Set.StartingBalance)
++		if sealed {
++			s.rep["seal_wins"]++
++		}
++		if sealed && big {
++			w.nBig++
++			if price > w.topBig {
++				w.topBig = price
++			}
++			s.rep["seal_big"]++
++		}
++	}
++}
++
++// slotFrac is the share of the cash for two stores that the first store may take (v2Worth's slot cap).
++// piNow: the store on sale; best: the best alternative still for sale; spend: the cash for two stores.
++// spare: stores no rival can take even if this one goes unsold (v2Worth's g). No lift without one (SealLiftSpare):
++// on a map with fewer stores than slots every store is fought for to the end, and what the lift leaves buys none.
++func (s *Spice) slotFrac(o *core.Obs, v *auctionView, piNow, best float64, k int, spend float64, spare int) float64 {
++	frac := s.p.FirstStoreBudgetFrac
++	if v.holding != 0 || k < 2 || v.desperate || spend <= 0 || piNow < best || piNow <= 0 || v.unknownZones {
++		return frac // unknownZones: "the best store still for sale" cannot be told while stores to come are unvalued
++	}
++	if spare < s.p.SealLiftSpare {
++		s.rep["seal_scarce"]++
++		return frac
++	}
++	sb := float64(o.Set.StartingBalance)
++	maxS := maxStores(o)
++	if f := s.p.SealLiftFrac; f > frac && s.sealState().nBig >= s.p.SealLiftNeed {
++		if s.p.SealLiftAdapt {
++			// the room's own sealed price level: 1 % above the highest sealed big win seen, at most SealLiftFrac
++			f = math.Min(f, (1.01*float64(s.sealState().topBig)+25)/spend)
++		}
++		for i := range o.Teams {
++			t := &o.Teams[i]
++			if f > frac && bidder(o, t) && t.Stores == 0 && float64(t.Balance) >= s.p.SealBigFrac*sb {
++				frac = f
++				s.rep["seal_lift"]++
++				break
++			}
++		}
++	}
++	if kb := s.knownBuyers(); len(kb) > 0 && piNow >= (1+s.p.KnownEdge)*best {
++		w := s.sealState()
++		for i := range o.Teams {
++			t := &o.Teams[i]
++			if !bidder(o, t) || maxS-t.Stores <= 0 {
++				continue
++			}
++			for _, b := range kb {
++				bid := b.share * sb
++				if !strings.HasPrefix(t.Name, b.prefix) || float64(t.Balance) < bid || float64(w.paid[t.Name]) >= 0.8*bid {
++					continue
++				}
++				if need := (1.01*bid + 25) / spend; need > frac && need <= s.p.KnownMaxFrac {
++					frac = need
++					s.rep["seal_known"]++
++				}
++			}
++		}
++	}
++	return frac
++}
