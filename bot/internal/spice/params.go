@@ -284,6 +284,21 @@ type Params struct {
 	// Scale unseen-rival participation in v2Amount by store rank (high on top remaining stores, low on
 	// mediocre stores) so we don't shade away top stores to unseen snipers.
 	RankAwarePart bool `json:"rankAwarePart"`
+
+	// ---- follower-aware rating value (card #77, pricing_follow.go); each 0 = off ----
+
+	// Which contested zones count as follower zones (the rivals' average follows the zone average):
+	// 0 = none (off), 1 = every contested zone (no detection), 2 = zones whose measured follow beta >= FollowMinBeta,
+	// 3 = experiment only: followers known by zoo house name (upper bound of any detection).
+	FollowMode int `json:"followMode"`
+	// Follow elasticity assumed in follower zones: in the price search the rivals' average moves to
+	// rp0 x (A / A0)^beta when our price moves the zone average from A0 to A (fixed point); in mode 2 the
+	// measured beta, capped at this value. 0 = rp held fixed (as before).
+	FollowBeta float64 `json:"followBeta"`
+	// Share of a positive price term (our price below the zone average) not credited in follower zones.
+	FollowGainCut float64 `json:"followGainCut"`
+	// Mode 2: smallest measured beta that makes a zone a follower zone.
+	FollowMinBeta float64 `json:"followMinBeta"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -399,6 +414,8 @@ func DefaultParams() Params {
 		HighPenGuard:     true,
 		Slot1BudgetGuard: true,
 		RankAwarePart:    true,
+
+		FollowMinBeta: 0.5,
 	}
 }
 
@@ -434,7 +451,8 @@ func (p Params) validate() error {
 		p.HiddenTargetMs < 0, p.HiddenTargetMs > 2000, p.AuctionHorizon <= 0, p.SealedBidSigma <= 0,
 		p.WinProbPrior <= 0, p.WinProbPrior > 1,
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
-		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight):
+		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
+		p.FollowMode < 0, p.FollowMode > 3, p.FollowBeta < 0, p.FollowBeta > 1.5, p.FollowGainCut < 0, p.FollowGainCut > 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

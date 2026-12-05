@@ -182,6 +182,8 @@ type zview struct {
 
 	rivN, rivRating float64 // other houses' stores in the zone and the sum of their ratings
 	dcdr            float64 // our customers gained here per rating point (from other houses)
+
+	followZ // card #77
 }
 
 // search is what stays fixed while the candidate prices of one store are compared.
@@ -216,6 +218,8 @@ type search struct {
 	dcdrSum float64
 	cshare  float64 // share of our pool in zones where another house sells
 	lastD   float64 // the rating change of the last eval (EdgeRiding)
+
+	followS // card #77
 }
 
 // newSearch prepares the search for one store; avail < 0 = no stock limit (the plan).
@@ -355,6 +359,7 @@ func (s *Spice) newSearch(o *core.Obs, ix *index, id int64, pl *plan) *search {
 	if sr.lo > sr.hi {
 		sr.lo = sr.hi
 	}
+	s.followSetup(sr, ix, id)
 	return sr
 }
 
@@ -505,11 +510,11 @@ func (sr *search) ratingDelta(p int64, willing, sold int) (d, drain float64) {
 				rp = z.rivalPrice
 			}
 			// The zone's sales-weighted average includes our own units at p and our other stores' units.
-			avg := (z.rivalVol*rp + z.ownVol*z.ownPrice + q*float64(p)) / (z.rivalVol + z.ownVol + q)
+			avg := sr.zoneAvg(&sr.zones[i], rp, q, float64(p))
 			if avg <= 0 {
 				continue
 			}
-			d += q / float64(sold) * (avg - float64(p)) / avg * sr.scale
+			d += sr.followTerm(&sr.zones[i], q/float64(sold)*(avg-float64(p))/avg*sr.scale)
 			if sr.drainW > 0 && z.rivalVol > 0 && z.rivN > 0 && sr.dcdrSum > 0 && float64(p) < rp {
 				// The rivals' units are priced against the same average: below it we pull their rating down.
 				// Their rating sum falling by n x drop moves as many customers to us as our rating rising by
