@@ -1,0 +1,16 @@
+{
+  "note": "card #123: what team covaliu would tune (bot/internal/zoo/covaliu): their auction shares and skip/failsafe knobs, OpenOnly, and their pricing weight",
+  "dims": [
+    {"name": "ShareBase", "min": 0.6, "max": 2.0, "kind": "float", "why": "bid share of spend per store (their main auction lever)"},
+    {"name": "ShareLo", "min": 0.1, "max": 0.4, "kind": "float", "why": "floor of the share"},
+    {"name": "ShareHi", "min": 0.6, "max": 1.0, "kind": "float", "why": "ceiling of the share"},
+    {"name": "Alpha", "min": 0.5, "max": 1.0, "kind": "float", "why": "value exponent"},
+    {"name": "SkipQuantile", "min": 0.0, "max": 0.95, "kind": "float", "why": "stores below this value quantile are skipped"},
+    {"name": "FailsafeFrac", "min": 0.15, "max": 0.5, "kind": "float", "why": "share when it has no store late"},
+    {"name": "ScarceShareBase", "min": 0.25, "max": 0.7, "kind": "float", "why": "share on scarce maps"},
+    {"name": "ScarceShareHi", "min": 0.35, "max": 0.9, "kind": "float", "why": "ceiling on scarce maps"},
+    {"name": "AuctionReserve", "min": 3000, "max": 25000, "kind": "int", "why": "cash kept out of the auction"},
+    {"name": "RatingWeight", "min": 0.3, "max": 5.0, "kind": "float", "why": "pricing: weight of the rating in the price"},
+    {"name": "OpenOnly", "min": 0, "max": 1, "kind": "bool", "why": "bid once at round open, never snipe"}
+  ]
+}

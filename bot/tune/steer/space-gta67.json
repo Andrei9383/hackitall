@@ -1,0 +1,15 @@
+{
+  "note": "card #123: what team GTA67 would tune (bot/internal/zoo/gta67): the 13 knobs of their params/best.json minus three supply details",
+  "dims": [
+    {"name": "BidAggression", "min": 0.6, "max": 2.5, "kind": "float", "why": "scales every ceiling"},
+    {"name": "BidStep", "min": 0.05, "max": 0.5, "kind": "float", "why": "raise step"},
+    {"name": "BudgetCap", "min": 0.3, "max": 0.95, "kind": "float", "why": "share of cash for the auction"},
+    {"name": "ValueCap", "min": 0.25, "max": 1.2, "kind": "float", "why": "ceiling vs the store's value"},
+    {"name": "LastShotJump", "min": 0.0, "max": 0.8, "kind": "float", "why": "size of the last-second shot"},
+    {"name": "SnipeFrac", "min": 0.0, "max": 0.6, "kind": "float", "why": "snipe share"},
+    {"name": "SharkAvoid", "min": 0.1, "max": 1.2, "kind": "float", "why": "back off from big bidders"},
+    {"name": "Picky", "min": 0.3, "max": 1.3, "kind": "float", "why": "store selectivity"},
+    {"name": "Undercut", "min": 0.0, "max": 0.2, "kind": "float", "why": "pricing: undercut of the zone"},
+    {"name": "CashForStock", "min": 0.3, "max": 0.9, "kind": "float", "why": "supply: cash share for stock"}
+  ]
+}

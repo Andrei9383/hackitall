@@ -57,7 +57,7 @@ func loadSpace(path string) ([]Dim, error) {
 // field (spice.ParseParams rejects it), a box outside what spice accepts, a bool box on a number field...
 // Every dim is tried at its min, inside and at its max with the others at the base, so the error names the culprit.
 func checkSpace(space []Dim, base map[string]any) error {
-	if _, err := core.New("spice", raw(base), 1); err != nil {
+	if _, err := core.New(tunedStrategy, raw(base), 1); err != nil {
 		return fmt.Errorf("base parameters: %w", err)
 	}
 	seen := map[string]bool{}
@@ -81,7 +81,7 @@ func checkSpace(space []Dim, base map[string]any) error {
 		x0[i] = normalize(d, base[d.Name])
 	}
 	try := func(x []float64, what string) error {
-		if _, err := core.New("spice", raw(merge(base, space, x)), 1); err != nil {
+		if _, err := core.New(tunedStrategy, raw(merge(base, space, x)), 1); err != nil {
 			return fmt.Errorf("search space: %s: %w", what, err)
 		}
 		return nil

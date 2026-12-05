@@ -5,6 +5,11 @@
 //	tune --room room.json ...           tune for a believed room (opponent mix, settings) — e.g. after round 1
 //	tune --eval params/tuned-x.json     only compare a parameter file with --base on held-out episodes (per room)
 //	tune --space tune/space-spice.json  the search space (a JSON file: add new spice.Params fields there)
+//	tune --strategy rusher --objective score --base b.json --space s.json --room r.json
+//	                                    best response of another strategy (a rival family) to a room: its own score
+//	tune --compare a.json,b.json --watch rusher
+//	                                    play --base as "us" in each room file on the same held-out episodes and
+//	                                    print our paired total-score differences (card #123: steering)
 //
 // Objective of a parameter set, over a fixed list of episodes (scenario × room, the same for every candidate,
 // so differences are paired and the search is deterministic):
@@ -31,6 +36,7 @@ import (
 	"time"
 
 	_ "hackitall/bot/internal/all"
+	"hackitall/bot/internal/core"
 )
 
 // finalsDefaults: the budget of a --rooms finals run when the flags are not given. Measured on card #37:
@@ -57,7 +63,34 @@ func main() {
 	timeLimit := flag.Duration("time-limit", 0, "stop the search early so that the held-out judgement ends within this (e.g. 3h40m); 0 = no limit")
 	listRooms := flag.Bool("list-rooms", false, "print the rooms and how many episodes each gets, then exit")
 	workers := flag.Int("workers", 0, "parallel games (default $LAB_CPUS, else all cores)")
+	strategy := flag.String("strategy", "spice", "the strategy tuned and seated as \"us\" (any registered name)")
+	objective := flag.String("objective", "", "ratio (spice's objective) | score (us's own mean total score); default ratio for spice, score otherwise")
+	compare := flag.String("compare", "", "comma list of room files with the same structure: play --base as us on each, "+
+		"on the same held-out episodes, and print paired total-score differences")
+	watch := flag.String("watch", "", "report the score of opponents running this strategy (with --compare)")
 	flag.Parse()
+
+	tunedStrategy, watchStrategy = *strategy, *watch
+	switch *objective {
+	case "":
+		if tunedStrategy != "spice" {
+			objectiveMode = "score"
+		}
+	case "ratio", "score":
+		objectiveMode = *objective
+	default:
+		must(fmt.Errorf("--objective %q: want ratio or score", *objective))
+	}
+	if tunedStrategy != "spice" {
+		set := map[string]bool{}
+		flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
+		if !set["base"] {
+			*baseFile = "" // spice's default.json means nothing to another strategy: start from its defaults
+		}
+		if !set["space"] && *compare == "" {
+			must(fmt.Errorf("--strategy %s needs --space (the default space is spice's)", tunedStrategy))
+		}
+	}
 
 	if *roomSet == "finals" && *roomFile == "" {
 		set := map[string]bool{}
@@ -78,6 +111,13 @@ func main() {
 		}
 	}
 	base := readJSONMap(*baseFile)
+	if *compare != "" {
+		if _, err := core.New(tunedStrategy, raw(base), 1); err != nil {
+			must(fmt.Errorf("--base %s: %w", *baseFile, err))
+		}
+		must(runCompare(strings.Split(*compare, ","), raw(base), *heldout, *seed, *maxTicks, *heldMaps, n))
+		return
+	}
 	space, err := loadSpace(*spaceFile)
 	must(err)
 	must(checkSpace(space, base)) // an unknown or out-of-range field fails here, not after an hour
@@ -98,7 +138,8 @@ func main() {
 	test, err := makeEpisodes(rooms, *heldout, *seed*1_000_003+500_000, *maxTicks, true, *heldMaps)
 	must(err)
 	printRooms(rooms, train, test)
-	fmt.Printf("space: %d dims from %s; base %s; %d workers\n", len(space), findFile(*spaceFile), findFile(*baseFile), n)
+	fmt.Printf("space: %d dims from %s; base %s; %d workers; tuned strategy %s, objective %s\n", len(space),
+		findFile(*spaceFile), findFile(*baseFile), n, tunedStrategy, objectiveMode)
 	if *listRooms {
 		return
 	}

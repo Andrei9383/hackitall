@@ -24,13 +24,26 @@ type evalResult struct {
 	MeanScore float64 `json:"meanScore"`
 }
 
-// outcome is spice (house "us") in one episode.
+// outcome is the tuned strategy (house "us", spice unless --strategy) in one episode.
 type outcome struct {
 	ratio float64 // our score / best rival's, clamped to [0,3]
 	rank  int
 	score int64
 	dnq   bool
+	watch float64 // --watch: mean score of the opponents running the watched strategy (0 if none)
+	nw    int     // how many opponents ran it
+	wdnq  float64 // share of them classified (no store, ...)
 }
+
+// tunedStrategy is the strategy whose parameters are searched and which plays house "us" (--strategy).
+var tunedStrategy = "spice"
+
+// objectiveMode: "ratio" (spice's objective, below) or "score": the tuned house's own mean total score, in
+// millions (best response of a rival family to a room, card #123).
+var objectiveMode = "ratio"
+
+// watchStrategy: opponents running this strategy (any params) are reported per episode (--watch).
+var watchStrategy = ""
 
 type evaluator struct {
 	workers int
@@ -101,7 +114,7 @@ func (ev *evaluator) run(cands []json.RawMessage, eps []*episode) ([][]outcome, 
 }
 
 func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
-	us, err := core.New("spice", params, e.seeds[0])
+	us, err := core.New(tunedStrategy, params, e.seeds[0])
 	if err != nil {
 		return outcome{}, err
 	}
@@ -139,10 +152,28 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 	if best > 0 {
 		ratio = math.Min(3, math.Max(0, float64(me.Score)/float64(best)))
 	}
-	return outcome{ratio: ratio, rank: me.Rank, score: me.Score, dnq: me.Class != ""}, nil
+	o := outcome{ratio: ratio, rank: me.Rank, score: me.Score, dnq: me.Class != ""}
+	if watchStrategy != "" {
+		for to, from := range perm {
+			if from > 0 && e.opps[from-1].name == watchStrategy {
+				h := res.Houses[to]
+				o.watch += float64(h.Score)
+				o.nw++
+				if h.Class != "" {
+					o.wdnq++
+				}
+			}
+		}
+		if o.nw > 0 {
+			o.watch /= float64(o.nw)
+			o.wdnq /= float64(o.nw)
+		}
+	}
+	return o, nil
 }
 
-// summarize: the objective 0.7 × mean ratio + 0.3 × mean of the worst 10 % − DNQ rate.
+// summarize: the objective 0.7 × mean ratio + 0.3 × mean of the worst 10 % − DNQ rate (objectiveMode "ratio"),
+// or the mean total score in millions (objectiveMode "score").
 func summarize(outs []outcome) evalResult {
 	var r evalResult
 	if len(outs) == 0 {
@@ -174,6 +205,9 @@ func summarize(outs []outcome) evalResult {
 	}
 	r.CVaR10 /= float64(k)
 	r.Objective = 0.7*r.MeanRatio + 0.3*r.CVaR10 - r.DNQ
+	if objectiveMode == "score" {
+		r.Objective = r.MeanScore / 1e6
+	}
 	return r
 }
 

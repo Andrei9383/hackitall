@@ -1,0 +1,15 @@
+{
+  "note": "card #123: what a rival team would tune in the rusher (bot/internal/zoo/rusher): every auction knob; the brain (PLAYING) stays vanilla-gemini-v2",
+  "dims": [
+    {"name": "window", "min": 0.2, "max": 1.0, "kind": "float", "why": "how long the rush lasts (share of the stores sold)"},
+    {"name": "qMin", "min": 0.4, "max": 2.0, "kind": "float", "why": "quality bar during the rush"},
+    {"name": "qLate", "min": 0.1, "max": 1.5, "kind": "float", "why": "quality bar after the rush"},
+    {"name": "desperate", "min": 1, "max": 6, "kind": "float", "why": "rounds left per free slot before it takes anything"},
+    {"name": "qFull", "min": 1.0, "max": 3.5, "kind": "float", "why": "quality that gets the full ceiling"},
+    {"name": "share", "min": 0.2, "max": 0.9, "kind": "float", "why": "auction ceiling per store, share of the starting cash"},
+    {"name": "open", "min": 0.2, "max": 1.0, "kind": "float", "why": "first bid, share of the ceiling"},
+    {"name": "step", "min": 0.02, "max": 0.2, "kind": "float", "why": "raise when outbid"},
+    {"name": "lastMs", "min": 100, "max": 2000, "kind": "int", "why": "jump to the ceiling in the last lastMs"},
+    {"name": "reserve", "min": 0.02, "max": 0.2, "kind": "float", "why": "cash kept per store for supply"}
+  ]
+}
