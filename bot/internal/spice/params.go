@@ -406,6 +406,23 @@ type Params struct {
 	// are contracts too big for the free capacity (a contract activates whole or not at all); the queue
 	// skips them, so they are neither queued ahead of us nor a sign of a busy drill.
 	StuckQueueGuard bool `json:"stuckQueueGuard"`
+
+	// ---- card #107: shield against a zone dump (pricing.go, model.go); off = main ----
+
+	// DumpShield: while the rivals' average price our rating measured is below DumpShieldFrac x our unit cost (a
+	// rival selling below cost drags the zone's sales-weighted average under every price we can sell at, and the
+	// engine's price term has no lower bound), the shield (a price nobody pays: no sale, no rating change, the
+	// stock kept) is a candidate of the price search even with stock to spare. It wins only when it scores more
+	// than the best selling price (rating loss x its value against the margin and the units a full shelf would
+	// destroy); during the dump the rating is valued at the margin of the reference price from before the dump
+	// (without that the shield seldom won). After DumpShieldMaxRun consecutive shield ticks one tick sells at the search's best price: its
+	// rating change measures the zone average again. A measurement that crosses the threshold, or the first sale
+	// after a shield run, replaces the running estimate instead of being smoothed into it (the dump's start and
+	// end are steps). A store held at the dump shield signs no new contracts, and its shield ticks do not count
+	// toward NoSaleRescue (the run cap is their freeze guard; every other no-sale tick still counts).
+	DumpShield       bool    `json:"dumpShield"`
+	DumpShieldFrac   float64 `json:"dumpShieldFrac"`
+	DumpShieldMaxRun int     `json:"dumpShieldMaxRun"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -537,6 +554,10 @@ func DefaultParams() Params {
 		ScarceOfferPremium: 1,
 		ScarceBusyPremium:  2,
 		ScarceMaxPremium:   6,
+
+		DumpShield:       false,
+		DumpShieldFrac:   1.0,
+		DumpShieldMaxRun: 4,
 	}
 }
 
@@ -578,7 +599,8 @@ func (p Params) validate() error {
 		p.WhaleFlagFrac < 0, p.WhaleFlagFrac >= 1, p.WhaleFlagCapMult < 0, p.WhaleFlagMaxSnipe < 0, p.WhaleFlagMinSnipe < 0,
 		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7,
 		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
-		math.IsNaN(p.TopLiftFrac):
+		math.IsNaN(p.TopLiftFrac),
+		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

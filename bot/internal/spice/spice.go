@@ -167,6 +167,21 @@ func (s *Spice) observeTick(o *core.Obs, ix *index) {
 			cust += c.cust
 		}
 		sold, destroyed, out := s.m.observe(ix, id, my.Stock, my.Shelf, my.Rating, from)
+		if s.p.DumpShield && had { // card #107 (report only)
+			switch {
+			case t.dsRun > 0:
+				s.rep["dumpshield_ticks"]++
+				if t.dsRun == 1 {
+					s.rep["dumpshield_runs"]++
+				}
+				if float64(t.dsRun) > s.rep["dumpshield_max_run"] {
+					s.rep["dumpshield_max_run"] = float64(t.dsRun)
+				}
+				s.rep["dumpshield_destroyed"] += float64(destroyed)
+			case t.dsProbe:
+				s.rep["dumpshield_probes"]++
+			}
+		}
 		// Card #56: a clean selling tick. Stock left over: the price was not raised to ration a short shelf
 		// (sales capped by our own supply would feed back into ever smaller orders).
 		if had && price >= 0 && price < from && !out && avail > 0 && my.Stock > 0 {
@@ -208,6 +223,9 @@ func (s *Spice) remember(o *core.Obs, ix *index, plans map[int64]*plan) {
 		t.priceNext = s.currentPrice(ix, id)
 		t.custNext = append(t.custNext[:0], pl.per...)
 		t.rivalsNext = pl.rivals
+		if s.p.DumpShield {
+			t.dsNext = t.dsWant // card #107
+		}
 	}
 }
 
