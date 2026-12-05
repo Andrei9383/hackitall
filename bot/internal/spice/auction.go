@@ -188,7 +188,7 @@ func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
 		ourStores:   map[int64]bool{},
 		ownedInZone: map[int64]int{},
 		ri:          rivals(o),
-		wc:          s.m.workingCapital(ix),
+		wc:          s.auctionWC(o, ix),
 		neutralCust: s.m.neutralCustomers(ix),
 	}
 	for _, r := range o.Closed {
@@ -246,6 +246,18 @@ func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
 	v.desperate = v.holding == 0 && v.toCome+len(o.Open)-1 <= s.p.DNQSafetyRounds
 	v.desperate = s.guardDesperate(o, &v) // card #49 rule 1
 	return v
+}
+
+// auctionWC is the working capital the auction keeps per store (card #125 LowCashRef): the model's map-derived
+// reserve, shrunk in proportion below LowCashRef starting cash. The reserve is absolute (4-10k per store on finals40
+// maps), so with 22k starting cash two of them took 14-21k and left 0.6-4k per store, under every price in the room.
+func (s *Spice) auctionWC(o *core.Obs, ix *index) int64 {
+	wc := s.m.workingCapital(ix)
+	sb := o.Set.StartingBalance
+	if s.p.LowCashRef <= 0 || sb <= 0 || sb >= s.p.LowCashRef {
+		return wc
+	}
+	return int64(math.Ceil(float64(wc) * math.Pow(float64(sb)/float64(s.p.LowCashRef), s.p.LowCashWCExp)))
 }
 
 // bidCap is the most we would pay for the store of round r right now.
