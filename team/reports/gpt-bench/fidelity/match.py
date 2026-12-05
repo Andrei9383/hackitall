@@ -176,6 +176,7 @@ def main() -> int:
         row = {"house": name, "kind": kind, "rank": st.get("rank"), "score": st.get("finalScore"),
                "cash": st.get("balance"), "revenue": st.get("totalRevenue"), "stores": st.get("ownedStores"),
                "errors": sum(1 for x in lines if "level=ERROR" in x or "panic" in x.lower()),
+               "bye": bool(lines) and "msg=bye" in lines[-1],
                "last_log": lines[-1][:200] if lines else "", "reservation": round(reservation, 1)}
         wins = [(s, c[1]) for s, c in closed.items() if c[0] == name]
         row["wins"] = [{"store": s, "paid": p, "zones": len(zones_of.get(s, [])), "customers": round(customers.get(s, 0), 1)}
@@ -199,7 +200,8 @@ def main() -> int:
                 "ok_arr_p50": q(okarr, 50),
                 "price_ticks": len(pr), "price_zero": sum(1 for p in pr if p <= 0),
                 "price_rel_mean": round(statistics.mean(rel), 3) if rel else None,
-                "price_rel_p10": q(rel, 10), "price_rel_p90": q(rel, 90),
+                "price_rel_p10": q(rel, 10), "price_rel_p50": q(rel, 50), "price_rel_p90": q(rel, 90),
+                "price_over_res": round(sum(1 for x in rel if x >= 1) / len(rel), 3) if rel else None,
                 "signs": len(durs), "dur_p50": q(durs, 50), "dur_max": max(durs) if durs else None,
                 "dur_mean": round(statistics.mean(durs), 2) if durs else None,
                 "qty_p50": q(qtys, 50), "qty_mean": round(statistics.mean(qtys), 2) if qtys else None,
