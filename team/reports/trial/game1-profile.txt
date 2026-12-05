@@ -1,0 +1,176 @@
+# Game 1 - Default map (game 1, map 1): 300 ticks x 1000 ms, rounds 5 s, max 1 stores, contract cap 30 ticks
+  stores 24 (shelf total 8590), zones 8 (pop 2680), drills 7 prices [18, 19, 22, 23, 23, 24, 24] cap 5027/tick
+  /game/state zones[].storeIds: False; map geometry: False; rounds 24 (unsold 11), round 5000.0 ms, gap 249 ms (max 277), auction 125.2 s
+  tick gap ms med 1000 p05 988 p95 1013 (<half 10, >1.5x 10); playing wall 299.0 s
+
+## Standings and score decomposition
+ # house      family        score   revenue stores$   contr$ refund   margin    inv   cref resid
+ 1 Team A 6   ph0en1x     1103325   2251068   86000  1213050      0  1038018   1620  49687 0
+ 2 Team A 5   ph0en1x      714332   1137163   43584   509922  24351   651592      0   6324 0
+ 3 Team A 2   ph0en1x      641695   2273610   83574  1887027 199609   586192    324  38753 0
+ 4 Team A 3   ph0en1x      598111   1131646   81505   636942  65148   559852      0  19764 0
+ 5 Regular 1  regular      589032   1219639   64603   736133  68725   552231   1404      0 0
+ 6 Diana 1    diana        576945   1130046   85505   632172  63056   560930    378   1142 0
+ 7 Team A 1   ph0en1x      473544    968013   11875   750670 146016   363359    324  21736 0
+ 8 Diana 2    diana        459250    867661   79394   462946  31530   436245    306   2093 0
+ 9 Regular 2  regular      443005    955696   69860   574006  30635   412325    540      0 0
+10 Team A 4   ph0en1x      392495    696510   73800   360600  20520   356430      0   9865 0
+11 Team A 7   ph0en1x      348929    783981   60189   525375  31920   290526      0  18592 0
+12 Team B 1   teamB-g1     100000         0       0        0      0        0      0      0 0  DNQ
+12 Team B 2   teamB-g1     100000         0       0        0      0        0      0      0 0  DNQ
+12 Team B 3   teamB-g1     100000         0       0        0      0        0      0      0 0  DNQ
+12 Team B 4   teamB-g1     100000         0       0        0      0        0      0      0 0  DNQ
+12 Team B 5   teamB-g1     100000         0       0        0      0        0      0      0 0  DNQ
+12 Team B 6   teamB-g1     100000         0       0        0      0        0      0      0 0  DNQ
+12 Team B 7   teamB-g1     100000         0       0        0      0        0      0      0 0  DNQ
+19 apex bot   apex          33570     26320    5000    87750      0   -61430      0      0 0
+20 apex bot 2 apex          26640     70440   10500   133300      0   -62860      0      0 0
+
+## Auction (per house)
+- Team A 6: 1 bids in 1 rounds (first r1, shelf rank med 12, pop rank med 21); open med None first med 86000 (x1.1 of high) at +4788 ms; mixed (inc med 7638, ratio 1.097-1.097); last bid 212 ms before end (min 212); max 86000 = 86% bal; outbid 0x answered - in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r1 Dustveil Trade Depot shelf 350 (#12, pop#21) 86000 = 86% bal
+- Team A 5: 8 bids in 4 rounds (first r1, shelf rank med 13.5, pop rank med 15.0); open med 17712 first med 22195.0 (x2.24 of high) at +3343.5 ms; mixed (inc med 10303, ratio 1.31-1.411); last bid 1009.5 ms before end (min 392); max 49054 = 49% bal; outbid 7x answered 0.57 in 475.0 ms; gap min 539 ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r9 Goldsand Trading Post shelf 310 (#15, pop#15) 43584 = 44% bal
+- Team A 2: 1 bids in 1 rounds (first r11, shelf rank med 5, pop rank med 2); open med None first med 83574 (x7.04 of high) at +4732 ms; mixed (inc med 71699, ratio 7.038-7.038); last bid 268 ms before end (min 268); max 83574 = 84% bal; outbid 0x answered - in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r11 Badlands Spice Vault shelf 400 (#5, pop#2) 83574 = 84% bal
+- Team A 3: 3 bids in 2 rounds (first r1, shelf rank med 13.5, pop rank med 18.0); open med None first med 60602.5 (x2.93 of high) at +3481.0 ms; mixed (inc med 6792, ratio 1.027-4.76); last bid 697.0 ms before end (min 585); max 81505 = 82% bal; outbid 2x answered 0.5 in 843 ms; gap min 1644 ms; after-max bids 0; errors {}
+    wins: r3 Gazelle Water Market shelf 310 (#15, pop#15) 81505 = 82% bal
+- Regular 1: 6 bids in 3 rounds (first r1, shelf rank med 12, pop rank med 21); open med None first med 19444 (x2.16 of high) at +2943 ms; mixed (inc med 10435.5, ratio 1.03-2.159); last bid 1498 ms before end (min 695); max 65064 = 65% bal; outbid 5x answered 0.6 in 274 ms; gap min 557 ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r4 Duneshade Trade Depot shelf 220 (#24, pop#24) 64603 = 65% bal
+- Diana 1: 2 bids in 2 rounds (first r1, shelf rank med 10.5, pop rank med 16.5); open med None first med 56338.5 (x1.7 of high) at +3013.0 ms; mixed (inc med 25162.5, ratio 1.051-2.342); last bid 1987.0 ms before end (min 1425); max 85505 = 86% bal; outbid 1x answered 0 in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r2 Basalt Outfitter shelf 390 (#9, pop#12) 85505 = 86% bal
+- Team A 1: 2 bids in 2 rounds (first r11, shelf rank med 5.0, pop rank med 5.5); open med None first med 11875.0 (x2.38 of high) at +4765.5 ms; mixed (inc med 6875.0, ratio 2.375-2.375); last bid 234.5 ms before end (min 105); max 11875 = 12% bal; outbid 1x answered 0 in None ms; gap min None ms; after-max bids 0; errors {ROUND_EXPIRED:1}
+    wins: r12 Mirage Trading Post shelf 400 (#5, pop#9) 11875 = 12% bal
+- Diana 2: 3 bids in 3 rounds (first r1, shelf rank med 15, pop rank med 15); open med None first med 79394 (x1.85 of high) at +3348 ms; mixed (inc med 36551, ratio 1.085-4.082); last bid 1652 ms before end (min 1391); max 79394 = 79% bal; outbid 2x answered 0 in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r5 Ashfall Waystation shelf 310 (#15, pop#15) 79394 = 79% bal
+- Regular 2: 8 bids in 4 rounds (first r1, shelf rank med 15.0, pop rank med 18.0); open med None first med 27569.5 (x1.49 of high) at +3476.0 ms; mixed (inc med 7145.5, ratio 1.03-1.779); last bid 1026.5 ms before end (min 451); max 71379 = 71% bal; outbid 7x answered 0.57 in 397.5 ms; gap min 580 ms; after-max bids 0; errors {BID_TOO_LOW:2}
+    wins: r6 Gazelle Trading Post shelf 310 (#15, pop#15) 69860 = 70% bal
+- Team A 4: 5 bids in 2 rounds (first r6, shelf rank med 15.0, pop rank med 15.0); open med None first med 35366.5 (x2.22 of high) at +3569.5 ms; mixed (inc med 13003, ratio 1.244-1.731); last bid 437.5 ms before end (min 134); max 73800 = 74% bal; outbid 4x answered 0.75 in 420 ms; gap min 564 ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r7 Juniper Water Market shelf 310 (#15, pop#15) 73800 = 74% bal
+- Team A 7: 9 bids in 5 rounds (first r1, shelf rank med 12, pop rank med 15); open med None first med 28440 (x1.42 of high) at +3248 ms; mixed (inc med 6430, ratio 1.165-1.417); last bid 1110 ms before end (min 75); max 71570 = 72% bal; outbid 8x answered 0.5 in 393.5 ms; gap min 676 ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r8 Sunstone Trading Post shelf 400 (#5, pop#9) 60189 = 60% bal
+- Team B 1: no bids; errors {}
+- Team B 2: no bids; errors {}
+- Team B 3: no bids; errors {}
+- Team B 4: no bids; errors {}
+- Team B 5: no bids; errors {}
+- Team B 6: no bids; errors {}
+- Team B 7: no bids; errors {}
+- apex bot: 52 bids in 12 rounds (first r2, shelf rank med 15.0, pop rank med 13.5); open med 5000.0 first med 5000.0 (x1.1 of high) at +261.5 ms; fixed step +500 (inc med 500.0, ratio 1.059-1.083); last bid 2120.0 ms before end (min 553); max 33281 = 33% bal; outbid 50x answered 0.78 in 269 ms; gap min 455 ms; after-max bids 0; errors {BID_TOO_LOW:2,ROUND_EXPIRED:2}
+    wins: r13 Mesquite Market Hall shelf 390 (#9, pop#12) 5000 = 5% bal
+- apex bot 2: 50 bids in 9 rounds (first r2, shelf rank med 15, pop rank med 15); open med 5000.0 first med 5500 (x1.1 of high) at +636 ms; fixed step +500 (inc med 500.0, ratio 1.059-1.083); last bid 1725 ms before end (min 455); max 32781 = 33% bal; outbid 48x answered 0.83 in 289.5 ms; gap min 160 ms; after-max bids 0; errors {COOLDOWN_429:1,BID_TOO_LOW:1}
+    wins: r10 Creosote Dry Goods shelf 310 (#15, pop#3) 10500 = 10% bal
+
+## Supply
+house         n  dur @cap  qty  q/sh prem drill        qdel lead  cad canc cLast plan/t sold/t  fill   so% full%  waste last L30
+Team A 6    266   30    1    6 0.017    3 [[1,266]]       1   29    1    0     -    177    176     1 0.023 0.013     68  299  29
+Team A 5     20   18    0   74 0.239    1 [[1,12],[2,6]]    1    2   16    1     0   74.1   74.1 0.907  0.62     0      0  297   2
+Team A 2     92    5 0.24   78 0.195    0 [[2,49],[3,30]]    1    2    1   10     0    231    225 0.984 0.047 0.037   1656  298   4
+Team A 3     38   26    0   32 0.103    0 [[1,23],[2,15]]    1   18    8    6     0   91.5   91.4  0.99 0.047 0.007     28  289   3
+Regular 1    64   30 0.88   12 0.055    0 [[2,29],[1,21]]    1   27    2   54  0.98    104    102 0.999 0.003 0.087    347  297   5
+Diana 1      75   30 0.67   15 0.038    0 [[2,40],[1,34]]    1   24    2   68  0.94   97.6   97.5     1     0 0.013      0  284   5
+Team A 1     30   30 0.83   61 0.152    0 [[1,14],[2,12]]    1    2    2    6     0   90.2   90.2 0.998 0.017     0      0  286   2
+Diana 2      57   30 0.72   13 0.042    0 [[1,29],[2,27]]    1   25    2   48  0.98   74.9   74.8     1     0     0      0  290   4
+Regular 2    60   30 0.83   15 0.048    0 [[2,28],[1,20]]    1   27    2   51     1   89.8   85.5     1     0  0.11   1266  290   5
+Team A 4     14   25    0 56.5 0.182    1 [[1,11],[2,3]]    1    2   23    1     0   53.7   53.7 0.875 0.907     0      0  285   2
+Team A 7     14   25    0 81.5 0.204    1 [[1,8],[2,6]]    1    2   23    1     0   77.3   77.3 0.894  0.71     0      0  288   1
+Team B 1      0
+Team B 2      0
+Team B 3      0
+Team B 4      0
+Team B 5      0
+Team B 6      0
+Team B 7      0
+apex bot      2    5    0  390     1    0 [[3,1],[4,1]]    1  0.5    4    0     -   10.4    4.4 0.095  0.97 0.027   1804    8   0
+apex bot 2    4    5    0  310     1    0 [[3,2],[2,1]]    1    1    4    0     -   16.5   11.7 0.141 0.947 0.053   1438   16   0
+
+## Pricing and rating
+house      warm-up t0-5            med  p10  p90  xchp  peer chg/100  step  upSO   dnF  cStk  cRat  L30  r@10  r@50       rEnd fillL30
+Team A 6   [67,63,62]               42   42   46  2.33     -       8  0.02     0  0.05 -0.65 -0.49   42  3.03  3.18     [4.18]       1
+Team A 5   [42,43,44,45]            53   46   61  2.94     -    53.7 0.018  0.86     0 -0.15  0.93   61  2.95  3.09     [3.49]   0.949
+Team A 2   [66,62,34,35]            33   31   37  1.83  1.05      46  0.03  0.12  0.01   0.4 -0.13   35  2.88  3.04     [4.31]       1
+Team A 3   [66,41,42,41]            41   40   42  2.28 0.976    27.3 0.024  0.12  0.03    -0 -0.14   41  3.01  3.28     [4.36]       1
+Regular 1  [198,48,40,37,36]        41   34   42  2.28  2.05     7.7 0.027  0.08     0 -0.15  0.19   42  2.96  2.93     [3.93]       1
+Diana 1    [1000000,37,44,38,55]  38.5   36   42  2.14  1.47      21 0.027     0   0.1  -0.1 -0.03   42  2.96  3.05      [2.9]       1
+Team A 1   [66,36]                  36   35   36     2  1.06     9.7 0.028  0.17     0 -0.12 -0.17   36  3.02   3.2      [3.5]       1
+Diana 2    [1000000,37,39,38]       39   36   41  2.17  1.36    17.7 0.027     0  0.09  -0.1 -0.07   42  2.99  3.04     [3.74]       1
+Regular 2  [198,45,38,36,35]        37   34   41  2.06  1.25       9 0.029     0  0.08 -0.38  0.19   42  2.98  3.02     [4.28]       1
+Team A 4   [42,41,44,46,47]         42   41   48  2.33  1.02      25 0.024  0.97     0 -0.31  0.37   41  2.88  2.71     [2.74]   0.838
+Team A 7   [42,41,42]               33   31   41  1.83  0.93    23.7 0.031  0.77     0 -0.21 -0.05   33  2.91  2.75     [3.49]   0.943
+apex bot   [20]                     20   20   20  1.11 0.556     0.3     -     -     -     -     -   20  2.89  1.57      [0.5]       0
+apex bot 2 [20]                     20   20   20  1.11 0.513     0.3     -     -     -     -     -   20  2.88  1.94      [0.5]       0
+
+## API fingerprint (server.log: only non-2xx, bids, contracts are logged; warnings are rate-limited)
+- Team A 6: submits 266 over 260 ticks, latency after tick med 237.0 ms (p10 88, p90 638); non-2xx {}; rules {}
+- Team A 5: submits 20 over 20 ticks, latency after tick med 394.0 ms (p10 91, p90 778); non-2xx {POST /auction/bid 400 @AUCTION:1}; rules {BID_TOO_LOW@tick0:1}
+- Team A 2: submits 92 over 79 ticks, latency after tick med 422.5 ms (p10 116, p90 850); non-2xx {}; rules {}
+- Team A 3: submits 38 over 34 ticks, latency after tick med 323.5 ms (p10 115, p90 829); non-2xx {}; rules {}
+- Regular 1: submits 64 over 61 ticks, latency after tick med 300 ms (p10 182, p90 644); non-2xx {POST /auction/bid 400 @AUCTION:1,DELETE /contracts/{id} 409 @PLAYING:1}; rules {BID_TOO_LOW@tick0:1}
+- Diana 1: submits 75 over 69 ticks, latency after tick med 179 ms (p10 72, p90 401); non-2xx {}; rules {}
+- Team A 1: submits 30 over 26 ticks, latency after tick med 524.0 ms (p10 80, p90 890); non-2xx {POST /auction/bid 409 @AUCTION:1,POST /contracts 400 @PLAYING:1}; rules {ROUND_EXPIRED@tick0:1}
+- Diana 2: submits 57 over 55 ticks, latency after tick med 163 ms (p10 98, p90 467); non-2xx {POST /contracts 400 @PLAYING:1,DELETE /contracts/{id} 409 @PLAYING:1}; rules {}
+- Regular 2: submits 60 over 60 ticks, latency after tick med 331 ms (p10 192, p90 517); non-2xx {POST /auction/bid 400 @AUCTION:2}; rules {BID_TOO_LOW@tick0:2}
+- Team A 4: submits 14 over 14 ticks, latency after tick med 354.0 ms (p10 82, p90 656); non-2xx {POST /auction/bid 400 @AUCTION:1}; rules {BID_TOO_LOW@tick0:1}
+- Team A 7: submits 14 over 14 ticks, latency after tick med 260.5 ms (p10 92, p90 637); non-2xx {POST /auction/bid 400 @AUCTION:1}; rules {BID_TOO_LOW@tick0:1}
+- Team B 1: submits 0 over 0 ticks, latency after tick med None ms (p10 None, p90 None); non-2xx {}; rules {}; sse {sse.send_failure:1}
+- Team B 2: submits 0 over 0 ticks, latency after tick med None ms (p10 None, p90 None); non-2xx {}; rules {}
+- Team B 3: submits 0 over 0 ticks, latency after tick med None ms (p10 None, p90 None); non-2xx {}; rules {}
+- Team B 4: submits 0 over 0 ticks, latency after tick med None ms (p10 None, p90 None); non-2xx {}; rules {}
+- Team B 5: submits 0 over 0 ticks, latency after tick med None ms (p10 None, p90 None); non-2xx {}; rules {}
+- Team B 6: submits 0 over 0 ticks, latency after tick med None ms (p10 None, p90 None); non-2xx {}; rules {}; sse {sse.send_failure:1}
+- Team B 7: submits 0 over 0 ticks, latency after tick med None ms (p10 None, p90 None); non-2xx {}; rules {}
+- apex bot: submits 2 over 2 ticks, latency after tick med 97.5 ms (p10 65, p90 130); non-2xx {POST /auction/bid 400 @AUCTION:2,POST /auction/bid 409 @AUCTION:2,POST /contracts 400 @PLAYING:20}; rules {BID_TOO_LOW@tick0:2,ROUND_EXPIRED@tick0:2}; error tick gaps [[8,9],[16,3]]
+- apex bot 2: submits 4 over 4 ticks, latency after tick med 135.0 ms (p10 69, p90 370); non-2xx {POST /auction/bid 429 @AUCTION:1,POST /auction/bid 400 @AUCTION:1,POST /contracts 400 @PLAYING:17}; rules {BID_TOO_LOW@tick0:1}; error tick gaps [[8,7],[16,3]]
+
+## Families
+- apex: seats apex bot (33570), apex bot 2 (26640); best apex bot
+    auction.last_bid_t_end_ms_med: apex bot=2120, apex bot 2=1725
+    auction.n_rounds_bid: apex bot=12, apex bot 2=9
+    supply.qty_med: apex bot=390, apex bot 2=310
+    supply.reup_lead_med: apex bot=0.5, apex bot 2=1
+    supply.fill_ratio: apex bot=0.095, apex bot 2=0.141
+    supply.overflow_units: apex bot=1804, apex bot 2=1438
+- diana: seats Diana 1 (576945), Diana 2 (459250); best Diana 1
+    auction.first_bid_med: Diana 1=56338, Diana 2=79394
+    auction.inc_mode: Diana 1=1327, Diana 2=2298
+    auction.last_bid_t_end_ms_med: Diana 1=1987, Diana 2=1652
+    auction.n_rounds_bid: Diana 1=2, Diana 2=3
+    supply.qty_med: Diana 1=15, Diana 2=13
+    supply.qty_per_shelf_med: Diana 1=0.038, Diana 2=0.042
+    supply.cancels: Diana 1=68, Diana 2=48
+    pricing.changes_per_100_ticks_per_store: Diana 1=21, Diana 2=17.7
+- ph0en1x: seats Team A 6 (1103325), Team A 5 (714332), Team A 2 (641695), Team A 3 (598111), Team A 1 (473544), Team A 4 (392495), Team A 7 (348929); best Team A 6
+    auction.first_bid_med: Team A 6=86000, Team A 5=22195, Team A 2=83574, Team A 3=60602, Team A 1=11875, Team A 4=35366, Team A 7=28440
+    auction.max_bid: Team A 6=86000, Team A 5=49054, Team A 2=83574, Team A 3=81505, Team A 1=11875, Team A 4=73800, Team A 7=71570
+    auction.max_pct_balance: Team A 6=0.86, Team A 5=0.491, Team A 2=0.836, Team A 3=0.815, Team A 1=0.119, Team A 4=0.738, Team A 7=0.716
+    auction.inc_mode: Team A 6=7638, Team A 5=11386, Team A 2=71699, Team A 3=6792, Team A 1=6875, Team A 4=18940, Team A 7=7380
+    auction.ratio_med: Team A 6=1.1, Team A 5=1.39, Team A 2=7.04, Team A 3=1.09, Team A 1=2.38, Team A 4=1.44, Team A 7=1.25
+    auction.last_bid_t_end_ms_med: Team A 6=212, Team A 5=1010, Team A 2=268, Team A 3=697, Team A 1=234, Team A 4=438, Team A 7=1110
+    auction.n_rounds_bid: Team A 6=1, Team A 5=4, Team A 2=1, Team A 3=2, Team A 1=2, Team A 4=2, Team A 7=5
+    supply.dur_med: Team A 6=30, Team A 5=18, Team A 2=5, Team A 3=26, Team A 1=30, Team A 4=25, Team A 7=25
+    supply.qty_med: Team A 6=6, Team A 5=74, Team A 2=78, Team A 3=32, Team A 1=61, Team A 4=56.5, Team A 7=81.5
+    supply.qty_per_shelf_med: Team A 6=0.017, Team A 5=0.239, Team A 2=0.195, Team A 3=0.103, Team A 1=0.152, Team A 4=0.182, Team A 7=0.204
+    supply.premium_med: Team A 6=3, Team A 5=1, Team A 2=0, Team A 3=0, Team A 1=0, Team A 4=1, Team A 7=1
+    supply.reup_lead_med: Team A 6=29, Team A 5=2, Team A 2=2, Team A 3=18, Team A 1=2, Team A 4=2, Team A 7=2
+    supply.cancels: Team A 6=0, Team A 5=1, Team A 2=10, Team A 3=6, Team A 1=6, Team A 4=1, Team A 7=1
+    supply.fill_ratio: Team A 6=1, Team A 5=0.907, Team A 2=0.984, Team A 3=0.99, Team A 1=0.998, Team A 4=0.875, Team A 7=0.894
+    supply.overflow_units: Team A 6=68, Team A 5=0, Team A 2=1656, Team A 3=28, Team A 1=0, Team A 4=0, Team A 7=0
+    pricing.price_med: Team A 6=42, Team A 5=53, Team A 2=33, Team A 3=41, Team A 1=36, Team A 4=42, Team A 7=33
+    pricing.markup_vs_cheapest: Team A 6=2.33, Team A 5=2.94, Team A 2=1.83, Team A 3=2.28, Team A 1=2, Team A 4=2.33, Team A 7=1.83
+    pricing.changes_per_100_ticks_per_store: Team A 6=8, Team A 5=53.7, Team A 2=46, Team A 3=27.3, Team A 1=9.7, Team A 4=25, Team A 7=23.7
+    pricing.price_vs_zone_peers_med: Team A 6=-, Team A 5=-, Team A 2=1.05, Team A 3=0.976, Team A 1=1.06, Team A 4=1.02, Team A 7=0.93
+- regular: seats Regular 1 (589032), Regular 2 (443005); best Regular 1
+    auction.first_bid_med: Regular 1=19444, Regular 2=27570
+    auction.inc_mode: Regular 1=12631, Regular 2=753
+    auction.ratio_med: Regular 1=1.25, Regular 2=1.11
+    auction.last_bid_t_end_ms_med: Regular 1=1498, Regular 2=1026
+    auction.n_rounds_bid: Regular 1=3, Regular 2=4
+    supply.qty_med: Regular 1=12, Regular 2=15
+    supply.qty_per_shelf_med: Regular 1=0.055, Regular 2=0.048
+    supply.overflow_units: Regular 1=347, Regular 2=1266
+    pricing.price_med: Regular 1=41, Regular 2=37
+    pricing.markup_vs_cheapest: Regular 1=2.28, Regular 2=2.06
+    pricing.changes_per_100_ticks_per_store: Regular 1=7.7, Regular 2=9
+    pricing.price_vs_zone_peers_med: Regular 1=2.05, Regular 2=1.25
+- teamB-g1: seats Team B 1 (100000), Team B 2 (100000), Team B 3 (100000), Team B 4 (100000), Team B 5 (100000), Team B 6 (100000), Team B 7 (100000); best Team B 1
+check: standings vs SUMMARY.md: OK (20 rows)
