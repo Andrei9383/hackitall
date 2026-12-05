@@ -296,7 +296,9 @@ type supplyTick struct {
 func (s *Strategy) orderStock(store int64, need, dur int, room int64, t int64, sups []core.Supplier, sup *supplyTick) []core.Action {
 	var acts []core.Action
 	storeBudget := math.Inf(1)
-	if s.p.SupTickBudget { // b0f2f92 supply.go:52-56
+	// b0f2f92 spicebot/internal/strategy/supply.go:52-56. Skipped stores never decrement storesLeft: upstream also
+	// decrements only after its skip returns (supply.go:37-50), so later stores get a smaller share. Mirrors upstream.
+	if s.p.SupTickBudget {
 		storeBudget = tickAllowance(sup.budget, sup.storesLeft)
 		sup.storesLeft--
 	}
