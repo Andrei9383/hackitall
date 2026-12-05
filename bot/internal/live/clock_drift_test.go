@@ -25,13 +25,25 @@ type sawClock struct {
 	step   float64 // ms stepped back every period (negative: stepped forward)
 	period float64 // local ms between steps (0 = never)
 	phase  float64 // local ms after t0 of the first step
+	vary   float64 // step k is step + vary x u_k, u_k a fixed pseudo-random number in [-1, 1]
 }
 
 func (s sawClock) at(t int64) int64 {
 	x := float64(t - s.t0)
 	off := s.base + s.rate*x
-	off -= s.step * float64(s.steps(x))
+	for k := range s.steps(x) {
+		off -= s.stepSize(k)
+	}
 	return t + int64(math.Round(off))
+}
+
+// stepSize is the size of step k (0-based).
+func (s sawClock) stepSize(k int) float64 {
+	if s.vary == 0 {
+		return s.step
+	}
+	u := math.Mod(math.Abs(math.Sin(float64(k)*12.9898+78.233)*43758.5453), 1) // fixed per k
+	return s.step + s.vary*(2*u-1)
 }
 
 // steps is the number of steps at or before x (local ms since t0).
@@ -471,5 +483,37 @@ func TestClockDriftShortLobby(t *testing.T) {
 			}
 		}
 		t.Logf("lobby %d: first round late in %d of 6 seeds, rounds 2-10 never", lobby, first)
+	}
+}
+
+// Card #137: step sizes that vary around the known one (+-80 and +-150 ms; the scrimmage host's measured steps
+// spread about +-40 ms): with the default step safety (50 ms) no bid is late; a step caught by a Date header
+// lands its round's bid ~290 ms before the deadline.
+func TestClockDriftStepSizeVaries(t *testing.T) {
+	for _, vary := range []float64{80, 150} {
+		late, n, stepN, land, minLand := 0, 0, 0, int64(0), int64(1<<40)
+		for seed := int64(1); seed <= 12; seed++ {
+			clk := scrimSaw(0.045, 1450, 31_000)
+			clk.vary = vary
+			clk.phase += float64(seed * 2300 % 31000)
+			c := &Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500}
+			out := simulate(c, simCfg{clk: clk, rounds: 40, ow: 20, jitter: lanStyleJitter, dates: true, target: 175, seed: seed})
+			for _, r := range out[4:] {
+				n++
+				if r.margin <= 0 {
+					late++
+				}
+				if r.stepIn && r.aim-r.want < 400 { // a step inside the round, caught before the bid
+					stepN++
+					land += r.margin
+					minLand = min(minLand, r.margin)
+				}
+			}
+		}
+		t.Logf("step +-%.0f ms: %d late of %d; %d step rounds caught by a Date header: landing mean %d ms, min %d",
+			vary, late, n, stepN, land/int64(max(stepN, 1)), minLand)
+		if late > 0 {
+			t.Errorf("step +-%.0f ms: %d bids late", vary, late)
+		}
 	}
 }

@@ -50,8 +50,11 @@ const (
 	driftMinRate = 0.002
 	// stepMatchMs: a jump down this close to a step size already confirmed is that step again.
 	stepMatchMs = 150
-	// stepSafetyMs: a step found by a Date header inside the round is applied this much short (bids early).
-	stepSafetyMs = 100
+	// stepSafetyMs: a step found by a Date header inside the round is applied this much short (bids early), by
+	// default (Clock.StepSafetyMs). 50 ms: never late in simulation with step sizes +-150 ms around the known one
+	// (twice the spread seen on the scrimmage host), landing ~290 ms before the deadline in those rounds (100 ms:
+	// ~340, further outside the last broadcast poll's hidden window; 0: ~245, within 20 ms of late at +-150).
+	stepSafetyMs = 50
 	// unsteadyWindowMs: the Date-header bounds restarted (became inconsistent) within this window = the server
 	// clock is not steady; only then may few openings switch the model on (two agreeing pairs, or one rising
 	// pair). A steady clock's Date bounds never restart: there the model needs 4+ significant pairs.
@@ -245,10 +248,21 @@ func (c *Clock) observeDrift(sentMs, recvMs, lo, hi int64) {
 		m.dateStep = true
 		guess := hi // the true offset is at most hi: never later than the truth
 		if s, ok := m.knownStep(); ok {
-			guess = min(hi, max(lo, pred-s+stepSafetyMs))
+			guess = min(hi, max(lo, pred-s+c.stepSafety()))
 		}
 		m.anch, m.anchKind = &openSample{mid, guess - ow}, 2
 	}
+}
+
+// stepSafety is Clock.StepSafetyMs: 0 = the default, < 0 = none.
+func (c *Clock) stepSafety() int64 {
+	switch {
+	case c.StepSafetyMs < 0:
+		return 0
+	case c.StepSafetyMs == 0:
+		return stepSafetyMs
+	}
+	return c.StepSafetyMs
 }
 
 // DriftInfo is the drift model's state for the log: rate in ppm (45,000 = the server gains 45 ms per second),

@@ -47,6 +47,8 @@ func main() {
 	clockDrift := fs.Bool("clock-drift", true, "follow a server clock that drifts or is stepped (card #137; switches on only "+
 		"when the round openings show it, the log's clock-open model=1; false: the clock as before card #137)")
 	clockDriftMargin := fs.Int64("clock-drift-margin", 50, "with the drift model on, bids land this many ms earlier")
+	clockStepSafety := fs.Int64("clock-step-safety", 50, "with the drift model on, a step back found by a Date header "+
+		"inside the round is applied this many ms short (bids that much earlier in those rounds; 0: none)")
 	clockUnsteadyMargin := fs.Int64("clock-unsteady-margin", 500, "before the drift model can decide (first 3 round openings), "+
 		"bids land this many ms earlier while the Date headers show an unsteady server clock (never on a steady one; 0: off)")
 	clockDateSteps := fs.Bool("clock-date-steps", true, "with the drift model on, a Date header showing a step back inside "+
@@ -101,7 +103,7 @@ func main() {
 	d := live.New(live.Options{Server: *server, APIKey: *apiKey, Strategy: strat, TicksHint: *ticks,
 		LogDir: *logDir, ExitOnFinish: *exitOnFinish, NoClockClamp: !*clockClamp, FastTick0: *tick0 == "fast",
 		NoClockDrift: !*clockDrift, ClockDriftMarginMs: *clockDriftMargin, NoClockDateSteps: !*clockDateSteps,
-		ClockUnsteadyMarginMs: *clockUnsteadyMargin})
+		ClockUnsteadyMarginMs: *clockUnsteadyMargin, ClockStepSafetyMs: stepSafetyOpt(*clockStepSafety)})
 	if err := d.Run(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("driver stopped", "err", err)
 		os.Exit(1)
@@ -193,4 +195,12 @@ func buildParams(file string, sets []string) (json.RawMessage, error) {
 	}
 	return json.Marshal(obj) // keys sorted: same overrides, same JSON
 
+}
+
+// stepSafetyOpt maps --clock-step-safety to live.Options (0 there means the default; none is < 0).
+func stepSafetyOpt(ms int64) int64 {
+	if ms <= 0 {
+		return -1
+	}
+	return ms
 }

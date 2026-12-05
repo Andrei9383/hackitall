@@ -35,6 +35,7 @@ type Options struct {
 	NoClockDrift       bool  // never switch to the drift model (the clock as before card #137)
 	ClockDriftMarginMs int64 // with the drift model on, bids land this much earlier
 	NoClockDateSteps   bool  // with the drift model on, Date headers only ever move bids earlier
+	ClockStepSafetyMs  int64 // a step back found by a Date header is applied this much short (0 = default, < 0 = none)
 	// ClockUnsteadyMarginMs: bids land this much earlier before the drift model can decide, while the Date
 	// headers show an unsteady server clock (Clock.UnsteadyMarginMs).
 	ClockUnsteadyMarginMs int64
@@ -120,7 +121,7 @@ func New(opt Options) *Driver {
 		opt: opt,
 		c:   client.New(opt.Server, opt.APIKey),
 		clock: &Clock{NoClamp: opt.NoClockClamp, NoDrift: opt.NoClockDrift, DriftMarginMs: opt.ClockDriftMarginMs,
-			NoDateSteps: opt.NoClockDateSteps, UnsteadyMarginMs: opt.ClockUnsteadyMarginMs},
+			NoDateSteps: opt.NoClockDateSteps, UnsteadyMarginMs: opt.ClockUnsteadyMarginMs, StepSafetyMs: opt.ClockStepSafetyMs},
 		log:     NewEventLog(opt.LogDir),
 		actCh:   make(chan []core.Action, 4096),
 		resCh:   make(chan []core.Result, 4096),

@@ -30,6 +30,7 @@ type Clock struct {
 	NoDrift       bool  // never switch to the drift model (the estimate above, as before card #137)
 	DriftMarginMs int64 // with the drift model on, the estimate runs this much ahead (bids land earlier)
 	NoDateSteps   bool  // with the drift model on, Date headers never move the estimate later (only earlier)
+	StepSafetyMs  int64 // a step back found by a Date header is applied this much short: 0 = default 50 ms, < 0 = none
 	// UnsteadyMarginMs: before the drift model can decide (fewer than unsteadyOpens fresh openings), while the
 	// Date-header bounds keep restarting (the server clock moves against ours), the estimate runs this much
 	// ahead: the first rounds' bids land early instead of ~300 ms late on the drifting host.
