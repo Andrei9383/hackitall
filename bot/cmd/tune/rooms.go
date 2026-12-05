@@ -72,9 +72,10 @@ func finalsRooms() []*Room {
 		{"gta67", "gta67:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
 		// "buys everything at first" (card #99): a tuned early store rush; 1 copy -3..-5 %, 4 copies -7..-15 % for spice
 		{"rusher", "rusher:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
-		// rival team Ra7van's public bot at 4847a8f (card #118): MPC pricer, cash-share cap, valuation v2; one copy
-		// -1.7 / -2.5 %, four copies -4.2 / -8.4 % for spice (old ra7van -0.4 / -1.7, -2.8 / -5.8)
-		{"ra7van", "ra7van-v2:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
+		// rival team Ra7van's public bot, fix-meci15 62ad816 (card #144; #118 had 4847a8f): MPC pricer, valuation v2,
+		// big-store budget, amount_v2; costs spice -3.6 % on average over 10 cells vs -2.7 % for ra7van-v2 (one copy
+		// finals40 -4.0 / likely -0.8 %, four copies -6.5 / -9.0 %)
+		{"ra7van", "ra7van-v3-fix:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
 	}
 	pres := []struct {
 		name string
@@ -173,6 +174,9 @@ func trialRooms() []*Room {
 func trialfieldRooms() []*Room {
 	var out []*Room
 	for _, tr := range maps.TrialRooms() {
+		if tr.Set != "" {
+			continue // card #143's scrim rooms: --rooms trialscrim
+		}
 		w := 1.0
 		switch {
 		case tr.Name == "trialfield-sunday":
@@ -181,6 +185,31 @@ func trialfieldRooms() []*Room {
 			w = 1.0 / 3
 		}
 		out = append(out, trialfieldRoom(tr, w))
+	}
+	return out
+}
+
+// trialscrimRooms: card #143's rooms (bot/maps/trialrooms.go, Set "scrim"): the two scrimmage lineups (t24, t26)
+// and the Sunday v2 mix, which rotates four suites (here four rooms of a quarter of the weight each, as
+// trialfieldRooms does), with the bench and the sniper as ph0en1x at half weight each.
+func trialscrimRooms() []*Room {
+	var out []*Room
+	for _, tr := range maps.TrialRooms() {
+		if tr.Set != "scrim" {
+			continue
+		}
+		switch tr.Name {
+		case "trialfield-sunday-v2", "trialfield-sunday-v2-sniper":
+			for _, s := range tr.Suites {
+				t := tr
+				t.Name, t.Suites = tr.Name+"@"+s, []string{s}
+				out = append(out, trialfieldRoom(t, 0.5/float64(len(tr.Suites))))
+			}
+		case "trialfield-sunday-v2-scrim":
+			continue // = the trial-scrim quarter above
+		default:
+			out = append(out, trialfieldRoom(tr, 1))
+		}
 	}
 	return out
 }
@@ -211,8 +240,10 @@ func builtinRooms(name string) ([]*Room, error) {
 		return trialRooms(), nil
 	case "trialfield":
 		return trialfieldRooms(), nil
+	case "trialscrim":
+		return trialscrimRooms(), nil
 	}
-	return nil, fmt.Errorf("--rooms %q: want default, finals, diverse, trial or trialfield (or --room file.json)", name)
+	return nil, fmt.Errorf("--rooms %q: want default, finals, diverse, trial, trialfield or trialscrim (or --room file.json)", name)
 }
 
 type episode struct {

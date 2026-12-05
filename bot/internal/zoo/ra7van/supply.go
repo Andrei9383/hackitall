@@ -340,6 +340,9 @@ func (s *supply) opening(prices map[int64]int64) {
 	}
 	tranches := max(1, s.p.OpeningTranches)
 	dFloor := min(X, max(s.p.LadderMinDuration, ceilDiv(X, 3)))
+	if s.p.OpeningDFloor > 0 { // ra7van-scrim: shorter opening tranches when the cash is short
+		dFloor = min(X, s.p.OpeningDFloor)
+	}
 	durations := make([]int, tranches)
 	for j := 0; j < tranches; j++ {
 		durations[j] = min(X, max(dFloor, ceilDiv(X*(4-j), 4)))
@@ -378,6 +381,9 @@ func (s *supply) opening(prices map[int64]int64) {
 	scale := 1.0
 	if c := costOf(durations); c > 0 {
 		scale = math.Min(1, avail/c)
+	}
+	if scale < 1.0 && s.p.OpeningCashFloorDuration > 0 { // v3: cash-limited opening, a lower contract floor
+		dFloor = min(X, max(s.p.LadderMinDuration, s.p.OpeningCashFloorDuration))
 	}
 	if scale < 1.0 {
 		mx := 0
