@@ -4,7 +4,7 @@
 import type { Card, LabState, Run, Table } from './types'
 
 export interface Context {
-  key: string // "<run id>:<table index>" or "showcase:<room index>"
+  key: string // "<run id>:<table index>", "showcase:<room index>" or "showcase:all"
   run: Run | null
   card: Card | null
   table: Table
@@ -66,6 +66,15 @@ export function buildContexts(state: LabState): Context[] {
       title: `Showcase${n > 1 ? ` room ${i + 1} of ${n}` : ''} (played by this app with main’s code)`,
       when: sc.ended ?? 0, games: table.run?.games ?? Math.round((sc.gameCount ?? 0) / n),
     })))
+    // first, so the leaderboard opens on it: every strategy in one table (rows merged across rooms by houses)
+    if (n > 1 && sc.combined) {
+      out.unshift({
+        key: 'showcase:all', run: null, card: null, table: sc.combined,
+        label: `showcase · all ${sc.combined.rows.length} strategies (${n} rooms)`,
+        title: `Showcase, all rooms combined: spice and the vanilla bots play in every room, the others in one or two, so compare those with the anchors of their own room (room tables)`,
+        when: sc.ended ?? 0, games: sc.combined.run?.games ?? sc.gameCount ?? 0,
+      })
+    }
   }
   return out
 }
