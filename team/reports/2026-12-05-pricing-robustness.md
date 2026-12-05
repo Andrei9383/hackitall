@@ -50,7 +50,67 @@ values). `league --set name=value` overrides any of them. `--scenarios` (mapgen 
 hidden settings only in the "shifted" family, a quarter of the games: dpc 0.8-2.2, k 2-4, reward 0.01-0.04,
 penalty 0.02-0.10 (0.125 lies outside this range), rating-delta scale 0.02-0.10, start rating 2.5-3.5.
 
-RESULTS_B5
+### Measurements under the DB scales (in case the organizers type 0.03 / 0.125)
+
+Every row is a paired gauntlet A/B (`team/reports/c83/gauntlet_set.py --set fulfillmentRewardScale=0.03 --set
+stockoutPenaltyScale=0.125`): control + whale, sniper, warrior, follower, creeper, dumper, 32 games per room, preset
+finals, map visible. Baseline = spice (main). "total" = change of the total score over the 7 rooms, with its 95%
+interval over games (#84). Tails = games below -25% (us / base). DNQ 0 in every row.
+
+spice's standing under the DB scales (control room, same seeds 83000; default-scales rank from plain league runs
+#5792-5795): finals40 T=50 rank 1.47 (default 1.47), T=500 1.12 (1.09); likely T=500 1.72 (1.69). Net worth
+in the same range. **spice does not degrade under the DB scales relative to the field.**
+
+| run | seeds | suite | T | us | total | 95% | tails |
+|---|---|---|---|---|---|---|---|
+| #5110 | 83000 | finals40 | 50 | oracle (rewardScalePrior 0.03 + penScalePrior 0.125) | +0.17% | [-0.49, +0.84] | 2/3 |
+| #5114 | 83000 | finals40 | 500 | oracle | -0.02% | [-0.66, +0.61] | 6/4 |
+| #5115 | 83000 | likely | 500 | oracle | **+2.71%** | [+0.64, +4.78] | 7/10 |
+| #5527 | 83500 | likely | 500 | oracle | **+2.27%** | [+0.07, +4.47] | 6/10 |
+| #5874 | 83500 | likely | 200 | oracle | **+2.88%** | [+0.17, +5.58] | 8/9 |
+| #5526 | 83000 | likely | 500 | reward-only oracle (rewardScalePrior 0.03) | **+2.68%** | [+0.60, +4.76] | 7/10 |
+| #5873 | 83500 | likely | 500 | reward-only oracle | **+2.27%** | [+0.07, +4.46] | 6/10 |
+| #5872 | 83500 | likely | 200 | reward-only oracle | **+2.87%** | [+0.17, +5.57] | 8/9 |
+| #5800 | 83000 | finals40 | 50 | ScaleCalibrate | -0.07% | [-0.18, +0.04] | 3/3 |
+| #5801 | 83000 | finals40 | 200 | ScaleCalibrate | -0.08% | [-0.23, +0.06] | 7/7 |
+| #5802 | 83000 | finals40 | 500 | ScaleCalibrate | +0.13% | [-0.03, +0.29] | 4/4 |
+| #5803 | 83000 | likely | 50 | ScaleCalibrate | **+6.56%** | [+2.32, +10.80] | 2/2 |
+| #5524 | 83000 | likely | 200 | ScaleCalibrate | **+3.25%** | [+1.22, +5.28] | 6/8 |
+| #5525 | 83000 | likely | 500 | ScaleCalibrate | **+2.64%** | [+0.57, +4.72] | 8/10 |
+| #5875 | 83500 | likely | 200 | ScaleCalibrate | +1.66% | [-0.26, +3.58] | 8/9 |
+| #5528 | 83500 | likely | 500 | ScaleCalibrate | +0.38% | [-0.44, +1.20] | 11/10 |
+| REWARD_ROWS |
+
+Under the default scales (no `--set`) ScaleCalibrate changes nothing: it measures exactly 0.05, the constant it
+replaces. finals40 T=200/500: 0.00% exactly (#5798/#5799). likely T=200/500: -0.03% [-0.10, +0.03] and
+-0.03% [-0.08, +0.02] (#5796/#5797).
+Scenarios (`paired_league.py --scenarios`, 240 games; the shifted family varies every scale): #5804 seeds 83000+
++0.68% [-0.22, +1.58]; #5805 seeds 83500+ -1.03% [-5.33, +3.28]. In both, organizers/scarce are identical or
+within ±0.3%, and shifted is wide (2 games below -25% in each).
+
+What this says:
+- On finals40 the scales do not matter: even the oracle gains nothing at T=50 or T=500.
+- On the likely maps (fewer stores per house, every zone shared), knowing the **reward** scale is worth
+  +2.3..2.9% total, confirmed on held-out seeds. The reward-only oracle gives the same numbers as the full
+  oracle, so the penalty scale adds nothing on top of the reward. ScaleCalibrate (which measures only the penalty
+  exactly, at tick 1) is +2.6..6.6% on the development seeds but only +0.4..1.7% (CI includes 0) on held-out
+  seeds. I read that as partly winner's curse, plus an indirect effect.
+- calibrateScales never calibrates the reward on these maps: it needs a sole seller (no other owned store in
+  any zone), and there is none (checked by instrumenting one likely game: 0 sole sellers at every tick).
+  RewardCalibrate (below) widens the sample to "the only store that *sold* in its zones this tick". The other
+  stores' public rating changes show that they sold nothing: exactly 0, or exactly -0.8 x penalty.
+
+Mechanism (from the code, not measured separately). spice turns each rating change into a price-term estimate,
+`x = (dr - ful) / 0.05` with `ful = 0.2 x reward` (`model.observe`). With the true reward 0.03 and the assumed
+0.02, every non-stockout tick over-states x by 0.04: spice believes the zone average is ~4% higher relative to
+its price than it is. The search (`pricing.go` ratingDelta, `sr.ful`) also under-values the drift from serving
+everyone.
+
+Also measured (operator caution): telling spice the *demand* settings through the priors is not a free win. With
+k = 2.2 and dpc = 0.9 set in the game, `elasticityKPrior 2.2 + demandPerCustPrior 0.9` gains +6.4% [+1.2, +11.7] at
+T=50 but **loses 5.9% [-9.5, -2.2] at T=500, with 24 tail games against 5** (#5938/#5939). The priors also
+lower the auction's store values, and the auction is tuned around the default line. k alone: +2.3% [+0.1, +4.6]
+at T=50, +0.0% [-2.2, +2.3] at T=500 (#5940/#5941). Do not set demand priors on Sunday without a measurement.
 
 ## B4: demand learning
 
@@ -109,6 +169,28 @@ What the data shows:
      price is only just below the real R, so per-zone willing demand rounds to 0. The rescue cannot escape.
   This is the censoring problem B4 describes, but in the opposite direction: the zero-sale ticks are censored,
   not the stock-capped ones.
+
+**The fix, NoSaleDescent (flag, default off; `learn.go`).** A confirmed no-sale tick (stock left, our price
+confirmed in force) becomes a censored observation. It stays out of the fit, and the price descends geometrically
+toward the cheapest supplier price + 1 (keeping 80% of the gap per tick) until something sells. Two variants:
+
+| variant | run | games (seeds) | total change | 95% | notes |
+|---|---|---|---|---|---|
+| v0: descent from the 1st no-sale tick + persistent cap below the lowest no-sale price (`c83-descent.json`) | #5346 | 256 (83000+) | -0.36% | [-1.11, +0.39] | shifted -1.38%; one game -39% (seed 83090, k=2.28, T=1800: 7.66M -> 4.70M: the cap kept prices low and sales halved) |
+| v0 | #5504 | 256 (83256+) | -0.17% | [-0.57, +0.24] | rejected |
+| v2: descent from the 2nd consecutive no-sale tick, no cap (`c83-descent2.json`) | #5763 | 250 (83000+, dev) | +0.02% | [-0.13, +0.17] | no-sale ticks/game 1.40 -> 0.93, rescues 0.26 -> 0.06 |
+| v2 | #5764 | 250 (83250+, dev) | -0.23% | [-0.62, +0.16] | |
+| v2 | #5765 | 250 (83500+, held out) | +0.03% | [-0.09, +0.15] | |
+| v2 | #5766 | 250 (83750+, held out) | -0.07% | [-0.24, +0.09] | |
+| v2, finals40 gauntlet (3 rooms + control), k=2.2 | #5785 / #5786 | 4 x 32, T=50 / 500 | +0.10% / +0.36% | [-0.73, +0.92] / [-0.32, +1.04] | |
+| v2, same, k=2.2 and dpc=0.9 | #5787 / #5788 | 4 x 32, T=50 / 500 | +0.34% / -0.22% | [-0.46, +1.14] / [-0.66, +0.23] | |
+
+v2 fixes the frozen game (seed 83154: 10.6k -> 26.8k; v2's step "after 2" was chosen on that game and on
+seed 83090) and costs nothing measurable anywhere. It also gains nothing measurable: the failure it fixes
+happens about once in 500 games, and only with k well below 3. With default demand settings it is bit-identical
+to main, because no no-sale tick ever occurs there (organizers/scarce rows of every scenario run: +0.00%).
+den Boer & Zwart's shrinking taboo interval was not built: with deterministic demand and two automatic probes,
+there is no incomplete-learning problem for it to solve (dpc and R end within ~0.5% of the truth, median).
 
 ## What was built
 
