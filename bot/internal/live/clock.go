@@ -151,7 +151,7 @@ func (c *Clock) offsetAt(nowMs int64) int64 {
 // unsteadyMargin: UnsteadyMarginMs while the model is off, few openings were seen and the Date bounds restarted
 // at least twice in the last unsteadyWindowMs (never on a steady clock). Caller holds mu.
 func (c *Clock) unsteadyMargin(nowMs int64) int64 {
-	if c.NoDrift || c.UnsteadyMarginMs <= 0 || c.dm.count >= unsteadyOpens || c.restartsSince(nowMs-unsteadyWindowMs) < 2 {
+	if c.NoDrift || c.UnsteadyMarginMs <= 0 || c.dm.count >= unsteadyOpens || c.restartsSince(nowMs-unsteadyWindowMs) < 1 {
 		return 0
 	}
 	return c.UnsteadyMarginMs

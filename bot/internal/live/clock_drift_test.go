@@ -63,6 +63,7 @@ type simCfg struct {
 	dates  bool                   // HTTP responses carry Date headers (leaderboard after each close, warm-up, bid)
 	target int64                  // the landing aimed at: lead = 1.5 x one-way + target (spice's hidden window)
 	seed   int64
+	lobby  int // lobby GETs (every 3 s) before the auction: 0 = 20 (a minute), < 0 = none (a restart mid-auction)
 }
 
 type roundOut struct {
@@ -94,9 +95,13 @@ func simulate(c *Clock, cfg simCfg) []roundOut {
 		srv := clk.at(sent + cfg.ow)
 		return sent, recv, time.UnixMilli(srv / 1000 * 1000)
 	}
-	if cfg.dates { // the lobby: the watchdog's GET /game/state every 3 s for a minute before the auction
-		for i := range 20 {
-			s, r, d := date(clk.t0 - 60_000 + int64(i)*3000 + int64(i%7)*41)
+	lobby := cfg.lobby
+	if lobby == 0 {
+		lobby = 20
+	}
+	if cfg.dates { // the lobby: the watchdog's GET /game/state every 3 s before the auction
+		for i := range max(lobby, 0) {
+			s, r, d := date(clk.t0 - int64(lobby)*3000 + int64(i)*3000 + int64(i%7)*41)
 			now = r
 			c.Observe(s, r, d)
 		}
@@ -445,5 +450,26 @@ func TestClockDriftTwoLateOpensSteady(t *testing.T) {
 		t.Logf("stepped clock: model off (%v): the old estimate follows the step", newC.DriftInfo())
 	} else if off := newC.Offset(); off > -400+newC.oneWay()+50+60 {
 		t.Fatalf("stepped clock: offset %d does not follow the 400 ms step back (%v)", off, newC.DriftInfo())
+	}
+}
+
+// Card #137: a short lobby (0-12 s of Date headers before the auction, or a restart mid-auction) on the drifting
+// host. The first round has no fresh opening and the Date bounds have not shown the drift yet: its bid can be
+// late (known risk: start the bot a minute before the auction). From the second round on, never.
+func TestClockDriftShortLobby(t *testing.T) {
+	for _, lobby := range []int{-1, 1, 2, 4} {
+		first := 0
+		for seed := int64(1); seed <= 6; seed++ {
+			c := &Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500}
+			out := simulate(c, simCfg{clk: scrimSaw(0.045, 1400, 31_000), rounds: 10, ow: 20, jitter: lanStyleJitter,
+				dates: true, target: 175, seed: seed, lobby: lobby})
+			if out[0].margin <= 0 {
+				first++
+			}
+			if s := summarize(out, 1); s.late > 0 {
+				t.Errorf("lobby %d seed %d: %v\n%s", lobby, seed, s, strings.Join(s.lines, "\n"))
+			}
+		}
+		t.Logf("lobby %d: first round late in %d of 6 seeds, rounds 2-10 never", lobby, first)
 	}
 }
