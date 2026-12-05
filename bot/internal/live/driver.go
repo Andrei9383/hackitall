@@ -40,7 +40,10 @@ type Driver struct {
 	w     *World
 	log   *EventLog
 
-	bidCooldownMs atomic.Int64 // copy of Set.BidCooldownMs for the worker
+	bidCooldownMs atomic.Int64            // copy of Set.BidCooldownMs for the worker
+	bids          atomic.Pointer[bidBook] // this game's bid timings (card #97); the worker adds, the loop reports
+	priceFails    atomic.Int64            // refused price writes this process (card #97 alarm)
+	settingsSeen  string                  // the game settings line last logged (card #97)
 
 	actCh   chan []core.Action // one strategy call's actions per element
 	resCh   chan []core.Result // one dispatched group's outcomes per element, in action order
@@ -117,6 +120,7 @@ func (d *Driver) resetGame() {
 	}
 	d.w = NewWorld()
 	d.w.Me = me
+	d.bids.Store(newBidBook())
 	if d.opt.TicksHint > 0 {
 		d.w.Set.PlayingTicks = d.opt.TicksHint
 		d.w.Set.MaxContractDur = max(1, int(float64(d.opt.TicksHint)*core.DefMaxDurFraction))
@@ -130,6 +134,7 @@ func (d *Driver) resetGame() {
 	d.epoch++
 	d.fallbacks = map[int64]bool{}
 	d.refreshDue, d.warmAt, d.warmFor = time.Time{}, time.Time{}, 0
+	d.settingsSeen = ""
 }
 
 // Run plays until ctx is cancelled or (with ExitOnFinish) the game finishes.
@@ -352,7 +357,9 @@ func (d *Driver) refreshWith(ctx context.Context, full, tick0 bool) {
 		d.supApplied = seq
 		d.w.ApplySuppliers(ss)
 		d.log.Write("rest", "suppliers", ss)
+		d.syncProduct(ss)
 	}
+	d.noteSettings(gs, ss, ssErr == nil)
 	if lbErr == nil {
 		d.w.ApplyLeaderboard(lb)
 	}
@@ -476,6 +483,7 @@ func (d *Driver) startPlaying(ctx context.Context) {
 	d.sawLive = true
 	slog.Info("PLAYING: tick 0", "stores", d.w.MyStoreIDs(), "balance", d.w.Balance)
 	d.log.Write("driver", "tick0", nil)
+	d.reportBids()
 	d.probeDuration(ctx) // the store or the supplier became known only now (no-op once probed)
 	d.tickDelivered = 0
 	d.call(ctx, core.WhyTick)
@@ -708,6 +716,7 @@ func (d *Driver) onTick(ctx context.Context, t *client.TickEvent) {
 	}
 	d.tick0Done = true
 	d.w.CloseAllRounds()
+	d.reportBids() // once per game (no-op after tick 0 reported it)
 	if t.Tick <= d.tickDelivered {
 		return // a snapshot of a tick we already handled
 	}
@@ -768,6 +777,7 @@ func (d *Driver) onSuppliers(ctx context.Context, s supResult) {
 		d.supApplied = s.seq
 		d.w.ApplySuppliers(s.ss)
 		d.log.Write("rest", "suppliers", s.ss) // drill load per tick, for arena/roundlog.py
+		d.syncProduct(s.ss)
 	} else if s.err != nil {
 		slog.Debug("GET /suppliers failed", "err", s.err)
 	}
@@ -792,6 +802,7 @@ const freshOpenWindow = time.Second
 
 func (d *Driver) onAuction(ctx context.Context, a *client.AuctionEvent, recv time.Time) {
 	d.sawLive = true
+	d.bids.Load().setEnd(a.RoundId, a.EndsAtEpochMs)
 	d.calibrate(a, recv)
 	if _, ok := d.w.storeByNm[a.StoreName]; !ok {
 		d.refresh(ctx, false) // a store we have not seen: reload the map
@@ -1238,13 +1249,31 @@ func (d *Driver) sendParallel(ctx context.Context, group []core.Action, idx []in
 // sendOne sends one action and records a Retry-After pause.
 func (d *Driver) sendOne(ctx context.Context, a core.Action) core.Result {
 	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	sent := time.Now()
+	srvSent := sent.UnixMilli() + d.clock.Offset()
 	err := d.send(rctx, a)
+	rtt := time.Since(sent).Milliseconds()
 	cancel()
 	r := toResult(a, err)
 	if r.Code == "RATE_LIMITED" {
 		d.blockFor(time.Duration(r.RetryMs) * time.Millisecond)
 	}
-	d.log.Write("action", kindName(a.Kind), r)
+	if a.Kind == core.Bid {
+		code := r.Code
+		if r.OK {
+			code = "OK"
+		}
+		bt := d.bids.Load().add(a.Round, bidTiming{SentMs: sent.UnixMilli(), SrvSentMs: srvSent, RttMs: rtt, Code: code})
+		d.log.Write("action", "bid", struct {
+			core.Result
+			Timing bidTiming `json:"timing"`
+		}{r, bt})
+	} else {
+		d.log.Write("action", kindName(a.Kind), r)
+	}
+	if a.Kind == core.SetPrice && !r.OK {
+		d.alarmPrice(a, r)
+	}
 	if !r.OK {
 		slog.Debug("action refused", "kind", kindName(a.Kind), "code", r.Code, "msg", r.Msg)
 	}
@@ -1302,5 +1331,104 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 	select {
 	case <-ctx.Done():
 	case <-time.After(d):
+	}
+}
+
+// reportBids writes the auction's bid timing summary once per game (card #97): the event log gets the
+// numbers, the operator one line, and a warning when the snipe needs more lead (bidSummary.ShiftMs).
+func (d *Driver) reportBids() {
+	s := d.bids.Load().takeReport()
+	if s == nil {
+		return
+	}
+	d.log.Write("driver", "bidstats", s)
+	slog.Info("auction bids", "bids", s.Bids, "rttP50", s.RttP50, "rttP95", s.RttP95, "late", s.Late,
+		"lateRttP95", s.LateP95, "leadP50", s.LeadP50, "marginP5", s.MarginP5, "minLeft", s.MinLeft,
+		"expired", s.Expired, "codes", s.Codes)
+	if s.ShiftMs > 0 || s.LateExp > 0 {
+		slog.Warn("SNIPE MARGIN: late bids landed too close to the deadline; for the next round raise "+
+			"hiddenTargetMs by shiftMs (cap 230 total; see team/reports/2026-12-05-97-sunday-defenses.md)",
+			"shiftMs", s.ShiftMs, "lateExpired", s.LateExp, "marginP5", s.MarginP5)
+	}
+}
+
+// syncProduct makes SetPrice name the product the drills sell (card #97): the local engine's catalog has one
+// product (PRODUCE/STANDARD), but the server refuses a price for any product outside the production catalog,
+// and a store whose price write fails keeps its old price, or sells for free if it never had one.
+func (d *Driver) syncProduct(ss []client.Supplier) {
+	cat, tier, n, ok := client.ProductOf(ss)
+	if !ok {
+		return
+	}
+	oldCat, oldTier := d.c.Product()
+	if cat == oldCat && tier == oldTier {
+		return
+	}
+	d.c.SetProduct(cat, tier)
+	d.log.Write("driver", "product", map[string]any{"category": cat, "tier": tier, "products": n,
+		"was": oldCat + "/" + oldTier})
+	lvl := slog.LevelInfo
+	if cat != client.DefaultProductCategory || tier != client.DefaultQualityTier || n > 1 {
+		lvl = slog.LevelWarn // not the local engine's catalog: worth a look at the first price results
+	}
+	slog.Log(context.Background(), lvl, "PRODUCT: prices now name the drills' product", "category", cat,
+		"tier", tier, "productsListed", n, "was", oldCat+"/"+oldTier)
+}
+
+// alarmPrice: a refused price write is an emergency (card #97): the store keeps its old price, or sells its
+// stock for nothing if it never had one. Loud for the first ones, then every 20th.
+func (d *Driver) alarmPrice(a core.Action, r core.Result) {
+	n := d.priceFails.Add(1)
+	cat, tier := d.c.Product()
+	d.log.Write("driver", "price-fail", map[string]any{"store": a.Store, "price": a.Price, "code": r.Code,
+		"msg": r.Msg, "product": cat + "/" + tier, "n": n})
+	if n <= 5 || n%20 == 0 {
+		slog.Error("PRICE WRITE REFUSED: the store keeps its old price, or sells for FREE if it never had one",
+			"store", a.Store, "price", a.Price, "code", r.Code, "msg", r.Msg, "product", cat+"/"+tier, "failures", n)
+	}
+}
+
+// noteSettings logs the game's visibility settings once they are known and whenever they change (card #97):
+// publicStoreVisibility shows rivals' prices in /game/state, exposeQueuedDemand adds queuedQuantity to
+// /suppliers. Both change what spice reads (UsePublicPrice, QueuedVisibility and their card #97 guards).
+func (d *Driver) noteSettings(gs *client.GameState, ss []client.Supplier, haveSup bool) {
+	if gs == nil {
+		return
+	}
+	public := false
+	for _, st := range gs.Stores {
+		if st.Pricing != nil && st.Owner != d.w.Me {
+			public = true
+			break
+		}
+	}
+	queued := "unknown"
+	if haveSup && len(ss) > 0 {
+		queued = "false"
+		for _, s := range ss {
+			if s.QueuedQuantity != nil {
+				queued = "true"
+				break
+			}
+		}
+	}
+	flag := func(b *bool) string {
+		if b == nil {
+			return "unknown"
+		}
+		return fmt.Sprint(*b)
+	}
+	line := fmt.Sprintf("publicStoreVisibility=%v exposeQueuedDemand=%s storeRevenueVisible=%s "+
+		"storeRevenueSummaryVisible=%s supplierAssociationsVisible=%s", public, queued,
+		flag(gs.StoreRevenueVisible), flag(gs.StoreRevenueSummaryVisible), flag(gs.SupplierAssociationsVisible))
+	if line == d.settingsSeen || len(gs.Stores) == 0 {
+		return
+	}
+	d.settingsSeen = line
+	d.log.Write("driver", "settings", line)
+	if public || queued == "true" {
+		slog.Warn("GAME SETTINGS: a visibility flag is ON (note it; spice's card #97 guards phantomPriceGuard/stuckQueueGuard are off unless the params turn them on)", "settings", line)
+	} else {
+		slog.Info("game settings", "settings", line)
 	}
 }

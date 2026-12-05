@@ -424,6 +424,8 @@ def run_room(exe: Path, room: str, t: int, a, out: Path, workers: int, us: str |
         cmd += ["--jitter", str(a.jitter)]
     if getattr(a, "clock_skew", None) not in (None, ""):
         cmd += ["--clock-skew", str(a.clock_skew)]
+    for kv in getattr(a, "set", None) or []:
+        cmd += ["--set", kv]
     t0 = time.time()
     p = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
     (out / f"{prefix}{stem(room, t)}.txt").write_text(p.stdout + p.stderr)
@@ -453,6 +455,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--room-shares", help="diverse rooms: league --room-shares, e.g. rival:40+strong:0+llm:40+weak:20")
     ap.add_argument("--jitter", help="league --jitter: ms of random extra delay per message (default: the preset's)")
     ap.add_argument("--clock-skew", help="league --clock-skew: ± ms error of each house's server clock (default: the preset's)")
+    ap.add_argument("--set", action="append", help="league --set name=value (game setting, repeatable; e.g. "
+                    "publicStoreVisibility=true, card #97)")
     if argv is None:  # on the lab every --grid parameter arrives as LAB_PARAM_<NAME> (as in arena/gorun.py)
         argv = sys.argv[1:] + [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_")
                                for x in (f"--{k[10:].lower().replace('_', '-')}", v)]

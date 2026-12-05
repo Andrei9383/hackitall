@@ -697,15 +697,16 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			shade = 0.8 // aggressive recovery after BID_TOO_LOW without waiting for a broadcast
 		}
 		amount := base + int64(math.Round(shade*float64(c.cap-base)))
+		why := "" // card #97: report-only count of the survival paths
 		switch {
 		case v.ri.known && v.ri.slots == 0:
 			amount = base // nobody else can buy
 		case safe:
-			amount = base // card #49 rule 1 failsafe: the minimum, at once
+			amount, why = base, "bid_failsafe" // card #49 rule 1 failsafe: the minimum, at once
 		case early:
 			amount = maxInt64(base, int64(s.p.EarlyBidFrac*float64(c.cap)))
 		case v.desperate:
-			amount = c.cap // never leave room between our desperate bid and our cap for a late sniper
+			amount, why = c.cap, "bid_desperate" // never leave room between our desperate bid and our cap for a late sniper
 		case b.lowHits >= 2:
 			amount = c.cap // final recovery shot after repeated BID_TOO_LOW
 		case s.p.AuctionOptV2:
@@ -731,6 +732,9 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		}
 		if s.p.SnipeFailsafeN > 0 && s.snipeMisses >= s.p.SnipeFailsafeN {
 			s.rep["snipe_failsafe"]++
+		}
+		if why != "" {
+			s.rep[why]++
 		}
 		s.nextBidMs = now + cool
 		s.rep["bids"]++
