@@ -118,20 +118,22 @@ Known gaps:
 
 ## Spice baseline (main's `params/default.json`) in the new rooms
 
-Local runs at `card/143` @ 7e80231 (default network), spice in the free seat; lab runs (400 games) in the last column.
+Local runs at `card/143` @ 7e80231 (default network), spice in the free seat; lab runs (league#9051/9052 @ 7e80231,
+#9006-9008 @ ba25709 = the same Sunday v2 field; 400 games, default network) in the last column.
 "top-1 / top-3" = share of the most-populated store(s) of each game that spice won. Field winners = who won the games
 spice did not.
 
 | room | games | spice score ± 95 % | rank | win % | DNQ | vs best | paid / store | top-1 / top-3 | winners of the games spice loses | lab, 400 games |
 |---|---|---|---|---|---|---|---|---|---|---|
-| trialfield-scrim-t24 | 96 | 3,303,796 ± 175,340 | 1.72 | 67.7 | 0 | 1.20 | 35,106 | 10 % / 12 % | andrei 17, regular-s1 6, moto1 3, decoy 2, 4 others 1 | league#9051 (pending; #9004 before the S1 fix: 3.77M, rank 1.34, win 77 %, vs best 1.35) |
-| trialfield-scrim-t26 | 96 | 3,159,602 ± 122,045 | 1.67 | 71.9 | 0 | 1.17 | 36,763 | 1 % / 4 % | ra7van-scrim 10, andrei 5, regular-s2 5, andrei-s2 5, 2 others 1 | #9005: 3,166,464 ± 60,719, rank 1.63, win 73.8 %, DNQ 0, vs best 1.19 (#9052 re-run pending) |
-| trialfield-sunday-v2 | 64 | 2,703,223 ± 135,215 | 1.42 | 82.8 | 0 | 1.30 | 38,388 | 3 % / 10 % | gemini-v3 5, gemini-v2 3, ra7van-scrim 2, andrei-s2 1 | league#9006 (pending) |
-| trialfield-sunday-v2-sniper | 64 | 2,799,042 ± 144,942 | 1.53 | 82.8 | 0 | 1.30 | 39,240 | 12 % / 18 % | gemini-v2 4, ph-sniper-r 3, gemini-v3 3, ra7van-scrim 1 | league#9007 (pending) |
-| trialfield-sunday-v2-scrim | 64 | 2,833,599 ± 112,122 | 1.06 | 93.8 | 0 | 1.56 | 37,836 | 5 % / 7 % | gemini-v2 4 | league#9008 (pending) |
+| trialfield-scrim-t24 | 96 | 3,303,796 ± 175,340 | 1.72 | 67.7 | 0 | 1.20 | 35,106 | 10 % / 12 % | andrei 17, regular-s1 6, moto1 3, decoy 2, 4 others 1 | #9051: 3,391,437 ± 88,404, rank 1.72, win 67.0 %, DNQ 0, vs best 1.23 |
+| trialfield-scrim-t26 | 96 | 3,159,602 ± 122,045 | 1.67 | 71.9 | 0 | 1.17 | 36,763 | 1 % / 4 % | ra7van-scrim 10, andrei 5, regular-s2 5, andrei-s2 5, 2 others 1 | #9052: 3,164,519 ± 60,665, rank 1.64, win 73.3 %, DNQ 0, vs best 1.19 |
+| trialfield-sunday-v2 | 64 | 2,703,223 ± 135,215 | 1.42 | 82.8 | 0 | 1.30 | 38,388 | 3 % / 10 % | gemini-v3 5, gemini-v2 3, ra7van-scrim 2, andrei-s2 1 | #9006: 2,700,549 ± 60,154, rank 1.46, win 83.3 %, DNQ 0, vs best 1.27 |
+| trialfield-sunday-v2-sniper | 64 | 2,799,042 ± 144,942 | 1.53 | 82.8 | 0 | 1.30 | 39,240 | 12 % / 18 % | gemini-v2 4, ph-sniper-r 3, gemini-v3 3, ra7van-scrim 1 | #9007: 2,780,026 ± 64,163, rank 1.62, win 83.3 %, DNQ 0, vs best 1.29 |
+| trialfield-sunday-v2-scrim | 64 | 2,833,599 ± 112,122 | 1.06 | 93.8 | 0 | 1.56 | 37,836 | 5 % / 7 % | gemini-v2 4 | #9008: 2,769,487 ± 47,626, rank 1.17, win 94.5 %, DNQ 0, vs best 1.51 |
 
 What it says:
-1. **Spice wins 68-72 % of the real scrim lineups and 83-94 % of the Sunday v2 mixes, never DNQ.** Rank 1.4-1.7.
+1. **Spice wins 67-73 % of the real scrim lineups and 83-95 % of the Sunday v2 mixes (lab, 400 games), never DNQ.**
+   Rank 1.2-1.7, vs best 1.19-1.51.
 2. **It almost never has the top store.** In S2's room it wins the most-populated store in 1 % of games (top-3: 4 %);
    Andrei (ladder to ~0.8 x cash, answers in ~200 ms), Andrei 2's sealed 0.78 x cash and Moto 2's high + 800 take
    them at 75-85k, against spice's 35-39k a store. In the Sunday v2 mix: 3-12 % / 10-18 %. Its edge is operations
