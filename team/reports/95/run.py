@@ -76,7 +76,9 @@ def dump(out: Path, us: str, suite: str, seed: str) -> None:
 
 
 def main() -> int:
-    argv = sys.argv[1:] + [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_")
+    # LAB_PARAM_CELL only labels a batch: the lab replaces earlier runs with the same grid parameters whatever
+    # the --cmd, so batches that share us/ticks need a distinct cell=... to coexist.
+    argv = sys.argv[1:] + [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_") and k != "LAB_PARAM_CELL"
                            for x in (f"--{k[10:].lower().replace('_', '-')}", v)]
     if "--baseline" in argv:
         raise SystemExit("run.py plays one arm: run the baseline as its own --us and pair with analyze.py")
