@@ -23,7 +23,7 @@ func TestRushDefaultsOff(t *testing.T) {
 			t.Errorf("%s must be refused", bad)
 		}
 	}
-	for _, f := range []string{"c100-live.json", "c100-keep.json", "c100-seal.json", "c100-lift.json"} {
+	for _, f := range []string{"c100-live.json", "c100-keep.json", "c100-seal.json", "c100-lift.json", "c100-lift55.json", "c100-lift75.json", "c100-all.json"} {
 		parseFile(t, "../../params/"+f)
 	}
 }
