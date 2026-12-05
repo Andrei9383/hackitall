@@ -5,11 +5,12 @@
 //     AnchorLeadMs before the deadline, never raised: it only wins stores nobody else wants.
 //   - The snipe: it keeps the big money (~85 k) for one top store: a store among the TopK best of what is
 //     still for sale (by expected customers) that serves two or more zones (or has >= SnipeQ x typical
-//     customers). One bid of SnipeShare x the starting cash (~77 k, capped by the cash left) timed to reach
+//     customers; any of the TopK once SnipeRelax x the stores are sold without a snipe). One bid of SnipeShare x the starting cash (~77 k, capped by the cash left) timed to reach
 //     the server SnipeLeadMs before the deadline (its measured one-way latency is added), too late for
 //     anyone to answer.
 //   - Short of stores (free slots and at most Desperate x free slots rounds left): any store, the spendable
-//     cash split over the free slots; with no store at all the kit's DNQ rescue.
+//     cash split over the free slots, sent like the snipe; with no store at all already from the kit's
+//     panic point (2 x slots + 2 rounds left).
 //
 // PLAYING (prices, supply) is spice's: the strongest brain we have.
 package barbell
@@ -36,6 +37,7 @@ type Params struct {
 	SnipeShare   float64 `json:"snipeShare"`   // snipe bid, share of the starting cash
 	SnipeQ       float64 `json:"snipeQ"`       // a one-zone store qualifies for the snipe from SnipeQ x typical customers
 	TopK         int     `json:"topK"`         // the snipe target is among the TopK best stores still for sale
+	SnipeRelax   float64 `json:"snipeRelax"`   // no snipe yet once SnipeRelax x the stores are sold: any TopK store
 	SnipeLeadMs  int64   `json:"snipeLeadMs"`  // the snipe reaches the server this long before the deadline
 	Desperate    float64 `json:"desperate"`    // short of stores: rounds left <= Desperate x free slots
 	Reserve      float64 `json:"reserve"`      // cash kept per store for its first contracts, share of the starting cash
@@ -44,7 +46,7 @@ type Params struct {
 // Defaults: see the report (team/reports/2026-12-05-zoo-families.md) for the self-tune.
 func Defaults() Params {
 	return Params{Base: "spice", AnchorShare: 0.15, AnchorQ: 0.8, AnchorWindow: 0.6, AnchorLeadMs: 1500,
-		SnipeShare: 0.77, SnipeQ: 1.5, TopK: 3, SnipeLeadMs: 50, Desperate: 2, Reserve: 0.02}
+		SnipeShare: 0.77, SnipeQ: 1.5, TopK: 3, SnipeRelax: 0.75, SnipeLeadMs: 50, Desperate: 2, Reserve: 0.02}
 }
 
 // defaultOneWayMs is the one-way latency assumed before a bid's round trip was measured.
@@ -143,10 +145,15 @@ func (b *bot) snipeWon(o *core.Obs) bool {
 	return false
 }
 
-// desperate: free slots and few rounds left to fill them.
+// desperate: free slots and few rounds left to fill them; with no store at all, from the kit's panic point
+// (DNQ ranks below everyone).
 func (b *bot) desperate(o *core.Obs) bool {
 	free := kit.MaxStores(o) - kit.Holding(o)
-	return free > 0 && float64(kit.RoundsLeft(o)) <= b.p.Desperate*float64(free)
+	if free <= 0 {
+		return false
+	}
+	left := kit.RoundsLeft(o)
+	return float64(left) <= b.p.Desperate*float64(free) || (kit.Holding(o) == 0 && left <= kit.PanicRounds(o))
 }
 
 // IsTarget: the store is a snipe target: among the TopK best (expected customers) of the stores not sold yet,
@@ -157,7 +164,8 @@ func (b *bot) IsTarget(o *core.Obs, storeID int64) bool {
 		return false
 	}
 	c := kit.Customers(o, storeID)
-	if kit.ZoneCount(o, storeID) < 2 && c < b.p.SnipeQ*avg {
+	relaxed := len(o.Stores) > 0 && float64(len(o.Closed)) >= b.p.SnipeRelax*float64(len(o.Stores))
+	if kit.ZoneCount(o, storeID) < 2 && c < b.p.SnipeQ*avg && !relaxed {
 		return false
 	}
 	closed := map[int64]bool{}
@@ -235,9 +243,6 @@ func (b *bot) plan(o *core.Obs, r core.Round) (amt, at int64, kind string) {
 
 // auction: at most one bid per call (cooldown), at its planned time.
 func (b *bot) auction(o *core.Obs) ([]core.Action, int64) {
-	if acts, wake, ok := b.Rescue(o, kit.PanicRounds(o), b.reserve(o)); ok {
-		return acts, wake
-	}
 	var wake int64
 	ready, next := b.BidReady(o)
 	for _, r := range o.Open {

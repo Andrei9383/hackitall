@@ -13,7 +13,8 @@
 //
 // Auction: at most AuctionShare x the starting cash in all, at most StoreShare x per store (scaled down below
 // QFull x typical customers), stores with >= QMin x typical customers; one bid LeadMs before the deadline,
-// raised to the same cap if outbid while time remains; the kit's DNQ rescue.
+// raised to the same cap if outbid while time remains; short of stores (Desperate x free slots rounds left,
+// or no store at the kit's panic point) the rest of the budget, with no store at least DesperateShare x the start.
 //
 // PLAYING: spice's prices; spice's own contracts are dropped and replaced by the cartel's supply:
 //   - target units per tick = Overbuy x the expected sales of its stores at the profit-maximizing price, at
@@ -157,11 +158,9 @@ func (b *bot) Cap(o *core.Obs, storeID int64, desperate bool) int64 {
 }
 
 func (b *bot) auction(o *core.Obs) ([]core.Action, int64) {
-	if acts, wake, ok := b.Rescue(o, kit.PanicRounds(o), kit.Reserve(o, 0.05)); ok {
-		return acts, wake
-	}
 	free := kit.MaxStores(o) - kit.Holding(o)
-	desperate := free > 0 && float64(kit.RoundsLeft(o)) <= b.p.Desperate*float64(free)
+	desperate := free > 0 && (float64(kit.RoundsLeft(o)) <= b.p.Desperate*float64(free) ||
+		(kit.Holding(o) == 0 && kit.RoundsLeft(o) <= kit.PanicRounds(o)))
 	var wake int64
 	ready, next := b.BidReady(o)
 	for _, r := range o.Open {
