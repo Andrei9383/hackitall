@@ -132,7 +132,7 @@ Both guards change nothing unless the flag is set **and** the game turns the set
 is bit-identical to main: `team/reports/97/identity_check.py` (the #83 script) compared base 5178cd9 with the
 branch, 32 games each of control, warrior, covaliu and gta67 (finals40, T=500) plus `--scenarios` (random maps
 and settings). Result: identical 32/32 in every cell, with the trace as well. The negative control (control vs
-warrior lineups) differs 32/32. Output: `team/reports/97/identity_check.txt`.
+warrior lineups) differs 32/32. Re-proved after merging main with #78 (base cf9f16a vs branch bc6da82): identical 32/32 in every cell, negative control 0/32. Output: `team/reports/97/identity_check.txt` (the first run, base 5178cd9 vs 76dfd65, gave the same).
 
 - **phantomPriceGuard** (publicStoreVisibility). The engine's price term averages over actual sales, but spice's
   `zoneRivalPrice` weights a rival's posted price by its willing demand whether or not it has stock. With the
