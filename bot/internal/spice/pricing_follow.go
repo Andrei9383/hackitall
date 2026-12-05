@@ -2,7 +2,6 @@ package spice
 
 import (
 	"math"
-	"strings"
 
 	"hackitall/bot/internal/core"
 )
@@ -20,6 +19,10 @@ import (
 // A0 the zone average at the price in force p0. beta = 1 is the card's steady state (the relative premium
 // does not depend on our level, only on the unit split); beta = 0 is the old search. FollowGainCut instead
 // (the card's cheap variant) discounts positive price terms in follower zones.
+//
+// Measured (card #77, team/insights.md): neither helps. Every contested zone a follower zone (followMode 1)
+// with beta 0.5 or a full gain cut loses at T=500; even followers known by name (an oracle, commit c8ebc71)
+// gain nothing. Kept off by default.
 
 // followZ is the per-zone part of a zview.
 type followZ struct {
@@ -52,26 +55,7 @@ func (s *Spice) followSetup(sr *search, ix *index, id int64) {
 		if z.rivalVol <= 0 {
 			continue
 		}
-		var beta float64
-		switch s.p.FollowMode {
-		case 1:
-			beta = s.p.FollowBeta
-		case 2:
-			b, ok := s.measuredBeta(id, z.zone)
-			if !ok || b < s.p.FollowMinBeta {
-				continue
-			}
-			beta = math.Min(b, s.p.FollowBeta)
-		case 3:
-			// EXPERIMENT ONLY (upper bound of any detection): followers known by the zoo house name; beta is
-			// FollowBeta x their rating share among the zone's rivals. Never in a submitted params file.
-			sh := s.oracleFollowShare(ix, id, z.zone)
-			if sh <= 0 {
-				continue
-			}
-			beta = s.p.FollowBeta * sh
-		}
-		z.follow, z.beta = true, beta
+		z.follow, z.beta = true, s.p.FollowBeta
 		rp := sr.rivalAvg
 		if z.rivalPrice > 0 {
 			rp = z.rivalPrice
@@ -124,36 +108,4 @@ func (sr *search) followTerm(z *zview, term float64) float64 {
 		return term * (1 - sr.gainCut)
 	}
 	return term
-}
-
-// measuredBeta is the follow elasticity measured for the rivals of one of our stores in a zone (mode 2).
-func (s *Spice) measuredBeta(id, zone int64) (float64, bool) {
-	return 0, false
-}
-
-// oracleFollowShare (mode 3, experiment only): the rating share, among the zone's other houses' stores, of
-// those owned by a zoo follower (warrior, creeper, capholder: they price relative to the zone average).
-func (s *Spice) oracleFollowShare(ix *index, id, zone int64) float64 {
-	zn := ix.zone[zone]
-	if zn == nil {
-		return 0
-	}
-	tot, fol := 0.0, 0.0
-	for _, sid := range zn.Stores {
-		st := ix.store[sid]
-		if sid == id || st == nil || st.Owner == "" || st.Owner == ix.o.Me || ix.isMine(sid) {
-			continue
-		}
-		tot += st.Rating
-		for _, pre := range []string{"warrior", "creeper", "capholder"} {
-			if strings.HasPrefix(st.Owner, pre) {
-				fol += st.Rating
-				break
-			}
-		}
-	}
-	if tot <= 0 {
-		return 0
-	}
-	return fol / tot
 }

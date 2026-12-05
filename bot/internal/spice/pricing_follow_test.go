@@ -74,30 +74,23 @@ func TestFollowTerm(t *testing.T) {
 }
 
 // End to end: with every contested zone a follower zone and beta 1, a cut buys (almost) no rating, so the
-// price moves up toward the monopoly price; mode 3 engages only for zoo follower names; off = unchanged.
-func TestFollowModesMovePrice(t *testing.T) {
-	price := func(params, rivalName string) int64 {
+// price moves up toward the monopoly price; off = unchanged.
+func TestFollowModeMovesPrice(t *testing.T) {
+	price := func(params string) int64 {
 		s := mustNew(t, params)
 		s.m.ticksHinted = true
 		o := world()
 		o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 20, 20, 400
 		own(o, 1, 250, 36, 2, 3)
-		o.Stores[1].Owner, o.Stores[2].Owner = rivalName, rivalName
-		o.Teams[1].Name = rivalName
 		tr := s.m.track(1)
 		tr.lastSell, tr.rivalAvg = 36, 34
 		ix := newIndex(o)
 		return s.finalPrice(o, ix, 1, s.plans(o, ix)[1])
 	}
-	off := price(`{"probeTicks": 0}`, "gemini-1")
-	all := price(`{"probeTicks": 0, "followMode": 1, "followBeta": 1}`, "gemini-1")
-	orcNo := price(`{"probeTicks": 0, "followMode": 3, "followBeta": 1}`, "gemini-1")
-	orcYes := price(`{"probeTicks": 0, "followMode": 3, "followBeta": 1}`, "warrior-1")
-	if all <= off {
-		t.Fatalf("beta 1 everywhere should lead up: %d vs off %d", all, off)
+	off := price(`{"probeTicks": 0}`)
+	zero := price(`{"probeTicks": 0, "followMode": 1}`)
+	all := price(`{"probeTicks": 0, "followMode": 1, "followBeta": 1}`)
+	if all <= off || zero != off {
+		t.Fatalf("beta 1 should lead up and beta 0 change nothing: off %d, beta 0 %d, beta 1 %d", off, zero, all)
 	}
-	if orcNo != off || orcYes != all {
-		t.Fatalf("oracle: non-follower %d (off %d), follower %d (all %d)", orcNo, off, orcYes, all)
-	}
-	t.Logf("off %d, beta 1 %d", off, all)
 }
