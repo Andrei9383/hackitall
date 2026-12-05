@@ -108,7 +108,7 @@
   "rankAwarePart": true,
   "lowCashRef": 100000,
   "lowCashWCExp": 1,
-  "slotReserveCap": true,
+  "slotEndRounds": 5,
 
   "scaleCalibrate": false,
   "rewardScalePrior": 0,

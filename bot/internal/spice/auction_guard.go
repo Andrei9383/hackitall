@@ -838,25 +838,20 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 		reserve += prices[i]
 	}
 	free := o.Balance - v.committed
-	slots3 := s.p.SlotReserveCap && maxStores(o) > 2
-	if slots3 {
-		// Card #125, 3+ slots: the k-1 cheapest alternatives at the top rival's predicted bid (flat bidders price
-		// every store alike) took the whole spendable cash, so spice bid on nothing with 100k in hand. Without a
-		// store the reserve is at most (1 - FirstStoreBudgetFrac) of the spendable cash; with one, none: the next
-		// store may take all of it (each slot's working capital stays), the last slots are a bonus.
-		if v.holding == 0 {
-			spendable := float64(free-v.wc*int64(v.holding+1)) - float64(k-1)*float64(v.wc)
-			reserve = math.Min(reserve, (1-s.p.FirstStoreBudgetFrac)*math.Max(0, spendable))
-		} else {
-			reserve = 0
-		}
+	// Card #125, 3+ slots: at the end of the sale, holding a store, the reserve for our further slots (the
+	// cheapest alternatives at the top rival's predicted bid: ~30k each against flat bidders) left the next store
+	// a negative budget and we ended with one store. With few stores left, buy the next one with all spendable cash.
+	slotEnd := s.p.SlotEndRounds > 0 && maxStores(o) > 2 && v.holding >= 1 && k >= 2 &&
+		chancesLeft(o, v) <= s.p.SlotEndRounds
+	if slotEnd {
+		reserve = 0
 	}
 	avail = float64(free-v.wc*int64(v.holding+1)) - reserve - float64(k-1)*float64(v.wc)
 	applySlotCap := k >= 2 && g < k-1
 	if s.p.Slot1BudgetGuard {
 		applySlotCap = k >= 2 && (g < k-1 || (g <= 2 && left > k+2))
 	}
-	if slots3 && v.holding > 0 {
+	if slotEnd {
 		applySlotCap = false
 	}
 	if applySlotCap {

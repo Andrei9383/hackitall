@@ -8,9 +8,9 @@ import (
 )
 
 // Card #125: the two settings fixes. Both must be inert at the server defaults (100k starting cash, 2 stores per
-// house) and act only below 100k (lowCashRef) or with 3+ slots (slotReserveCap).
+// house) and act only below 100k (lowCashRef) or with 3+ slots at the end of the sale (slotEndRounds).
 
-const c125Off = `{"lowCashRef": 0, "slotReserveCap": false}`
+const c125Off = `{"lowCashRef": 0, "slotEndRounds": 0}`
 
 func TestAuctionWCLowCash(t *testing.T) {
 	o := saleWorld(2)
@@ -72,14 +72,18 @@ func TestLowCashAvailRises(t *testing.T) {
 	}
 }
 
-// slotWorld: a 3-slot sale where every rival has paid a flat high price per customer (creeper/whale-like), so
-// main's reserve for our other slots (the cheapest alternatives at the top rival's predicted bid) is large.
-func slotWorld(t *testing.T, params string, maxStores int, owned bool) (*Spice, *core.Obs, *index, auctionView) {
+// slotWorld: a sale where we hold store 1 and every rival has paid a flat high price per customer (creeper/whale-
+// like), so main's reserve for our further slots (the cheapest alternatives at the top rival's predicted bid) is
+// large. With end, stores 2 and 4-6 closed unsold: besides store 3 on sale, 4 stores are left to come.
+func slotWorld(t *testing.T, params string, maxStores int, end bool) (*Spice, *core.Obs, *index, auctionView) {
 	s := mustNew(t, params)
 	o := saleWorld(3)
 	o.Set.MaxStores = maxStores
-	if owned {
-		sold(o, 1, "us", 30_000)
+	sold(o, 1, "us", 30_000)
+	if end {
+		for _, id := range []int64{2, 4, 5, 6} {
+			sold(o, id, "", 0)
+		}
 	}
 	ix := newIndex(o)
 	w := s.v2State()
@@ -89,37 +93,37 @@ func slotWorld(t *testing.T, params string, maxStores int, owned bool) (*Spice, 
 	return s, o, ix, s.auctionView(o, ix)
 }
 
-func TestSlotReserveCapThreeSlots(t *testing.T) {
-	// Two slots: the switch changes nothing.
-	for _, owned := range []bool{false, true} {
-		s1, o1, ix1, v1 := slotWorld(t, "", 2, owned)
-		s0, o0, ix0, v0 := slotWorld(t, c125Off, 2, owned)
-		w1, a1 := s1.v2Worth(o1, ix1, &v1, ix1.store[3])
-		w0, a0 := s0.v2Worth(o0, ix0, &v0, ix0.store[3])
-		if w1 != w0 || a1 != a0 {
-			t.Errorf("2 slots owned=%v: on (%v, %v) vs off (%v, %v)", owned, w1, a1, w0, a0)
+func TestSlotEndThreeSlots(t *testing.T) {
+	avail := func(params string, maxStores int, end bool) (float64, *core.Obs, auctionView) {
+		s, o, ix, v := slotWorld(t, params, maxStores, end)
+		_, a := s.v2Worth(o, ix, &v, ix.store[3])
+		return a, o, v
+	}
+	// Two slots: the switch changes nothing, end of the sale or not.
+	for _, end := range []bool{false, true} {
+		if on, _, _ := avail("", 2, end); on != func() float64 { a, _, _ := avail(c125Off, 2, end); return a }() {
+			t.Errorf("2 slots end=%v: on and off differ", end)
 		}
 	}
-	// Three slots, no store yet: main's reserve leaves (almost) nothing; capped, the first store gets the
-	// FirstStoreBudgetFrac share of the spendable cash.
-	s, o, ix, v := slotWorld(t, "", 3, false)
-	_, on := s.v2Worth(o, ix, &v, ix.store[3])
-	s0, o0, ix0, v0 := slotWorld(t, c125Off, 3, false)
-	_, off := s0.v2Worth(o0, ix0, &v0, ix0.store[3])
-	free := float64(o.Balance - v.committed)
-	spendable := free - 3*float64(v.wc)
-	if off > 0.25*spendable {
-		t.Fatalf("test world: main's 3-slot avail %v is not squeezed (spendable %v)", off, spendable)
+	// Three slots, 8 stores still to come: unchanged.
+	if _, o, v := avail("", 3, false); chancesLeft(o, &v) <= 5 {
+		t.Fatalf("test world: %d chances left, want > 5", chancesLeft(o, &v))
 	}
-	if want := s.p.FirstStoreBudgetFrac * spendable; math.Abs(on-want) > 1e-6 {
-		t.Errorf("3 slots, no store: avail %v, want %v (main %v)", on, want, off)
+	on, _, _ := avail("", 3, false)
+	off, _, _ := avail(c125Off, 3, false)
+	if on != off {
+		t.Errorf("3 slots mid-sale: avail %v with the switch, %v without", on, off)
 	}
-	// Three slots, one store held: no reserve and no slot cap, every slot's working capital kept.
-	s, o, ix, v = slotWorld(t, "", 3, true)
-	_, on = s.v2Worth(o, ix, &v, ix.store[3])
-	s0, o0, ix0, v0 = slotWorld(t, c125Off, 3, true)
-	_, off = s0.v2Worth(o0, ix0, &v0, ix0.store[3])
+	// Three slots, 4 left: no reserve and no slot cap, every slot's working capital kept.
+	on, o, v := avail("", 3, true)
+	off, _, _ = avail(c125Off, 3, true)
+	if chancesLeft(o, &v) != 4 {
+		t.Fatalf("test world: %d chances left, want 4", chancesLeft(o, &v))
+	}
 	if want := float64(o.Balance-v.committed) - 3*float64(v.wc); on != want || off >= on {
-		t.Errorf("3 slots, one store: avail %v, want %v (main %v)", on, want, off)
+		t.Errorf("3 slots, end of sale: avail %v, want %v (main %v)", on, want, off)
+	}
+	if off > 0.5*on {
+		t.Errorf("test world: main's end-of-sale avail %v is not squeezed (fixed %v)", off, on)
 	}
 }
