@@ -267,7 +267,7 @@ func preset(family string) (Params, error) {
 		p.WarmupStep, p.WarmupNoise = 8, 2
 		p.OscProb, p.OscAmp = 0.27, 1
 		p.Durs = []int{23}
-		p.QtyMin = 19
+		p.QtyMin, p.QtyMax = 19, 28 // qty med 19 / 28: a ladder of small 22-24-tick contracts
 		p.Lead = 6
 	case "weak": // ph0en1x id 10: G1 10th, G2 17th, G3 18th; starved
 		p.FirstFracLo, p.FirstFracHi = 0.34, 0.36 // 24,260 / 34,639 caps
@@ -312,6 +312,7 @@ func preset(family string) (Params, error) {
 		p.OscProb, p.OscAmp = 0.10, 1
 		p.Tick0Dur, p.Tick0QtyMult = 30, 1
 		p.Durs = []int{0}
+		p.QtyMax = 17 // qty med 10 / 17, 148-181 contracts
 		p.Premium = 2
 		p.Lead = 2
 		p.CancelLast = 0.95
@@ -342,7 +343,7 @@ func preset(family string) (Params, error) {
 		p.Tick0Supply = false
 		p.Durs = []int{0}
 		p.OneStoreUntil = 20
-		p.QtyMin = 5
+		p.QtyMin, p.QtyMax = 5, 10 // qty med 9-10, 114-140 contracts
 		p.Lead = 2
 		p.CancelLast = 0.95
 		p.TrimEnd = 0
@@ -359,7 +360,7 @@ func preset(family string) (Params, error) {
 		p.Tick0Dur, p.Tick0OneStore = 27, true
 		p.EarlyUntil, p.EarlyDur = 10, 3
 		p.Durs = []int{30}
-		p.QtyMin = 15
+		p.QtyMin, p.QtyMax = 15, 24 // qty med 23-24
 		p.DrillRank = 1
 		p.Lead = 3
 		p.TrimEnd = 0

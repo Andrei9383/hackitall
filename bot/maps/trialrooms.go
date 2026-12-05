@@ -15,7 +15,7 @@ import (
 // The real lineups (20 seats; the label of each real team is what zoofit.py maps it to):
 //
 //	G2 (t40a, 1 s ticks, 5 s rounds): trial-diana:2 trial-apex:2 trial-regular:2 trial-ph-sniper trial-ph-bench
-//	   trial-ph-mid trial-ph-weak trial-ph-ladder idle (Team B 6 did not start) ra7van-trial:6 trial-teamd trial-teame
+//	   trial-ph-mid trial-ph-weak trial-ph-ladder absent (Team B 6 did not start) ra7van-trial:6 trial-teamd trial-teame
 //	G3 (t40c, 2 s ticks, 10 s rounds): the same with trial-ph-ladder43 in the idle seat.
 
 // TrialSeat is a strategy of a room's field and how many houses play it.
@@ -71,7 +71,7 @@ func (r TrialRoom) Strategies() []string {
 // trialLineup is a real trial game's lineup ("g2" or "g3", 20 seats) with one seat of `without` removed (the seat
 // us takes; "" = none).
 func trialLineup(game, without string) []TrialSeat {
-	idle := "idle" // G2: Team B 6 did not start
+	idle := "absent" // G2: Team B 6 did not start (never connected: 0 stores, 100,000 kept)
 	if game == "g3" {
 		idle = "trial-ph-ladder43"
 	}

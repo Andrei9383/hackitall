@@ -140,6 +140,11 @@ type Params struct {
 	// (zones learned from auction rounds, missing members counted as average, unknown store = average store).
 	CodeV2 bool `json:"CodeV2"`
 
+	// Trial imitation (card #132, off by default; ra7van-trial): the six Razvan houses of the organizers' trial
+	// games bid 283-1,300 ms before the end, the same moment for all six (the lead is drawn per round).
+	BidLeadLoMs float64 `json:"BidLeadLoMs"`
+	BidLeadHiMs float64 `json:"BidLeadHiMs"` // > 0: replaces SnipeMarginMs for the first bid of a round
+
 	RTTMs         float64 `json:"RTTMs"`         // their RTT quantiles (fallback 50 ms p90 / 60 ms p95)
 	MpcUsBase     float64 `json:"MpcUsBase"`     // CPython cost of one simulated tick, fixed part (µs)
 	MpcUsPerStore float64 `json:"MpcUsPerStore"` // + per store in the zone model (µs)
@@ -194,6 +199,10 @@ const (
 	// ra7van-v2-cur: v2 with their previous valuation (configs/trial_cur.json, one of the configs they ran on the
 	// organizers' trial server): equal zone split, no shelf cap, no queue-aware supply.
 	presetV2Cur = `{"ValuationV2": false, "ShareExponent": 1.0, "ShelfCapValue": false, "QueueAwareSupply": false}`
+	// ra7van-trial (card #132): v2 as the six "Team C" houses played it on the organizers' trial server
+	// (team/reports/trial/zoo.md): first bids 283-1,300 ms before the end, shared by the six seats. The caps
+	// (0.55 x 65,000 = 35,750 on store 1) and the late start (no bid before ~round 15) are v2's own.
+	presetTrial = `{"BidLeadLoMs": 283, "BidLeadHiMs": 1300}`
 )
 
 func init() {
@@ -206,6 +215,7 @@ func init() {
 	register("ra7van-aggr", presetAggr)
 	register("ra7van-v2", presetV2)
 	register("ra7van-v2-cur", presetV2, presetV2Cur)
+	register("ra7van-trial", presetV2, presetTrial)
 }
 
 func register(name string, presets ...string) {

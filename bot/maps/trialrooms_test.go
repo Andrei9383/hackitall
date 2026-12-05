@@ -53,7 +53,7 @@ func TestTrialRooms(t *testing.T) {
 		for _, s := range r.Field {
 			count[s.Strategy] += s.Count
 		}
-		if count["trial-apex"] != w.apex || count["trial-ph-bench"] != w.bench || count["idle"] != w.idle || count["trial-ph-ladder43"] != w.ladder3 {
+		if count["trial-apex"] != w.apex || count["trial-ph-bench"] != w.bench || count["absent"] != w.idle || count["trial-ph-ladder43"] != w.ladder3 {
 			t.Errorf("%s: field %s", r.Name, r.Lineup())
 		}
 		if strings.HasPrefix(r.Name, "trialfield-sunday") && (r.Preset != "finals" || count["vanilla-gemini-v3"] != 3 || count["ra7van-trial"] != 1) {
