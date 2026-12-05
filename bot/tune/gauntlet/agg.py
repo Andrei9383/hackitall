@@ -78,8 +78,15 @@ def read_logs(runs: list[int], logs: list[str], cache: Path | None) -> list[tupl
     return texts
 
 
-def parse(texts: list[tuple[str, str]]) -> tuple[list[str], dict[int, list[dict]], dict]:
-    labels: list[str] | None = None
+def project(e: dict, have: list[str], keep: list[str]) -> dict:
+    """The episode e (variants `have`) reduced to the variants `keep`, in that order."""
+    ix = [have.index(k) for k in keep]
+    return {**e, "score": [e["score"][i] for i in ix], "rank": [e["rank"][i] for i in ix],
+            "dnq": [e["dnq"][i] for i in ix]}
+
+
+def parse(texts: list[tuple[str, str]], keep: list[str] | None = None) -> tuple[list[str], dict[int, list[dict]], dict]:
+    labels: list[str] | None = list(keep) if keep else None
     eps: dict[tuple, dict] = {}
     info: dict[str, list] = defaultdict(list)
     for name, text in texts:
@@ -89,15 +96,25 @@ def parse(texts: list[tuple[str, str]]) -> tuple[list[str], dict[int, list[dict]
             if i >= 0:
                 h = json.loads(line[i + len("VARIANTS "):])
                 lab = h["labels"]
-                if labels is None:
+                if keep:
+                    missing = [k for k in keep if k not in lab]
+                    if missing:
+                        print(f"warning: {name}: no {', '.join(missing)}: skipped", file=sys.stderr)
+                        lab = None
+                        break
+                elif labels is None:
                     labels = lab
                 elif lab != labels:
-                    raise SystemExit(f"{name}: variants {lab} differ from {labels}")
+                    raise SystemExit(f"{name}: variants {lab} differ from {labels} (pool them with --labels)")
                 info["runs"].append({"run": name, **{k: h.get(k) for k in ("seed", "heldout", "ticks", "jitter", "clockSkew", "mapVariant")}})
                 continue
             i = line.find("VARIANT_EP {")
             if i >= 0:
                 e = json.loads(line[i + len("VARIANT_EP "):])
+                if keep:
+                    if lab is None:
+                        continue
+                    e = project(e, lab, keep)
                 eps[(e["t"], e["seed"], e["room"])] = e
         if lab is None:
             print(f"warning: {name}: no VARIANTS header (run not finished?)", file=sys.stderr)
@@ -141,6 +158,8 @@ def main() -> int:
     ap.add_argument("--md", action="store_true", help="markdown tables")
     ap.add_argument("--rooms", action="store_true", help="also print every room row (default: ALL + axes + losses)")
     ap.add_argument("--json", default="", help="write every number here")
+    ap.add_argument("--labels", default="", help="pool runs with different variant sets: keep these labels (each "
+                    "run must have all of them; others are skipped), in this order")
     ap.add_argument("--ranks", action="store_true", help="also print the mean rank and DNQ count per group")
     ap.add_argument("--exclude", default="", help="comma list of room-name parts (e.g. m3): adds an ALL-x row without them")
     a = ap.parse_args()
@@ -149,7 +168,8 @@ def main() -> int:
     cache = Path(a.cache) if a.cache else None
     if cache:
         cache.mkdir(parents=True, exist_ok=True)
-    labels, by_t, info = parse(read_logs(expand(a.runs), a.logs, cache))
+    keep = [x for x in a.labels.split(",") if x] or None
+    labels, by_t, info = parse(read_logs(expand(a.runs), a.logs, cache), keep)
     ref = labels.index(a.ref) if a.ref else 0
     show = [labels.index(x) for x in a.only.split(",")] if a.only else [k for k in range(len(labels)) if k != ref]
     out: dict = {"labels": labels, "ref": labels[ref], "runs": info["runs"], "t": {}}
