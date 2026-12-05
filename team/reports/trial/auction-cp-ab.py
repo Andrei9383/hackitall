@@ -59,6 +59,7 @@ VSETS = {
              "spice@params/c135-all.json",
     "lift": "spice,spice@params/c100-lift75.json",
     "l75-80": "spice,spice@params/c100-lift75.json,spice@params/c135-lift80.json",
+    "l80vs75": "spice@params/c100-lift75.json,spice@params/c135-lift80.json",  # reference: lift 0.75
 }
 TRIAL_ZOO11 = ("trial-ph-bench:1+trial-ph-sniper:1+trial-ph-ladder:1+ra7van-trial:2+trial-diana:2+trial-regular:1+"
                "trial-teamd:1+trial-teame:1+trial-apex:1")
