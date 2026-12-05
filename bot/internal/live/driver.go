@@ -30,6 +30,7 @@ type Options struct {
 	TicksHint      int    // game length, when the operator knows it (0 = unknown)
 	LogDir         string // JSONL event log directory ("" = none)
 	ExitOnFinish   bool   // return once a game this process saw running is FINISHED
+	NoClockClamp   bool   // round-open clock samples not clamped to the Date-header bounds (card #65 off)
 }
 
 type Driver struct {
@@ -95,7 +96,7 @@ func New(opt Options) *Driver {
 	d := &Driver{
 		opt:     opt,
 		c:       client.New(opt.Server, opt.APIKey),
-		clock:   &Clock{},
+		clock:   &Clock{NoClamp: opt.NoClockClamp},
 		log:     NewEventLog(opt.LogDir),
 		actCh:   make(chan []core.Action, 4096),
 		resCh:   make(chan []core.Result, 4096),

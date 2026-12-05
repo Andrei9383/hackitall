@@ -54,3 +54,22 @@ func TestClockNoClampWhenConsistent(t *testing.T) {
 		t.Fatalf("offset error %d", e)
 	}
 }
+
+// NoClamp (--clock-clamp=false): the samples stay as measured, the clamp is still reported.
+func TestClockNoClampOption(t *testing.T) {
+	const off, rtt, sseDelay = int64(1234), int64(40), int64(200)
+	c := &Clock{NoClamp: true}
+	observeDates(c, off, rtt, 40)
+	now := time.Now().UnixMilli()
+	for i := range 5 {
+		serverOpen := now + int64(i)*10_500 + off
+		recv := serverOpen + openBroadcastLagMs + rtt/2 + sseDelay - off
+		c.ObserveRoundOpen(serverOpen+10_000, 10, time.UnixMilli(recv))
+	}
+	if e := off - c.Offset(); e < sseDelay-5 || e > sseDelay+5 {
+		t.Fatalf("offset error %d, want the stream delay %d (unclamped)", e, sseDelay)
+	}
+	if c.LastOpenClamp() <= 0 {
+		t.Fatalf("clamp not reported: %d", c.LastOpenClamp())
+	}
+}

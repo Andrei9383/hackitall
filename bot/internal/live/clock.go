@@ -22,7 +22,8 @@ type Clock struct {
 
 	opens []int64 // offsets measured at round openings, most recent last (at most maxOpenSamples)
 
-	lastClamp int64 // ms the last round-open sample was moved into the Date-header bounds (card #65)
+	lastClamp int64 // ms the last round-open sample was (or, with NoClamp, would have been) moved into the bounds
+	NoClamp   bool  // keep round-open samples as measured (before card #65); set before the first response
 }
 
 const (
@@ -92,7 +93,10 @@ func (c *Clock) ObserveRoundOpen(endsAtMs int64, roundSeconds int, localRecv tim
 			return false
 		}
 		clamped := min(max(off, c.lo), c.hi)
-		c.lastClamp, off = clamped-off, clamped
+		c.lastClamp = clamped - off
+		if !c.NoClamp {
+			off = clamped
+		}
 	}
 	c.opens = append(c.opens, off)
 	if len(c.opens) > maxOpenSamples {
@@ -108,7 +112,7 @@ func (c *Clock) Offset() int64 {
 	defer c.mu.Unlock()
 	if len(c.opens) > 0 {
 		m := median(c.opens)
-		if c.have {
+		if c.have && !c.NoClamp {
 			m = min(max(m, c.lo), c.hi)
 		}
 		return m
