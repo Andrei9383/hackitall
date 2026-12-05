@@ -118,6 +118,7 @@ class LockProbe:
         self.peak: dict[str, float] = {}
         self.first: dict[str, float] = {}
         self.last: dict[str, float] = {}
+        self.pct: dict[str, list[float]] = {}  # percentile samples taken while the auction ran
         self.next = 0.0
 
     def _get(self, path: str) -> dict[str, float]:
@@ -127,24 +128,25 @@ class LockProbe:
             return {}
         return {m["statistic"]: m["value"] for m in r.get("measurements", [])}
 
-    def sample(self, force: bool = False) -> None:
+    def sample(self, force: bool = False, in_auction: bool = True) -> None:
         if not force and time.time() < self.next:
             return
-        self.next = time.time() + 15
+        self.next = time.time() + 10
         vals = {}
         for name, path in (("lock", "/metrics/game.lock.wait"), ("bid", "/metrics/game.request.duration?tag=route:/auction/bid")):
             m = self._get(path)
             for k in ("COUNT", "TOTAL_TIME", "MAX"):
                 if k in m:
                     vals[f"{name}_{k.lower()}"] = m[k]
-        for phi in ("0.5", "0.95", "0.99"):
-            m = self._get(f"/metrics/game.lock.wait.percentile?tag=phi:{phi}")
-            if "VALUE" in m:
-                vals[f"lock_p{phi[2:].ljust(2, '0')}"] = m["VALUE"]
+        if in_auction:  # the window percentiles (~2 min); outside the auction they mix in game setup
+            for phi in ("0.5", "0.95", "0.99"):
+                m = self._get(f"/metrics/game.lock.wait.percentile?tag=phi:{phi}")
+                if "VALUE" in m:
+                    self.pct.setdefault(f"lock_p{phi[2:].ljust(2, '0')}", []).append(m["VALUE"])
         for k, v in vals.items():
             self.first.setdefault(k, v)
             self.last[k] = v
-            if k.endswith("_max") or "_p" in k:
+            if k.endswith("_max") and in_auction:
                 self.peak[k] = max(self.peak.get(k, 0.0), v)
 
     def metrics(self) -> dict[str, float]:
@@ -157,9 +159,10 @@ class LockProbe:
                 out[f"srv_{name}_mean_ms"] = round(1000 * t / n, 2)
             if f"{name}_max" in self.peak:
                 out[f"srv_{name}_max_ms"] = round(1000 * self.peak[f"{name}_max"], 1)
-        for k in ("lock_p50", "lock_p95", "lock_p99"):
-            if k in self.peak:
-                out[f"srv_{k}_ms"] = round(1000 * self.peak[k], 2)
+        for k, xs in self.pct.items():  # median over the auction's samples, and the worst sample
+            c = sorted(xs)
+            out[f"srv_{k}_ms"] = round(1000 * c[len(c) // 2], 2)
+            out[f"srv_{k}_worst_ms"] = round(1000 * c[-1], 2)
         return out
 
 
@@ -411,7 +414,7 @@ def main() -> int:
         time.sleep(0.3)
 
     probe = LockProbe(srv)
-    probe.sample(force=True)
+    probe.sample(force=True, in_auction=False)
     spam = None
     if a.lock_spam > 0:
         spam = LockSpam(srv.base, creds["spam"]["apiKey"], a.lock_spam)
@@ -425,7 +428,7 @@ def main() -> int:
     while time.time() - t_auction < limit:
         status = srv.call("GET", f"/admin/game/{gid}/status")["status"]
         if playing_at is None:
-            probe.sample(force=status != "AUCTION")
+            probe.sample(force=status != "AUCTION", in_auction=status == "AUCTION")
         if status == "PLAYING" and playing_at is None:
             playing_at = time.time()
             if spam:
@@ -462,21 +465,26 @@ def main() -> int:
     # and the server's own lock and bid timers over the auction.
     import auctionstats  # noqa: E402
     timing: dict[str, float] = {}
-    us_bids, all_bids = [], []
+    us_bids, all_bids, us_casts = [], [], []
     for name, kind, _ in houses:
         for f in sorted((out / "bots" / name).glob("*.jsonl")):
-            b = auctionstats.read_live_log(f)["bids"]
+            lg = auctionstats.read_live_log(f)
+            b = lg["bids"]
             all_bids += b
             if kind == "us":
                 us_bids += b
+                us_casts += lg["lastcast"]
     print("\nbid timing (card #97):")
     for label, bids, prefix in (("us", us_bids, "bid"), ("every house", all_bids, "all_bid")):
         if bids:
             sm = auctionstats.bid_summary(bids)
+            if prefix == "bid" and us_casts:
+                sm["lastcast_p50"], sm["lastcast_min"] = auctionstats.pctl(us_casts, 50), min(us_casts)
             auctionstats.print_bid_summary(label, sm)
-            for k in ("rtt_p50", "rtt_p95", "rtt_max", "late", "late_p95", "late_max", "margin_p5", "min_left",
-                      "expired", "late_expired", "too_low", "shift"):
-                timing[f"{prefix}_{k}"] = sm[k]
+            for k in ("rtt_p50", "rtt_p95", "rtt_max", "late", "late_p50", "late_p95", "late_max", "margin_p5",
+                      "min_left", "expired", "late_expired", "too_low", "shift", "lastcast_p50", "lastcast_min"):
+                if k in sm and not (prefix == "all_bid" and k == "shift"):  # every house: leads differ by design
+                    timing[f"{prefix}_{k}"] = sm[k]
     timing.update(probe.metrics())
     if spam:
         timing["spam_rps"] = round(spam.sent / max(1.0, (playing_at or time.time()) - t_auction))

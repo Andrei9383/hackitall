@@ -228,6 +228,7 @@ def read_live_log(f: Path) -> dict:
     """One house's bids and closed rounds from its JSONL event log."""
     ends: dict[int, int] = {}
     closed: dict[int, tuple[str, int, str]] = {}
+    last_open: dict[int, int] = {}  # round -> local time of the last OPEN event received
     bids = []
     for line in f.open():
         try:
@@ -241,6 +242,8 @@ def read_live_log(f: Path) -> dict:
                 ends[rid] = a["endsAtEpochMs"]
             if str(a.get("status", "")).upper() == "CLOSED":
                 closed[rid] = (a.get("currentLeader") or "", a.get("currentHighBid") or 0, a.get("winOutcome") or "")
+            elif rid is not None:
+                last_open[rid] = r.get("t", 0)
         elif r.get("kind") == "action" and r.get("name") == "bid":
             x = r.get("data") or {}
             act = x.get("Action") or {}
@@ -253,7 +256,10 @@ def read_live_log(f: Path) -> dict:
     for b in bids:  # older logs: no timing; answer ms before the deadline from the log time (localhost only)
         if b["left"] is None and b["round"] in ends:
             b["left_log"] = ends[b["round"]] - b["t"]
-    return {"ends": ends, "closed": closed, "bids": bids}
+    # The last broadcast of each closed round: how long before the deadline it reached us (local clock; at
+    # localhost ~ the server's open delay d: a rival this fast could still answer a bid shown in it).
+    lastcast = [ends[rid] - t for rid, t in last_open.items() if rid in closed and rid in ends and 0 <= ends[rid] - t <= 2000]
+    return {"ends": ends, "closed": closed, "bids": bids, "lastcast": lastcast}
 
 
 def bid_summary(bids: list[dict]) -> dict:
