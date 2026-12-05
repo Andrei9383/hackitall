@@ -38,12 +38,14 @@ type world struct {
 	closedSeen map[int64]bool
 	category   string
 	tier       string
+	zoneNames  map[int64][]string // store -> zone names from auction events (older servers send no storeIds)
 }
 
 func newWorld() *world {
 	return &world{phase: core.Lobby, stores: map[int64]*core.Store{}, storeByNm: map[string]int64{},
 		zones: map[int64]*core.Zone{}, zoneByNm: map[string]int64{}, mine: map[int64]*core.MyStore{},
-		myPrice: map[int64]int64{}, rounds: map[int64]*core.Round{}, closedSeen: map[int64]bool{}}
+		myPrice: map[int64]int64{}, rounds: map[int64]*core.Round{}, closedSeen: map[int64]bool{},
+		zoneNames: map[int64][]string{}}
 }
 
 // newGame keeps the identity and the map but forgets everything about the previous game.
@@ -145,16 +147,9 @@ func (w *world) onAuction(data []byte) (*core.Round, bool) {
 	if a.ShelfCapacity > 0 {
 		s.Shelf = a.ShelfCapacity
 	}
-	if len(a.ZoneNames) > 0 && !s.ZonesKnown {
-		var ids []int64
-		for _, zn := range a.ZoneNames {
-			if zid, ok := w.zoneByNm[zn]; ok {
-				ids = append(ids, zid)
-			}
-		}
-		if len(ids) == len(a.ZoneNames) {
-			s.Zones, s.ZonesKnown = ids, true
-		}
+	if len(a.ZoneNames) > 0 {
+		w.zoneNames[sid] = append([]string(nil), a.ZoneNames...)
+		w.setZonesByName(sid)
 	}
 	r, ok := w.rounds[a.RoundID]
 	if !ok {
@@ -196,6 +191,7 @@ func (w *world) onZoneStats(data []byte) bool {
 		w.zoneByNm[zs.ZoneName] = zs.ZoneID
 		zn.Stores = zn.Stores[:0]
 		for _, st := range zs.Stores {
+			w.adopt(st.StoreName, st.StoreID)
 			zn.Stores = append(zn.Stores, st.StoreID)
 			s := w.store(st.StoreID)
 			s.Name, s.Rating, s.Owner = st.StoreName, st.Rating, st.OwnerTeam
@@ -207,8 +203,93 @@ func (w *world) onZoneStats(data []byte) bool {
 		s := w.store(id)
 		s.Zones, s.ZonesKnown = zs, true
 	}
+	w.resolveZoneNames()
 	w.syncMine()
 	return true
+}
+
+// adopt moves a stand-in store (a negative id made up from an auction event before the store's id was known)
+// to its real id.
+func (w *world) adopt(name string, id int64) {
+	old, ok := w.storeByNm[name]
+	if !ok || old >= 0 || id <= 0 {
+		return
+	}
+	if tmp, ok := w.stores[old]; ok {
+		real := w.store(id)
+		if real.Shelf == 0 {
+			real.Shelf = tmp.Shelf
+		}
+		if real.Name == "" {
+			real.Name = tmp.Name
+		}
+		delete(w.stores, old)
+	}
+	if zn, ok := w.zoneNames[old]; ok {
+		w.zoneNames[id] = zn
+		delete(w.zoneNames, old)
+	}
+	for _, r := range w.rounds {
+		if r.StoreID == old {
+			r.StoreID = id
+		}
+	}
+	for i := range w.closed {
+		if w.closed[i].StoreID == old {
+			w.closed[i].StoreID = id
+		}
+	}
+	for _, z := range w.zones {
+		for i, sid := range z.Stores {
+			if sid == old {
+				z.Stores[i] = id
+			}
+		}
+	}
+	w.storeByNm[name] = id
+}
+
+// setZonesByName gives a store the zones its auction event named, when /game/state had no storeIds (older
+// servers) and zone-stats has not listed it yet. It never overrides membership from a complete source.
+func (w *world) setZonesByName(id int64) {
+	s := w.store(id)
+	names := w.zoneNames[id]
+	if s.ZonesKnown || len(names) == 0 {
+		return
+	}
+	var ids []int64
+	for _, n := range names {
+		zid, ok := w.zoneByNm[n]
+		if !ok {
+			continue
+		}
+		ids = append(ids, zid)
+		z := w.zone(zid)
+		if !containsID(z.Stores, id) {
+			z.Stores = append(z.Stores, id)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	s.Zones = ids
+	s.ZonesKnown = len(ids) == len(names)
+}
+
+func (w *world) resolveZoneNames() {
+	for id := range w.zoneNames {
+		w.setZonesByName(id)
+	}
+}
+
+func containsID(xs []int64, x int64) bool {
+	for _, v := range xs {
+		if v == x {
+			return true
+		}
+	}
+	return false
 }
 
 func (w *world) onMarket(data []byte) bool {
@@ -321,25 +402,7 @@ func (w *world) onState(data []byte) bool {
 		}
 	}
 	for _, s := range st.Stores {
-		if old, ok := w.storeByNm[s.Name]; ok && old < 0 { // a stand-in from an auction event: move it
-			if tmp, ok := w.stores[old]; ok {
-				real := w.store(s.ID)
-				if real.Shelf == 0 {
-					real.Shelf = tmp.Shelf
-				}
-				delete(w.stores, old)
-				for _, r := range w.rounds {
-					if r.StoreID == old {
-						r.StoreID = s.ID
-					}
-				}
-				for i := range w.closed {
-					if w.closed[i].StoreID == old {
-						w.closed[i].StoreID = s.ID
-					}
-				}
-			}
-		}
+		w.adopt(s.Name, s.ID) // a stand-in from an auction event: move it
 		x := w.store(s.ID)
 		x.Name, x.Rating, x.Owner = s.Name, s.Rating, s.Owner
 		w.storeByNm[s.Name] = s.ID
@@ -358,6 +421,7 @@ func (w *world) onState(data []byte) bool {
 			}
 		}
 	}
+	w.resolveZoneNames()
 	w.syncMine()
 	// FALLBACK rounds: the owner tells who won.
 	for i := range w.closed {
@@ -429,6 +493,7 @@ func (w *world) onStoreDetail(data []byte) bool {
 	if json.Unmarshal(data, &d) != nil || d.ID == 0 {
 		return false
 	}
+	w.adopt(d.Name, d.ID)
 	s := w.store(d.ID)
 	s.Name, s.Rating, s.Owner = d.Name, d.Rating, d.Owner
 	w.storeByNm[d.Name] = d.ID

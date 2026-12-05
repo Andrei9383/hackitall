@@ -231,22 +231,123 @@ func TestCancelsStuckContracts(t *testing.T) {
 	}
 }
 
-// The order follows the measured stock drain, and grows when the shelf ran empty.
-func TestOrderFollowsSales(t *testing.T) {
+// The target follows measured sales: the shelf share first, then 1.05 x sales, 1.3 x after a stockout.
+func TestTargetFollowsSales(t *testing.T) {
 	b := newBot(t, "")
 	m := core.MyStore{ID: 2, Shelf: 400}
-	if q := b.OrderQty(m); q != 100 {
-		t.Fatalf("first order %d, want 100", q)
+	if q := b.Target(m); q != 100 {
+		t.Fatalf("first target %d, want 100", q)
 	}
-	b.bought[2] = true
 	b.sales[2] = 80
-	if q := b.OrderQty(m); q != 88 {
-		t.Fatalf("order %d, want 1.1 x 80 = 88", q)
+	if q := b.Target(m); q != 84 {
+		t.Fatalf("target %d, want 1.05 x 80", q)
 	}
-	b.lastQty[2], b.ranEmpty[2] = 100, true
-	if q := b.OrderQty(m); q != 150 {
-		t.Fatalf("order after a stockout %d, want 1.5 x 100", q)
+	b.short[2] = true
+	if q := b.Target(m); q != 104 {
+		t.Fatalf("target after a stockout %d, want 1.3 x 80", q)
 	}
+	b.sales[2] = 1000
+	if q := b.Target(m); q != 400 {
+		t.Fatalf("target %d above the shelf", q)
+	}
+}
+
+// Sales are measured with the shelf cap on deliveries (overflow is lost, not sold).
+func TestTrackCountsOverflowAsLost(t *testing.T) {
+	b := newBot(t, "")
+	b.cap = 8
+	o := zootest.Playing(true)
+	o.Tick, o.Why = 10, core.WhyTick
+	o.Mine[0].Stock, o.Mine[0].Shelf = 350, 400
+	o.Contracts = []core.Contract{{ID: 1, SupplierID: 1, StoreID: 2, Qty: 200, Price: 18, Duration: 8, StartTick: 8, EndTick: 16, Status: core.Active}}
+	b.track(o)
+	o.Tick = 11
+	o.Mine[0].Stock = 300 // 350 + 200 capped at 400, then sold 100
+	b.track(o)
+	if got := b.sales[2]; got != 100 {
+		t.Fatalf("sales %v, want 100 (not 250)", got)
+	}
+}
+
+// It never orders more per tick than the free shelf and stops when the estimated end is closer than a contract.
+func TestFreeShelfAndEndStop(t *testing.T) {
+	b := newBot(t, "")
+	b.cap = 8 // end estimate 80
+	b.sales[2] = 300
+	o := zootest.Playing(true)
+	o.Tick = 20
+	o.Set.PlayingTicks = 0 // not told: estimated from the cap
+	o.Mine[0].Price, o.Mine[0].Shelf, o.Mine[0].Stock = 31, 400, 150
+	total := 0
+	for _, a := range sign(b.Act(o)) {
+		total += a.Qty
+		if a.Dur != 8 {
+			t.Fatalf("dur %d", a.Dur)
+		}
+	}
+	if total == 0 || total > 250 {
+		t.Fatalf("ordered %d per tick with 250 free", total)
+	}
+	b2 := newBot(t, "")
+	b2.cap = 8
+	o.Tick = 77 // 3 ticks to the estimated end: a 2-tick contract at the most is allowed (minDur 2)
+	o.Mine[0].Stock = 0
+	for _, a := range sign(b2.Act(o)) {
+		if o.Tick+int64(a.Dur) > 80 {
+			t.Fatalf("contract past the estimated end: %+v", a)
+		}
+	}
+	o.Tick = 79
+	if got := sign(b2.Act(o)); len(got) != 0 {
+		t.Fatalf("signed in the last tick: %+v", got)
+	}
+}
+
+// A full drill is skipped: it signs where the whole quantity fits, with a premium when room is tight, and
+// waits when nothing fits.
+func TestSignsOnlyWhereItFits(t *testing.T) {
+	b := newBot(t, "")
+	b.cap = 8
+	o := zootest.Playing(true)
+	o.Tick = 5
+	o.Mine[0].Price = 31
+	o.Suppliers[0].Used = o.Suppliers[0].Capacity - 10 // cheap drill full
+	got := sign(b.Act(o))
+	if len(got) != 1 || got[0].Supplier != 2 || got[0].Price != 21 {
+		t.Fatalf("first buy: want the whole order at drill 2 with the rush premium (21): %+v", got)
+	}
+	b = newBot(t, "")
+	b.cap = 8
+	b.bought[2] = true
+	got = sign(b.Act(o))
+	if len(got) != 1 || got[0].Supplier != 2 || got[0].Price != 20 {
+		t.Fatalf("refill: want the whole order at drill 2 for 20: %+v", got)
+	}
+	b = newBot(t, "")
+	b.cap = 8
+	b.bought[2] = true
+	o.Suppliers[1].Used = o.Suppliers[1].Capacity - 110 // 110 free for 100 wanted: tight
+	got = sign(b.Act(o))
+	if len(got) != 1 || got[0].Supplier != 2 || got[0].Price != 21 {
+		t.Fatalf("want drill 2 with a premium (21): %+v", got)
+	}
+	b = newBot(t, "")
+	b.cap = 8
+	o.Suppliers[1].Used = o.Suppliers[1].Capacity - 5
+	o.Suppliers[2].Price = 30 // over 31 / 1.25
+	if got = sign(b.Act(o)); len(got) != 0 {
+		t.Fatalf("queued blindly: %+v", got)
+	}
+}
+
+func sign(acts []core.Action, _ int64) []core.Action {
+	var out []core.Action
+	for _, a := range acts {
+		if a.Kind == core.Sign {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // A live server lists a new contract a tick later: the decoy waits SignWait ticks before it signs for that
@@ -315,5 +416,22 @@ func TestFallbackDrill(t *testing.T) {
 	}
 	if n == 0 {
 		t.Fatalf("no fallback buy: %+v", acts)
+	}
+}
+
+// An empty shelf with nothing delivered says nothing about demand: no zero estimate.
+func TestNoEstimateFromAnEmptyShelf(t *testing.T) {
+	b := newBot(t, "")
+	o := zootest.Playing(true)
+	o.Tick, o.Why = 10, core.WhyTick
+	o.Mine[0].Stock = 0
+	b.track(o)
+	o.Tick = 11
+	b.track(o)
+	if _, ok := b.sales[2]; ok {
+		t.Fatalf("estimate %v from an empty, unsupplied shelf", b.sales[2])
+	}
+	if q := b.Target(o.Mine[0]); q != o.Mine[0].Shelf/4 {
+		t.Fatalf("target %d, want the shelf share", q)
 	}
 }

@@ -146,3 +146,27 @@ func TestAnalyzeSurvivesJunk(t *testing.T) {
 	}
 	_ = r.Render()
 }
+
+// An older server's state has no storeIds: the report still places stores in zones (auction names, zone-stats).
+func TestNoStoreIDs(t *testing.T) {
+	recs := synth()
+	for i, rc := range recs {
+		if rc.Path == "/game/state" {
+			recs[i].Data = json.RawMessage(`{"phase":"AUCTION","gameName":"old","zones":[{"id":1,"name":"Z"},{"id":2,"name":"Y"}],
+				"stores":[{"id":7,"name":"Oasis","rating":3},{"id":8,"name":"Mesa"}]}`)
+		}
+	}
+	recs = append(recs, scoutlog.Record{Kind: "sse", Event: "auction",
+		Data: json.RawMessage(`{"roundId":2,"storeName":"Mesa","shelfCapacity":250,"status":"CLOSED","winOutcome":"NO_BIDS","zoneNames":["Y"]}`)})
+	r := Analyze(recs, 0)
+	if z := r.Stores[7].Zones; len(z) != 1 || z[0] != 1 {
+		t.Errorf("Oasis zones %v", z)
+	}
+	if z := r.Stores[8].Zones; len(z) != 1 || z[0] != 2 || r.Stores[8].Shelf != 250 {
+		t.Errorf("Mesa %+v", r.Stores[8])
+	}
+	if a := r.Teams["A"]; a == nil || len(a.Spends) != 2 {
+		t.Errorf("spends without storeIds: %+v", a)
+	}
+	_ = r.Render()
+}

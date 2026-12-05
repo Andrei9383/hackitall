@@ -9,10 +9,11 @@
 //   - It still wants a store: after TargetFrom of the rounds it bids on stores with a small shelf (a metric our
 //     bot does not rank by), uncontested ones included, and with no store late in the auction it takes anything
 //     under the same ceiling. It should never look broken (no store = DNQ).
-//   - Supply: long contracts (up to DurFrac x the duration cap, shorter only while cash is short) from one or
-//     two of the cheapest drills, then rare refills when the cover ran out and the shelf is low. The quantity
-//     follows its own measured sales (stock drain), nothing else. The cap is learned from the refusal of its
-//     first, over-long contract, like any bot that reads the error message. Stuck queued contracts are cancelled.
+//   - Supply: keeps about its measured sales per tick under contract (cap-long contracts, cut to the estimated
+//     end of the game, none in the last stretch), never more than the free shelf, signed only at drills with
+//     room for the whole quantity (a small premium when room is tight). The cap is learned from the refusal of
+//     its first, over-long contract, like any bot that reads the error message; the game length is estimated
+//     from it. A contract that stays queued is cancelled once waiting is worth less than the refund.
 //   - Pricing: Markup x the cheapest listed drill price, sent once, no rating logic, never unpriced.
 //
 // It shares no code with our real bot (internal/spice) or with the ported rival bots: it reads only core.Obs.
@@ -46,17 +47,24 @@ type Params struct {
 
 	// Supply.
 	FirstDur       int     `json:"firstDur"`       // the duration its first contract asks for; the refusal names the cap
-	DurFrac        float64 `json:"durFrac"`        // contracts run this share of the cap ...
-	MinDurFrac     float64 `json:"minDurFrac"`     // ... or, short of cash, down to this share (then it buys less per tick)
-	Drills         int     `json:"drills"`         // an order is split over this many of the cheapest drills with room
+	CapFrac        float64 `json:"capFrac"`        // the cap is about this share of the game (engine default 0.1): the end estimate
+	DurFrac        float64 `json:"durFrac"`        // contracts run this share of the cap, cut to the estimated end ...
+	MinDurFrac     float64 `json:"minDurFrac"`     // ... and none shorter than this share: near the end it stops buying
+	LeadTicks      int     `json:"leadTicks"`      // a contract ending within this many ticks no longer counts as cover
+	Drills         int     `json:"drills"`         // an order that fits no single drill is split over up to this many
 	DrillPriceMax  float64 `json:"drillPriceMax"`  // buys only from drills listed at most this x the cheapest ...
 	FallbackMargin float64 `json:"fallbackMargin"` // ... unless they are all full or busy: then any drill with our price / its price >= this
+	RoomSlack      float64 `json:"roomSlack"`      // a drill with this x the quantity free takes the listed price ...
+	Premium        float64 `json:"premium"`        // ... one with just enough room gets this premium (the queue serves the highest offer first)
 	QtyShelf       float64 `json:"qtyShelf"`       // first order, units per tick as a share of the shelf
-	SalesCover     float64 `json:"salesCover"`     // later orders: this x its measured sales per tick ...
-	Grow           float64 `json:"grow"`           // ... and at least Grow x its last order when the shelf ran empty
+	SalesCover     float64 `json:"salesCover"`     // then it keeps this x its measured sales per tick under contract ...
+	Grow           float64 `json:"grow"`           // ... or Grow x them after the shelf ran empty (it would have sold more)
+	SalesAlpha     float64 `json:"salesAlpha"`     // weight of the latest tick in the sales average
+	MinTopUp       float64 `json:"minTopUp"`       // a top-up below this share of the target is not worth a contract
+	HighStock      float64 `json:"highStock"`      // no new contract while the shelf holds this share or more
 	SpendShare     float64 `json:"spendShare"`     // one round of buying may take this share of the cash
-	RefillBelow    float64 `json:"refillBelow"`    // refill when the cover ran out and stock < this share of the shelf
-	QueueTicks     int     `json:"queueTicks"`     // cancel a contract still queued this many ticks after signing
+	QueueTicks     int     `json:"queueTicks"`     // a queued contract is cancelled after max(QueueTicks, StuckFrac x its duration)
+	StuckFrac      float64 `json:"stuckFrac"`      //   ticks: from then on waiting delivers less than the 80 % a cancel returns
 	SignWait       int     `json:"signWait"`       // after signing for a store, wait this many ticks for the contract to show up
 
 	// Pricing.
@@ -69,8 +77,9 @@ func Defaults() Params {
 	return Params{
 		Ceiling: 0.22, OpenBid: 0.06, Step: 0.03, EarlyWindow: 0.6, ThinkMs: 900, PushRounds: 6,
 		TargetFrom: 0.45, ShelfQuant: 0.5, RescuePerSlot: 3, RescueCeiling: 0.45, WantStores: 2,
-		FirstDur: 1000, DurFrac: 1.0, MinDurFrac: 0.2, Drills: 2, DrillPriceMax: 1.15, FallbackMargin: 1.25, QtyShelf: 0.25,
-		SalesCover: 1.1, Grow: 1.5, SpendShare: 0.7, RefillBelow: 0.3, QueueTicks: 2,
+		FirstDur: 1000, CapFrac: 0.1, DurFrac: 1.0, MinDurFrac: 0.2, LeadTicks: 2, Drills: 2, DrillPriceMax: 1.15,
+		FallbackMargin: 1.25, RoomSlack: 1.25, Premium: 0.05, QtyShelf: 0.25, SalesCover: 1.05, Grow: 1.3,
+		SalesAlpha: 0.3, MinTopUp: 0.15, HighStock: 0.5, SpendShare: 0.7, QueueTicks: 2, StuckFrac: 0.2,
 		SignWait: 2, Markup: 1.7,
 	}
 }
@@ -79,9 +88,11 @@ func (p Params) check() error {
 	bad := p.Ceiling <= 0 || p.Ceiling > 1 || p.OpenBid <= 0 || p.OpenBid > p.Ceiling || p.Step <= 0 ||
 		p.EarlyWindow <= 0 || p.EarlyWindow > 1 || p.ThinkMs < 0 || p.PushRounds < 0 || p.TargetFrom < 0 ||
 		p.ShelfQuant < 0 || p.ShelfQuant > 1 || p.RescuePerSlot < 0 || p.RescueCeiling < p.Ceiling || p.RescueCeiling > 1 || p.WantStores < 1 ||
-		p.FirstDur < 2 || p.DurFrac <= 0 || p.DurFrac > 1 || p.MinDurFrac <= 0 || p.MinDurFrac > p.DurFrac ||
-		p.Drills < 1 || p.DrillPriceMax < 1 || p.FallbackMargin < 1 || p.QtyShelf <= 0 || p.SalesCover <= 0 || p.Grow < 1 ||
-		p.SpendShare <= 0 || p.SpendShare > 1 || p.RefillBelow < 0 || p.QueueTicks < 1 || p.SignWait < 1 || p.Markup < 1
+		p.FirstDur < 2 || p.CapFrac <= 0 || p.CapFrac > 1 || p.DurFrac <= 0 || p.DurFrac > 1 || p.MinDurFrac <= 0 ||
+		p.MinDurFrac > p.DurFrac || p.LeadTicks < 0 || p.Drills < 1 || p.DrillPriceMax < 1 || p.FallbackMargin < 1 ||
+		p.RoomSlack < 1 || p.Premium < 0 || p.QtyShelf <= 0 || p.SalesCover <= 0 || p.Grow < 1 || p.SalesAlpha <= 0 ||
+		p.SalesAlpha > 1 || p.MinTopUp < 0 || p.HighStock <= 0 || p.SpendShare <= 0 || p.SpendShare > 1 ||
+		p.QueueTicks < 1 || p.StuckFrac <= 0 || p.SignWait < 1 || p.Markup < 1
 	if bad {
 		return fmt.Errorf("decoy: params out of range %+v", p)
 	}
@@ -102,10 +113,11 @@ type Bot struct {
 	cancelled map[int64]bool    // contracts it cancelled
 	busy      map[int64]int64   // drill -> tick until which it avoids it (a contract got stuck there)
 	stuck     map[int64]int     // drill -> how many of its contracts got stuck there (the back-off doubles)
-	sales     map[int64]float64 // store -> measured sales per tick (moving average of the stock drain)
+	sales     map[int64]float64 // store -> measured sales per tick (moving average)
 	prev      map[int64]int     // store -> stock at the previous tick
-	lastQty   map[int64]int     // store -> units per tick of its last order
-	ranEmpty  map[int64]bool    // store -> its shelf ran empty while supplied since the last order
+	owed      map[int64]int     // store -> units its ACTIVE contracts deliver at the next tick
+	short     map[int64]bool    // store -> its shelf ran empty at the last tick
+	signed    []signedRec       // its recent signatures (a drill's usedCapacity shows them only later)
 	prevTick  int64
 	c         map[string]float64
 }
@@ -117,7 +129,7 @@ func New(p Params) (*Bot, error) {
 	}
 	return &Bot{p: p, lastBid: -1 << 60, sentPrice: map[int64]int64{}, bought: map[int64]bool{},
 		signedAt: map[int64]int64{}, cancelled: map[int64]bool{}, busy: map[int64]int64{},
-		stuck: map[int64]int{}, sales: map[int64]float64{}, prev: map[int64]int{}, lastQty: map[int64]int{}, ranEmpty: map[int64]bool{}, prevTick: -1, c: map[string]float64{}}, nil
+		stuck: map[int64]int{}, sales: map[int64]float64{}, prev: map[int64]int{}, owed: map[int64]int{}, short: map[int64]bool{}, prevTick: -1, c: map[string]float64{}}, nil
 }
 
 func init() {
@@ -408,18 +420,42 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 }
 
 // ---- supply ----
+//
+// Engine facts this is built on (ContractService, SimulationEngine): a contract is prepaid in full and QUEUED;
+// the queue starts contracts highest offer first, only if the drill has room for the whole quantity; endTick is
+// fixed at signing, so a late start delivers fewer ticks for the same money, and one still queued at endTick
+// expires with nothing back. Deliveries above the free shelf space are lost. A cancel returns the unused part
+// minus a penalty (20 % by default). So: buy what sells, only where it fits, and nothing past the end.
 
-func (b *Bot) covered(o *core.Obs, storeID int64) bool {
-	for _, c := range o.Contracts {
-		if c.StoreID == storeID && c.EndTick > o.Tick+1 && !b.cancelled[c.ID] {
-			return true
-		}
+// endTick is its estimate of the last tick: the game length when known, else cap / CapFrac (the engine's cap is
+// floor(playingTicks x fraction), 0.1 by default, so this errs early when the fraction is the default). Once the
+// game runs past the estimate it only signs short contracts.
+func (b *Bot) endTick(o *core.Obs) int64 {
+	if o.Set.PlayingTicks > 0 {
+		return int64(o.Set.PlayingTicks)
 	}
-	return false
+	if b.cap <= 0 {
+		return 1 << 40
+	}
+	return int64(math.Floor(float64(b.cap) / b.p.CapFrac))
 }
 
-// track measures each store's sales per tick from its stock drain: last stock + this tick's deliveries - stock.
-// A full shelf (overflow) says nothing; an empty one says "at least this much".
+// committed is the units per tick its contracts for the store will still deliver after the next LeadTicks
+// (QUEUED ones included: they are paid for).
+func (b *Bot) committed(o *core.Obs, storeID int64) int {
+	n := 0
+	for _, c := range o.Contracts {
+		if c.StoreID == storeID && !b.cancelled[c.ID] && (c.Status == core.Active || c.Status == core.Queued) &&
+			c.EndTick > o.Tick+int64(b.p.LeadTicks) {
+			n += c.Qty
+		}
+	}
+	return n
+}
+
+// track measures each store's sales from its stock: sold = min(stock before + delivered, shelf) - stock now,
+// where delivered is what its ACTIVE contracts at the previous tick still owed. An empty shelf censors the
+// measure (it would have sold more): it keeps the larger value and marks the store as short.
 func (b *Bot) track(o *core.Obs) {
 	if o.Why != core.WhyTick || o.Tick == b.prevTick {
 		return
@@ -427,37 +463,47 @@ func (b *Bot) track(o *core.Obs) {
 	consecutive := o.Tick == b.prevTick+1
 	for _, m := range o.Mine {
 		last, ok := b.prev[m.ID]
+		owed := b.owed[m.ID]
 		b.prev[m.ID] = m.Stock
-		if !ok || !consecutive || float64(m.Stock) >= 0.95*float64(m.Shelf) {
+		b.short[m.ID] = false
+		if !ok || !consecutive {
 			continue
 		}
-		delivered := 0
-		for _, c := range o.Contracts {
-			if c.StoreID == m.ID && c.Status == core.Active && c.StartTick >= 0 && c.StartTick < o.Tick && o.Tick <= c.EndTick {
-				delivered += c.Qty
-			}
-		}
-		drain := float64(last + delivered - m.Stock)
-		if drain < 0 {
+		avail := min(last+owed, m.Shelf)
+		sold := float64(avail - m.Stock)
+		if avail <= 0 {
+			b.short[m.ID] = true // nothing to sell: says nothing about demand
 			continue
 		}
-		if m.Stock == 0 {
-			if delivered > 0 {
-				b.ranEmpty[m.ID] = true
-			}
-			continue // censored: it would have sold more; the refill grows instead
+		if sold < 0 {
+			continue
 		}
-		if est, ok := b.sales[m.ID]; ok {
-			b.sales[m.ID] = 0.8*est + 0.2*drain
-		} else {
-			b.sales[m.ID] = drain
+		est, had := b.sales[m.ID]
+		switch {
+		case m.Stock == 0 && avail > 0:
+			b.short[m.ID] = true
+			b.sales[m.ID] = math.Max(est, sold)
+		case !had:
+			b.sales[m.ID] = sold
+		default:
+			b.sales[m.ID] = (1-b.p.SalesAlpha)*est + b.p.SalesAlpha*sold
+		}
+	}
+	// What the contracts owe the next tick: ACTIVE now and not past their end.
+	for k := range b.owed {
+		delete(b.owed, k)
+	}
+	for _, c := range o.Contracts {
+		if c.Status == core.Active && c.EndTick > o.Tick && !b.cancelled[c.ID] {
+			b.owed[c.StoreID] += c.Qty
 		}
 	}
 	b.prevTick = o.Tick
 }
 
-// unstick cancels contracts still QUEUED QueueTicks after they were signed (80 % back) and keeps away from
-// that drill for a while.
+// unstick cancels a contract still QUEUED once waiting longer would deliver less than the cancel returns: after
+// StuckFrac of its duration (and at least QueueTicks), the 80 % back beats the shrinking rest. It then keeps
+// away from that drill, twice as long each time.
 func (b *Bot) unstick(o *core.Obs) []core.Action {
 	if o.Why != core.WhyTick {
 		return nil
@@ -467,16 +513,14 @@ func (b *Bot) unstick(o *core.Obs) []core.Action {
 		if c.Status != core.Queued || b.cancelled[c.ID] {
 			continue
 		}
-		if o.Tick-(c.EndTick-int64(c.Duration)) < int64(b.p.QueueTicks) {
+		wait := max(b.p.QueueTicks, int(math.Ceil(b.p.StuckFrac*float64(c.Duration))))
+		if o.Tick-(c.EndTick-int64(c.Duration)) < int64(wait) {
 			continue
 		}
 		b.cancelled[c.ID] = true
-		// Each cancel costs the engine's cancel penalty (20 % by default): back off a drill that keeps queueing
-		// us for twice as long each time, so a crowded drill is not bought into and cancelled over and over.
 		n := min(b.stuck[c.SupplierID], 4)
 		b.stuck[c.SupplierID]++
 		b.busy[c.SupplierID] = o.Tick + int64(max(2, b.cap/2))<<n
-		delete(b.signedAt, c.StoreID)
 		b.c["cancels"]++
 		acts = append(acts, core.Action{Kind: core.Cancel, Contract: c.ID, Tag: "stuck"})
 	}
@@ -484,18 +528,27 @@ func (b *Bot) unstick(o *core.Obs) []core.Action {
 }
 
 type part struct {
-	sp  core.Supplier
-	qty int
+	sp    core.Supplier
+	qty   int
+	price int64
 }
 
-// split spreads qty over up to Drills of the cheapest drills that have room (60/40 over two), within
-// DrillPriceMax x the cheapest price, skipping drills where one of its contracts got stuck lately.
-func (b *Bot) split(o *core.Obs, qty int, taken map[int64]int) []part {
+// place finds drills with room for the whole quantity at its offer: the cheapest drill (within DrillPriceMax of
+// the cheapest listed, else within FallbackMargin of its own sale price) with RoomSlack x qty free signs at the
+// listed price (with the premium on a rush: its first buy for a store); one with just enough room gets a small
+// premium (the queue starts the highest offer first); else
+// the quantity is split over up to Drills drills, each part fitting. Nothing fits: nothing (it waits).
+func (b *Bot) place(o *core.Obs, qty int, taken map[int64]int, rush bool) []part {
 	sups := append([]core.Supplier(nil), o.Suppliers...)
 	sort.SliceStable(sups, func(i, j int) bool { return sups[i].Price < sups[j].Price })
-	free := func(s core.Supplier) int { return s.Capacity - s.Used - taken[s.ID] }
-	pick := func(limit float64) []core.Supplier {
-		var room []core.Supplier
+	if len(sups) == 0 || sups[0].Price <= 0 || qty < 1 {
+		return nil
+	}
+	sale := b.p.Markup * float64(sups[0].Price)
+	room := func(s core.Supplier) int { return s.Capacity - s.Used - taken[s.ID] - b.recent(o, s.ID) }
+	premium := func(p int64) int64 { return max(p+1, int64(math.Ceil(float64(p)*(1+b.p.Premium)))) }
+	for _, limit := range []float64{b.p.DrillPriceMax * float64(sups[0].Price), sale / b.p.FallbackMargin} {
+		var cands []core.Supplier
 		for _, s := range sups {
 			if float64(s.Price) > limit {
 				break
@@ -503,43 +556,65 @@ func (b *Bot) split(o *core.Obs, qty int, taken map[int64]int) []part {
 			if until, ok := b.busy[s.ID]; ok && o.Tick < until {
 				continue
 			}
-			if free(s) > 0 {
-				room = append(room, s)
+			if s.Queued > 0 && room(s)-s.Queued < qty { // queued demand is visible on some servers
+				continue
+			}
+			cands = append(cands, s)
+		}
+		for _, s := range cands {
+			if r := room(s); r >= int(math.Ceil(b.p.RoomSlack*float64(qty))) {
+				if rush && float64(premium(s.Price)) <= sale/b.p.FallbackMargin {
+					b.c["premium"]++
+					return []part{{s, qty, premium(s.Price)}}
+				}
+				return []part{{s, qty, s.Price}}
 			}
 		}
-		return room
-	}
-	room := pick(b.p.DrillPriceMax * float64(sups[0].Price))
-	if len(room) == 0 {
-		// Every cheap drill is full or keeps queueing us (a crowded room): any drill that still leaves
-		// FallbackMargin between its price and ours.
-		room = pick(b.p.Markup * float64(sups[0].Price) / b.p.FallbackMargin)
-	}
-	if len(room) == 0 {
-		return nil // try again next tick
-	}
-	if b.p.Drills >= 2 && len(room) >= 2 && qty >= 2 {
-		q1 := min(int(math.Ceil(0.6*float64(qty))), free(room[0]))
-		q2 := min(qty-q1, free(room[1]))
-		parts := []part{{room[0], q1}}
-		if q2 > 0 {
-			parts = append(parts, part{room[1], q2})
+		for _, s := range cands {
+			if r := room(s); r >= qty && float64(premium(s.Price)) <= sale/b.p.FallbackMargin {
+				b.c["premium"]++
+				return []part{{s, qty, premium(s.Price)}}
+			}
 		}
-		return parts
+		var parts []part
+		left := qty
+		for _, s := range cands {
+			if len(parts) >= b.p.Drills || left <= 0 {
+				break
+			}
+			r := room(s) * 9 / 10 // a margin for others' queued contracts
+			if q := min(left, r); q >= max(1, qty/10) {
+				parts = append(parts, part{s, q, s.Price})
+				left -= q
+			}
+		}
+		if len(parts) > 0 && b.p.Drills > 1 {
+			return parts
+		}
 	}
-	return []part{{room[0], min(qty, free(room[0]))}}
+	b.c["waits"]++
+	return nil
 }
 
-// OrderQty is the units per tick it orders for a store: a shelf share at first, then SalesCover x its sales,
-// and at least Grow x its last order when the shelf ran empty since.
-func (b *Bot) OrderQty(m core.MyStore) int {
-	q := b.p.QtyShelf * float64(m.Shelf)
-	if b.bought[m.ID] {
-		if est, ok := b.sales[m.ID]; ok {
-			q = b.p.SalesCover * est
+// recent: units it signed at a drill in the last SignWait ticks (not in usedCapacity yet).
+func (b *Bot) recent(o *core.Obs, drill int64) int {
+	n := 0
+	for _, r := range b.signed {
+		if r.drill == drill && o.Tick-r.tick < int64(b.p.SignWait) {
+			n += r.qty
 		}
-		if last := b.lastQty[m.ID]; b.ranEmpty[m.ID] && last > 0 {
-			q = math.Max(q, b.p.Grow*float64(last))
+	}
+	return n
+}
+
+// Target is the units per tick it wants delivered to a store: QtyShelf x the shelf before it knows its sales,
+// then SalesCover x its measured sales, Grow x that when the shelf ran empty, never above the shelf.
+func (b *Bot) Target(m core.MyStore) int {
+	q := b.p.QtyShelf * float64(m.Shelf)
+	if est, ok := b.sales[m.ID]; ok {
+		q = b.p.SalesCover * est
+		if b.short[m.ID] {
+			q = b.p.Grow * est
 		}
 	}
 	return max(1, min(m.Shelf, int(math.Round(q))))
@@ -551,20 +626,28 @@ func (b *Bot) supply(o *core.Obs) []core.Action {
 		return nil
 	}
 	acts := b.unstick(o)
-	var needs []core.MyStore
+	type need struct {
+		m   core.MyStore
+		qty int
+	}
+	var needs []need
 	for _, m := range o.Mine {
-		if b.covered(o, m.ID) {
-			continue
-		}
 		// A live server lists a new contract only in a later contracts event: without this wait it would
 		// sign the same order again on the next tick.
 		if t, ok := b.signedAt[m.ID]; ok && o.Tick-t < int64(b.p.SignWait) {
 			continue
 		}
-		if b.bought[m.ID] && float64(m.Stock) >= b.p.RefillBelow*float64(m.Shelf) {
+		have := b.committed(o, m.ID)
+		target := b.Target(m)
+		if !b.short[m.ID] && float64(m.Stock) >= b.p.HighStock*float64(m.Shelf) {
+			continue // plenty on the shelf: let it sell down
+		}
+		q := target - have
+		q = min(q, m.Shelf-m.Stock-have) // more than the free shelf would be thrown away
+		if q < 1 || (have > 0 && float64(q) < b.p.MinTopUp*float64(target)) {
 			continue
 		}
-		needs = append(needs, m)
+		needs = append(needs, need{m, q})
 	}
 	if len(needs) == 0 {
 		return acts
@@ -572,63 +655,64 @@ func (b *Bot) supply(o *core.Obs) []core.Action {
 	if b.cap == 0 {
 		// The first contract asks for FirstDur ticks, its first order per tick from the cheapest drill: the
 		// server refuses an over-long contract before it charges anything, and names the cap.
-		m := needs[0]
+		n := needs[0]
 		sp, _ := cheapest(o)
 		b.probing = true
-		b.signedAt[m.ID] = o.Tick
+		b.signedAt[n.m.ID] = o.Tick
 		b.c["firstContract"]++
-		return append(acts, core.Action{Kind: core.Sign, Supplier: sp.ID, Store: m.ID, Qty: min(b.OrderQty(m), sp.Capacity),
+		return append(acts, core.Action{Kind: core.Sign, Supplier: sp.ID, Store: n.m.ID, Qty: min(n.qty, sp.Capacity),
 			Price: sp.Price, Dur: b.p.FirstDur, Tag: "first"})
 	}
-	maxDur := int(math.Round(b.p.DurFrac * float64(b.cap)))
-	if t := int64(o.Set.PlayingTicks); t > 0 && o.Tick+int64(maxDur) > t {
-		maxDur = int(t - o.Tick)
+	minDur := max(2, int(math.Round(b.p.MinDurFrac*float64(b.cap))))
+	end := b.endTick(o)
+	if o.Tick >= end {
+		end = o.Tick + int64(minDur) // the estimate was early: short contracts only from here
 	}
-	if maxDur < 2 {
-		return acts
+	dur := min(int(math.Round(b.p.DurFrac*float64(b.cap))), int(end-o.Tick))
+	if dur < minDur {
+		b.c["endStop"]++
+		return acts // fewer ticks left than a contract: what is on the shelf is what it sells
 	}
-	minDur := min(maxDur, max(2, int(math.Round(b.p.MinDurFrac*float64(b.cap)))))
 	budget := b.p.SpendShare * float64(o.Balance) / float64(len(needs))
 	taken := map[int64]int{}
-	for _, m := range needs {
-		parts := b.split(o, b.OrderQty(m), taken)
-		perTick := 0.0
-		for _, pt := range parts {
-			perTick += float64(pt.sp.Price) * float64(pt.qty)
-		}
-		if perTick <= 0 {
-			continue
-		}
-		// As long as the cash allows, up to the cap; under minDur it buys less per tick instead.
-		dur := maxDur
-		if perTick*float64(dur) > budget {
-			dur = max(minDur, int(budget/perTick))
-		}
-		if cost := perTick * float64(dur); cost > budget {
-			f := budget / cost
-			for i := range parts {
-				parts[i].qty = int(math.Floor(float64(parts[i].qty) * f))
+	for _, n := range needs {
+		q := n.qty
+		if sp, ok := cheapest(o); ok {
+			if c := float64(sp.Price) * float64(q) * float64(dur); c > budget {
+				q = int(budget / (float64(sp.Price) * float64(dur)))
 			}
 		}
-		signed, total := false, 0
+		// Its first buy for a store goes out while every house signs at once, against a usedCapacity read
+		// before the game started: the premium puts it ahead of the listed-price offers in the queue.
+		parts := b.place(o, q, taken, !b.bought[n.m.ID])
+		signed := false
 		for _, pt := range parts {
 			if pt.qty < 1 {
 				continue
 			}
 			taken[pt.sp.ID] += pt.qty
-			signed, total = true, total+pt.qty
-			acts = append(acts, core.Action{Kind: core.Sign, Supplier: pt.sp.ID, Store: m.ID, Qty: pt.qty,
-				Price: pt.sp.Price, Dur: dur, Tag: "buy"})
+			b.signed = append(b.signed, signedRec{pt.sp.ID, pt.qty, o.Tick})
+			signed = true
+			acts = append(acts, core.Action{Kind: core.Sign, Supplier: pt.sp.ID, Store: n.m.ID, Qty: pt.qty,
+				Price: pt.price, Dur: dur, Tag: "buy"})
 		}
 		if signed {
-			b.signedAt[m.ID] = o.Tick
-			b.lastQty[m.ID], b.ranEmpty[m.ID] = total, false
-			if b.bought[m.ID] {
+			b.signedAt[n.m.ID] = o.Tick
+			if b.bought[n.m.ID] {
 				b.c["refills"]++
 			} else {
 				b.c["firstBuys"]++
 			}
 		}
 	}
+	if len(b.signed) > 64 {
+		b.signed = b.signed[len(b.signed)-32:]
+	}
 	return acts
+}
+
+type signedRec struct {
+	drill int64
+	qty   int
+	tick  int64
 }

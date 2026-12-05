@@ -99,3 +99,50 @@ func TestToResult(t *testing.T) {
 		}
 	}
 }
+
+// The organizers' trial server runs an older engine: /game/state zones carry no storeIds (and fewer fields).
+// Membership then comes from the auction events' zoneNames and from zone-stats.
+func TestOlderStateWithoutStoreIDs(t *testing.T) {
+	w := newWorld()
+	w.onMe([]byte(`{"teamName":"us"}`))
+	// The auction event arrives before any state: names only.
+	w.onAuction([]byte(`{"roundId":1,"storeName":"Oasis","shelfCapacity":300,"currentHighBid":0,"status":"OPEN","zoneNames":["North","South"]}`))
+	w.onAuction([]byte(`{"roundId":2,"storeName":"Dune","shelfCapacity":200,"status":"OPEN","zoneNames":["South"]}`))
+	if !w.onState([]byte(`{"phase":"AUCTION","zones":[{"id":1,"name":"North","population":500},{"id":2,"name":"South","population":700}],
+		"stores":[{"id":10,"name":"Oasis","rating":3},{"id":11,"name":"Dune","rating":3},{"id":12,"name":"Mesa","rating":3}],"legacyField":true}`)) {
+		t.Fatal("onState")
+	}
+	o := w.obs(core.WhyTimer, 0, nil)
+	byID := map[int64]core.Store{}
+	for _, s := range o.Stores {
+		byID[s.ID] = s
+	}
+	if len(o.Stores) != 3 || byID[10].Shelf != 300 || !byID[10].ZonesKnown || len(byID[10].Zones) != 2 {
+		t.Fatalf("Oasis from the auction names: %+v (all %+v)", byID[10], o.Stores)
+	}
+	if z := byID[11].Zones; len(z) != 1 || z[0] != 2 {
+		t.Fatalf("Dune zones %v", z)
+	}
+	if byID[12].ZonesKnown {
+		t.Fatalf("Mesa has no source yet: %+v", byID[12])
+	}
+	zones := map[int64]core.Zone{}
+	for _, z := range o.Zones {
+		zones[z.ID] = z
+	}
+	if len(zones[2].Stores) != 2 || len(zones[1].Stores) != 1 {
+		t.Fatalf("zone stores %+v", o.Zones)
+	}
+	// zone-stats (PLAYING) lists every zone with its stores: Mesa gets its zone.
+	w.onZoneStats([]byte(`{"zones":[{"zoneId":1,"zoneName":"North","population":500,"stores":[{"storeId":10,"storeName":"Oasis","rating":3.1,"ownerTeam":"us"},{"storeId":12,"storeName":"Mesa","rating":2.9}]},
+		{"zoneId":2,"zoneName":"South","population":700,"stores":[{"storeId":10,"storeName":"Oasis","rating":3.1,"ownerTeam":"us"},{"storeId":11,"storeName":"Dune","rating":3}]}]}`))
+	o = w.obs(core.WhyTick, 0, nil)
+	for _, s := range o.Stores {
+		if !s.ZonesKnown {
+			t.Fatalf("store %d without zones after zone-stats", s.ID)
+		}
+	}
+	if len(o.Mine) != 1 || o.Mine[0].ID != 10 {
+		t.Fatalf("mine %+v", o.Mine)
+	}
+}

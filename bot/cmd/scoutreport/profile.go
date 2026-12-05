@@ -252,10 +252,38 @@ func Analyze(recs []scoutlog.Record, bad int) *Room {
 			}
 		}
 	}
+	r.zonesFromRounds()
 	for _, t := range r.Teams {
 		t.Spends = r.inferSpends(t)
 	}
 	return r
+}
+
+// zonesFromRounds: older servers send /game/state zones without storeIds, and zone-stats may not list every
+// store; the auction events name each store's zones.
+func (r *Room) zonesFromRounds() {
+	byName := map[string]int64{}
+	for id, n := range r.ZoneName {
+		byName[n] = id
+	}
+	for _, ro := range r.Rounds {
+		id, ok := r.storeByNm[ro.Store]
+		if !ok {
+			continue
+		}
+		s := r.store(id)
+		if len(s.Zones) > 0 {
+			continue
+		}
+		for _, n := range ro.Zones {
+			if zid, ok := byName[n]; ok && !containsID(s.Zones, zid) {
+				s.Zones = append(s.Zones, zid)
+			}
+		}
+		if s.Shelf == 0 {
+			s.Shelf = ro.Shelf
+		}
+	}
 }
 
 func containsID(xs []int64, x int64) bool {
