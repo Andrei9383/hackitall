@@ -38,11 +38,16 @@ SUITE_LEN = {"finals40": 16, "likely": 8}
 ONESHOT = 0.5
 
 
+_built: set[str] = set()
+
+
 def build(name: str) -> Path:
+    """bot/cmd/<name> from this checkout, built once per process (never a stale binary from another branch)."""
     exe = SCRATCH / name
-    if not exe.exists():
+    if name not in _built:
         SCRATCH.mkdir(parents=True, exist_ok=True)
         subprocess.run(["go", "build", "-o", str(exe), f"./cmd/{name}"], cwd=REPO / "bot", check=True)
+        _built.add(name)
     return exe
 
 
