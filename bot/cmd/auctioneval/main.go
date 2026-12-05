@@ -442,6 +442,11 @@ func part2(out []*gameData) {
 	amtDiff := map[string]*acc{}
 	winFlips, gainWins, wins := map[string]int{}, map[string]int{}, map[string]int{}
 	paid := map[string]float64{}
+	type top2 struct {
+		n, capOK, nBid, win, worthOK int
+		price, cap, amt, worth       float64
+	}
+	t2 := map[string]*top2{}
 	for _, g := range out {
 		if g == nil {
 			continue
@@ -532,7 +537,40 @@ func part2(out []*gameData) {
 					openPi = p.Pi
 				}
 			}
-			_ = openPi
+			rank, openName := 0, ""
+			for _, p := range firstPreds[rid] {
+				if p.Open {
+					openName = name[p.StoreID]
+				}
+				if p.Pi > openPi {
+					rank++
+				}
+			}
+			if w := g.won[openName]; rank < 2 && w != "" && w != g.us {
+				for m, d := range sn.Decision {
+					if t2[m] == nil {
+						t2[m] = &top2{}
+					}
+					t := t2[m]
+					t.n++
+					t.price += top
+					t.cap += d.Cap
+					t.worth += d.Worth
+					if d.Cap > top {
+						t.capOK++
+					}
+					if d.Worth > top {
+						t.worthOK++
+					}
+					if d.Bid {
+						t.amt += float64(d.Amount)
+						t.nBid++
+						if float64(d.Amount) > top {
+							t.win++
+						}
+					}
+				}
+			}
 			baseWin := base.Bid && float64(base.Amount) > top
 			for m, d := range sn.Decision {
 				win := d.Bid && float64(d.Amount) > top
@@ -633,6 +671,18 @@ func part2(out []*gameData) {
 		}
 		fmt.Printf("%-6s amount - M0 amount %+7.0f ±%5.0f; would win %4d rounds (%d flips vs M0, %d gained), mean price %.0f\n", m,
 			amtDiff[m].mean(), amtDiff[m].ci(), wins[m], winFlips[m], gainWins[m], paid[m]/math.Max(1, float64(wins[m])))
+	}
+	fmt.Println("\nTOP-2 TARGETS LOST to a rival (open store among spice's two highest pi, a rival won it): could spice have")
+	fmt.Println("valued it above the winning price (worth = v2Worth), afforded it (cap = bidCap: worth, budget guards, cash), and")
+	fmt.Println("would its bid have beaten it (static)?")
+	for _, m := range ms {
+		t := t2[m]
+		if t == nil || t.n == 0 {
+			continue
+		}
+		fmt.Printf("%-6s n %3d  price %7.0f  worth %7.0f  worth>price %5.1f%%  cap %7.0f  cap>price %5.1f%%  bid %5.1f%%  amount %7.0f  would win %5.1f%%\n", m, t.n,
+			t.price/float64(t.n), t.worth/float64(t.n), 100*float64(t.worthOK)/float64(t.n), t.cap/float64(t.n), 100*float64(t.capOK)/float64(t.n), 100*float64(t.nBid)/float64(t.n),
+			t.amt/math.Max(1, float64(t.nBid)), 100*float64(t.win)/float64(t.n))
 	}
 	for _, m := range ms {
 		if a := abs[key{m, "all", -1}]; a != nil {
