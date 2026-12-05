@@ -22,6 +22,9 @@ type House struct {
 	// /game/state poll that sees PLAYING, the tick-0 REST refresh, then every SetPrice before any Sign: four round
 	// trips before its signs leave, and no tick-0 call at all when its poll already finds tick 1).
 	Tick0Fast bool
+	// JitterMs: this house's message jitter (see Options.JitterMs); 0 = Options.JitterMs. Diverse rooms (#105)
+	// give each house a network class: a slow house's messages also vary more.
+	JitterMs int64
 }
 
 // Award presets an auction result (skips the auction): used to replay a recorded game.
@@ -234,7 +237,7 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 		if lat < 1 {
 			lat = 1
 		}
-		hs[i] = &house{idx: i, name: h.Name, strat: h.Strategy, lat: lat, skew: h.ClockSkewMs, bidSent: -1e9, fast0: h.Tick0Fast}
+		hs[i] = &house{idx: i, name: h.Name, strat: h.Strategy, lat: lat, skew: h.ClockSkewMs, jit: h.JitterMs, bidSent: -1e9, fast0: h.Tick0Fast}
 	}
 	g := newGame(m, cfg, hs)
 	rn := &runner{g: g, opt: opt}
@@ -319,7 +322,7 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 			for i, a := range e.acts {
 				ress[i] = g.apply(h, a, rn.now, rn.au)
 			}
-			rn.push(event{at: rn.deliver(&h.resAt, rn.now+h.lat), kind: evResult, h: e.h, ress: ress})
+			rn.push(event{at: rn.deliver(h, &h.resAt, rn.now+h.lat), kind: evResult, h: e.h, ress: ress})
 		case evResult:
 			h := hs[e.h]
 			h.results = append(h.results, e.ress...)
@@ -422,7 +425,7 @@ func (rn *runner) startPlayingWindow() {
 	snap := rn.snapshot()
 	for i, h := range g.houses {
 		if obs[i] >= 0 {
-			rn.push(event{at: rn.deliver(&h.obsAt, rn.now+obs[i]), kind: evObserve, h: h.idx, why: core.WhyTick, pub: snap})
+			rn.push(event{at: rn.deliver(h, &h.obsAt, rn.now+obs[i]), kind: evObserve, h: h.idx, why: core.WhyTick, pub: snap})
 		}
 	}
 	if rn.au != nil {
@@ -471,7 +474,7 @@ func tick0Plan(seed, tickMs int64, lat []int64, fast []bool) (w int64, obs []int
 func (rn *runner) broadcast(why core.Why, extraDelay int64) {
 	snap := rn.snapshot()
 	for _, h := range rn.g.houses {
-		rn.push(event{at: rn.deliver(&h.obsAt, rn.now+h.lat+extraDelay), kind: evObserve, h: h.idx, why: why, pub: snap})
+		rn.push(event{at: rn.deliver(h, &h.obsAt, rn.now+h.lat+extraDelay), kind: evObserve, h: h.idx, why: why, pub: snap})
 	}
 	if rn.au != nil {
 		rn.au.dirty = false
@@ -492,7 +495,7 @@ func (rn *runner) broadcastAuction(opened bool) {
 				at += 2*h.lat + restMinMs + rn.srv.Int63n(restMaxMs-restMinMs+1)
 			}
 		}
-		rn.push(event{at: rn.deliver(&h.obsAt, at), kind: evObserve, h: h.idx, why: core.WhyAuction, pub: snap})
+		rn.push(event{at: rn.deliver(h, &h.obsAt, at), kind: evObserve, h: h.idx, why: core.WhyAuction, pub: snap})
 	}
 	rn.au.dirty = false
 }
@@ -659,7 +662,7 @@ func (rn *runner) callAct(h *house, why core.Why, observeOnly bool) {
 		if a.Kind == core.Bid {
 			if next := h.bidSent + g.cfg.AuctionBidCooldownMs + bidMarginMs; next > at {
 				if len(batch) > 0 {
-					rn.push(event{at: rn.deliver(&h.actAt, at+h.lat), kind: evArrive, h: h.idx, acts: batch})
+					rn.push(event{at: rn.deliver(h, &h.actAt, at+h.lat), kind: evArrive, h: h.idx, acts: batch})
 					batch = nil
 				}
 				at = next
@@ -669,14 +672,19 @@ func (rn *runner) callAct(h *house, why core.Why, observeOnly bool) {
 		batch = append(batch, a)
 	}
 	if len(batch) > 0 {
-		rn.push(event{at: rn.deliver(&h.actAt, at+h.lat), kind: evArrive, h: h.idx, acts: batch})
+		rn.push(event{at: rn.deliver(h, &h.actAt, at+h.lat), kind: evArrive, h: h.idx, acts: batch})
 	}
 }
 
-// deliver: when a message sent to arrive at `at` arrives, with jitter and after the previous one of its stream.
-func (rn *runner) deliver(last *int64, at int64) int64 {
-	if rn.opt.JitterMs > 0 {
-		at += rn.srv.Int63n(rn.opt.JitterMs + 1)
+// deliver: when a message of house h sent to arrive at `at` arrives, with jitter and after the previous one of
+// its stream.
+func (rn *runner) deliver(h *house, last *int64, at int64) int64 {
+	jit := rn.opt.JitterMs
+	if h.jit > 0 {
+		jit = h.jit
+	}
+	if jit > 0 {
+		at += rn.srv.Int63n(jit + 1)
 	}
 	if at < *last {
 		at = *last

@@ -66,7 +66,7 @@ GAME_SETTINGS = {
     "expose_queued_demand": "exposeQueuedDemand",
 }
 MATCH_PARAMS = {"seed", "teams", "us", "ticks", "tick_ms", "round_s", "balance", "auction", "opponents",
-                "scenario", "map", "hint_ticks", "field_tick0"} | set(GAME_SETTINGS)
+                "scenario", "map", "hint_ticks", "field_tick0", "lock_spam"} | set(GAME_SETTINGS)
 PROCS: list[subprocess.Popen] = []
 
 
@@ -105,6 +105,107 @@ class Server:
                 return json.loads(raw) if raw else None
         except urllib.error.HTTPError as e:
             raise RuntimeError(f"{method} {path}: HTTP {e.code} {e.read().decode(errors='replace')[:500]}") from None
+
+
+class LockProbe:
+    """The server's own lock and bid timers (card #97): every write runs under one fair lock
+    (GameLifecycle.java), whose wait the server records as game.lock.wait; game.request.duration times each
+    request (route /auction/bid: the bid's server-side time, lock wait included). Sampled during the auction
+    (percentiles cover the last ~2 min, so sampling keeps the worst window). Admin-only /metrics endpoints."""
+
+    def __init__(self, srv: "Server"):
+        self.srv = srv
+        self.peak: dict[str, float] = {}
+        self.first: dict[str, float] = {}
+        self.last: dict[str, float] = {}
+        self.pct: dict[str, list[float]] = {}  # percentile samples taken while the auction ran
+        self.next = 0.0
+
+    def _get(self, path: str) -> dict[str, float]:
+        try:
+            r = self.srv.call("GET", path, timeout=3)
+        except Exception:
+            return {}
+        return {m["statistic"]: m["value"] for m in r.get("measurements", [])}
+
+    def sample(self, force: bool = False, in_auction: bool = True) -> None:
+        if not force and time.time() < self.next:
+            return
+        self.next = time.time() + 10
+        vals = {}
+        for name, path in (("lock", "/metrics/game.lock.wait"), ("bid", "/metrics/game.request.duration?tag=route:/auction/bid")):
+            m = self._get(path)
+            for k in ("COUNT", "TOTAL_TIME", "MAX"):
+                if k in m:
+                    vals[f"{name}_{k.lower()}"] = m[k]
+        if in_auction:  # the window percentiles (~2 min); outside the auction they mix in game setup
+            for phi in ("0.5", "0.95", "0.99"):
+                m = self._get(f"/metrics/game.lock.wait.percentile?tag=phi:{phi}")
+                if "VALUE" in m:
+                    self.pct.setdefault(f"lock_p{phi[2:].ljust(2, '0')}", []).append(m["VALUE"])
+        for k, v in vals.items():
+            self.first.setdefault(k, v)
+            self.last[k] = v
+            if k.endswith("_max") and in_auction:
+                self.peak[k] = max(self.peak.get(k, 0.0), v)
+
+    def metrics(self) -> dict[str, float]:
+        out = {}
+        for name in ("lock", "bid"):
+            n = self.last.get(f"{name}_count", 0) - self.first.get(f"{name}_count", 0)
+            t = self.last.get(f"{name}_total_time", 0) - self.first.get(f"{name}_total_time", 0)
+            if n > 0:
+                out[f"srv_{name}_n"] = int(n)
+                out[f"srv_{name}_mean_ms"] = round(1000 * t / n, 2)
+            if f"{name}_max" in self.peak:
+                out[f"srv_{name}_max_ms"] = round(1000 * self.peak[f"{name}_max"], 1)
+        for k, xs in self.pct.items():  # median over the auction's samples, and the worst sample
+            c = sorted(xs)
+            out[f"srv_{k}_ms"] = round(1000 * c[len(c) // 2], 2)
+            out[f"srv_{k}_worst_ms"] = round(1000 * c[-1], 2)
+        return out
+
+
+class LockSpam:
+    """A stress house (card #97): threads hammering GET /teams/me, which the server runs under the game lock
+    (GameController.getMyTeam is a @GameMutation), with one team key that is not in the game. Reads cost
+    1,000/s of the team's budget, not the 100 writes/s: the worst a rival can do to the lock within the rules.
+    Only during the auction."""
+
+    def __init__(self, base: str, key: str, rps: float, threads: int = 4):
+        import threading
+        self.base, self.key, self.rps, self.threads = base, key, rps, threads
+        self.stop = threading.Event()
+        self.sent, self.refused = 0, 0
+        self.workers = [threading.Thread(target=self.run, daemon=True) for _ in range(threads)]
+
+    def start(self) -> None:
+        for w in self.workers:
+            w.start()
+
+    def run(self) -> None:
+        import http.client
+        from urllib.parse import urlparse
+        u = urlparse(self.base)
+        conn = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
+        gap = self.threads / self.rps
+        nxt = time.time()
+        while not self.stop.is_set():
+            try:
+                conn.request("GET", "/teams/me", headers={"X-Api-Key": self.key})
+                r = conn.getresponse()
+                r.read()
+                self.sent += 1
+                if r.status >= 400:
+                    self.refused += 1
+            except Exception:
+                conn.close()
+                conn = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
+            nxt += gap
+            if (w := nxt - time.time()) > 0:
+                time.sleep(w)
+            else:
+                nxt = time.time()
 
 
 def free_port() -> int:
@@ -246,6 +347,8 @@ def main() -> int:
     ap.add_argument("--opponents", default=env("opponents", "ref"), help="ref | ref-default | zoo:<strategy>,<strategy>,…")
     ap.add_argument("--scenario", type=int, default=int(env("scenario", -1)), help="generated map + settings (bot/cmd/mapgen)")
     ap.add_argument("--map", default=env("map", ""), help="map ZIP in the server's upload format")
+    ap.add_argument("--lock-spam", type=float, default=float(env("lock_spam", 0)),
+                    help="stress: GET /teams/me per second (under the server's game lock) from a team outside the game, during the auction")
     for name in GAME_SETTINGS:
         ap.add_argument("--" + name.replace("_", "-"), default=env(name, None), help=argparse.SUPPRESS)
     ap.add_argument("--hint-ticks", action="store_true", default=env("hint_ticks", "") in ("1", "true", "yes"),
@@ -301,7 +404,8 @@ def main() -> int:
     for i, (kind, flags) in enumerate(make_field(a.opponents, a.teams - a.us, rng, a.ticks, a.field_tick0)):
         houses.append((f"{kind}-{i + 1}", kind, flags))
     rng.shuffle(houses)
-    creds = {c["name"]: c for c in srv.call("POST", "/admin/teams/named-bulk", {"names": [h[0] for h in houses]})}
+    names = [h[0] for h in houses] + (["spam"] if a.lock_spam > 0 else [])
+    creds = {c["name"]: c for c in srv.call("POST", "/admin/teams/named-bulk", {"names": names})}
 
     init = {
         "name": f"arena seed {a.seed}", "tickIntervalMs": a.tick_ms, "playingTicks": a.ticks,
@@ -336,6 +440,13 @@ def main() -> int:
             break
         time.sleep(0.3)
 
+    probe = LockProbe(srv)
+    probe.sample(force=True, in_auction=False)
+    spam = None
+    if a.lock_spam > 0:
+        spam = LockSpam(srv.base, creds["spam"]["apiKey"], a.lock_spam)
+        spam.start()
+        log(f"lock spam: {a.lock_spam:.0f} GET /teams/me per second during the auction")
     srv.call("POST", f"/admin/game/{gid}/start-auction")
     t_auction = time.time()
     store_count = len(srv.call("GET", "/game/state")["stores"])
@@ -343,8 +454,13 @@ def main() -> int:
     status, playing_at = None, None
     while time.time() - t_auction < limit:
         status = srv.call("GET", f"/admin/game/{gid}/status")["status"]
+        if playing_at is None:
+            probe.sample(force=status != "AUCTION", in_auction=status == "AUCTION")
         if status == "PLAYING" and playing_at is None:
             playing_at = time.time()
+            if spam:
+                spam.stop.set()
+                log(f"lock spam: {spam.sent} requests sent ({spam.sent / max(1.0, playing_at - t_auction):.0f}/s), {spam.refused} refused")
             log(f"auction over in {playing_at - t_auction:.0f}s; playing")
         if status in ("FINISHED", "CANCELLED"):
             break
@@ -382,6 +498,34 @@ def main() -> int:
         hits = {n: k["hit"] for n, k in t0.items() if k["hit"] is not None}
         print(f"\ntick 0: first PLAYING tick {window} ms after PLAYING began (server log); engine tick-0 contracts per "
               f"house: " + ", ".join(f"{n}={'Y' if h else 'n'}" for n, h in sorted(hits.items())))
+    # Bid timing (card #97): round trips and landing margins of every house of our binary (zoo bots log too),
+    # and the server's own lock and bid timers over the auction.
+    import auctionstats  # noqa: E402
+    timing: dict[str, float] = {}
+    us_bids, all_bids, us_casts = [], [], []
+    for name, kind, _ in houses:
+        for f in sorted((out / "bots" / name).glob("*.jsonl")):
+            lg = auctionstats.read_live_log(f)
+            b = lg["bids"]
+            all_bids += b
+            if kind == "us":
+                us_bids += b
+                us_casts += lg["lastcast"]
+    print("\nbid timing (card #97):")
+    for label, bids, prefix in (("us", us_bids, "bid"), ("every house", all_bids, "all_bid")):
+        if bids:
+            sm = auctionstats.bid_summary(bids)
+            if prefix == "bid" and us_casts:
+                sm["lastcast_p50"], sm["lastcast_min"] = auctionstats.pctl(us_casts, 50), min(us_casts)
+            auctionstats.print_bid_summary(label, sm)
+            for k in ("rtt_p50", "rtt_p95", "rtt_max", "late", "late_p50", "late_p95", "late_max", "margin_p5",
+                      "min_left", "expired", "late_expired", "too_low", "shift", "lastcast_p50", "lastcast_min"):
+                if k in sm and not (prefix == "all_bid" and k == "shift"):  # every house: leads differ by design
+                    timing[f"{prefix}_{k}"] = sm[k]
+    timing.update(probe.metrics())
+    if spam:
+        timing["spam_rps"] = round(spam.sent / max(1.0, (playing_at or time.time()) - t_auction))
+    print("  server: " + ", ".join(f"{k}={v}" for k, v in timing.items() if k.startswith("srv_")))
 
     ours = [s for s in standings if kinds.get(s["teamName"]) == "us"]
     field = [s["finalScore"] for s in standings if kinds.get(s["teamName"]) != "us"]
@@ -392,6 +536,7 @@ def main() -> int:
         "field_mean": round(sum(field) / len(field)) if field else 0, "field_best": max(field) if field else 0,
         "lead": me["finalScore"] - (max(field) if field else 0),
         "auction_s": round((playing_at or time.time()) - t_auction, 1),
+        **timing,
     }
     if window is not None:
         metrics["tick0_window_ms"] = window

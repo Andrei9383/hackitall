@@ -30,6 +30,7 @@ type Spice struct {
 	snipeMisses int      // consecutive late snipe misses (ROUND_EXPIRED / unrecoverable BID_TOO_LOW)
 	net         netStats // card #65: bid RTT samples and broadcast jitter (auction.go)
 	gd          *guard   // auction_guard.go (card #49); nil until first used
+	flagLost    int      // card #96: flagged rounds lost (whaleflag.go)
 	ld          *ladder  // auction_ladder.go (card #78); nil until first used
 
 	// pricing
@@ -137,6 +138,8 @@ func (s *Spice) playing(o *core.Obs, ix *index) []core.Action {
 func (s *Spice) observeTick(o *core.Obs, ix *index) {
 	consecutive := s.decTick >= 0 && o.Tick == s.decTick+1
 	s.m.observePublic(ix) // rating scales and rivals' prices first: our own stores' observation uses them
+	s.m.observeSales(ix)  // card #97 PhantomPriceGuard (no-op when off)
+	s.stuckDrills(o)      // card #97 StuckQueueGuard (no-op when off)
 	if ps := s.m.pub; ps != nil && ps.dumpTicks > 0 {
 		s.rep["rival_dump_ticks"] = float64(ps.dumpTicks)
 	}

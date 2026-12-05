@@ -23,6 +23,10 @@ type bidState struct {
 	dead     bool  // the server told us this round is over for us
 	early    bool  // the insurance bid was used
 	retries  int   // network / rate-limit retries in a row
+
+	flagged      bool // card #96: the whale flag was sent on this round
+	flagFollowed bool // card #96: a normal bid followed the flag (it was outbid before our snipe time)
+	flagDone     bool // card #96: the flagged round's outcome was counted
 }
 
 func (s *Spice) bid(id int64) *bidState {
@@ -259,10 +263,11 @@ func (s *Spice) bidCap(o *core.Obs, ix *index, v *auctionView, r *core.Round) in
 	case s.p.AuctionOptV2:
 		// Card #60 N3: opportunity-cost cap; replaces Alpha/Greed/BargainFactor/CollapseFactor and rule 3.
 		cap = s.v2Cap(o, ix, v, r, st)
+		cap = s.topLift(o, ix, v, r, st, cap, free) // card #100
 		if v.holding == 0 && chancesLeft(o, v) <= s.p.DNQSafetyRounds+2 {
 			// The end of the sale with no store: never below main's cap (with rule 3), never skip the round.
 			cap = math.Max(cap, s.guardCap(o, ix, v, r, st, s.legacyCap(o, ix, v, st, free)))
-			if base := effectiveBase(o, r, s.bids[r.ID]); base <= free-v.wc {
+			if base := effectiveBase(o, r, s.bids[r.ID]); base <= free-v.wc && s.endgameFloorOK(o, ix, v, st, base, free) {
 				cap = math.Max(cap, float64(base))
 			}
 		}
@@ -584,6 +589,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		return nil, 0
 	}
 	s.observeBroadcast(o) // card #65
+	s.whaleFlagClosed(o)  // card #96
 	v := s.auctionView(o, ix)
 	s.guardObserve(o, ix, &v) // card #49 rule 3
 	if s.p.AuctionOptV2 {
@@ -682,6 +688,28 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		} else {
 			late = r.EndsAtMs == 0 || now >= fire || b.lowHits > 0
 		}
+		if !late {
+			if flag := s.whaleFlagAmount(o, ix, &v, &r, b, base, c.cap); flag > 0 { // card #96
+				if sent || now < s.nextBidMs {
+					setWake(maxInt64(s.nextBidMs, now+1))
+					continue
+				}
+				acts = append(acts, core.Action{Kind: core.Bid, Round: r.ID, Amount: flag, Tag: "flag"})
+				b.amount, b.highAt, b.sentAtMs, b.endsAtMs = flag, r.HighBid, now, r.EndsAtMs
+				b.pending, b.ok, b.flagged = true, false, true
+				setWake(fire) // outbid before our snipe time: the normal snipe still comes
+				s.nextBidMs = now + cool
+				s.rep["bids"]++
+				s.rep["whale_flags"]++
+				sent = true
+				v.committed += flag
+				v.holding++
+				if v.holding >= maxStores(o) {
+					break
+				}
+				continue
+			}
+		}
 		early := !late && s.p.EarlyBidFrac > 0 && !b.early
 		safe := !late && !early && s.guardFailsafe(o, &v, &r) // card #49 rule 1 failsafe
 		if !late && !early && !safe {
@@ -697,19 +725,21 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			shade = 0.8 // aggressive recovery after BID_TOO_LOW without waiting for a broadcast
 		}
 		amount := base + int64(math.Round(shade*float64(c.cap-base)))
+		why := "" // card #97: report-only count of the survival paths
 		switch {
 		case v.ri.known && v.ri.slots == 0:
 			amount = base // nobody else can buy
 		case safe:
-			amount = base // card #49 rule 1 failsafe: the minimum, at once
+			amount, why = base, "bid_failsafe" // card #49 rule 1 failsafe: the minimum, at once
 		case early:
 			amount = maxInt64(base, int64(s.p.EarlyBidFrac*float64(c.cap)))
 		case v.desperate:
-			amount = c.cap // never leave room between our desperate bid and our cap for a late sniper
+			amount, why = c.cap, "bid_desperate" // never leave room between our desperate bid and our cap for a late sniper
 		case b.lowHits >= 2:
 			amount = c.cap // final recovery shot after repeated BID_TOO_LOW
 		case s.p.AuctionOptV2:
 			amount = s.v2Amount(o, ix, &v, &r, b, base, c.cap, amount) // card #60 N4
+			amount = s.sealFloor(o, ix, &v, &r, c.cap, amount)         // card #100
 		default:
 			amount = s.guardAmount(o, ix, &v, &r, c.cap, amount) // card #49 rule 3
 		}
@@ -722,6 +752,9 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		acts = append(acts, core.Action{Kind: core.Bid, Round: r.ID, Amount: amount, Tag: "bid"})
 		b.amount, b.highAt, b.sentAtMs, b.endsAtMs = amount, r.HighBid, now, r.EndsAtMs
 		b.pending, b.ok = true, false
+		if b.flagged {
+			b.flagFollowed = true // card #96
+		}
 		if early {
 			b.early = true
 			setWake(fire)
@@ -731,6 +764,9 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		}
 		if s.p.SnipeFailsafeN > 0 && s.snipeMisses >= s.p.SnipeFailsafeN {
 			s.rep["snipe_failsafe"]++
+		}
+		if why != "" {
+			s.rep[why]++
 		}
 		s.nextBidMs = now + cool
 		s.rep["bids"]++

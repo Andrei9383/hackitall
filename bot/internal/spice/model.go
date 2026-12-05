@@ -208,6 +208,8 @@ type model struct {
 	pub         *publicState
 
 	diag learnDiag // card #83: demand-learning diagnostics (report only)
+
+	sales salesState // card #97 PhantomPriceGuard: rival houses' revenue per tick (world.go)
 }
 
 func newModel(p *Params) *model {

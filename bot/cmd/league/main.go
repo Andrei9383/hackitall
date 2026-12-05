@@ -5,6 +5,13 @@
 //	league --lineup spice:1,baseline:19 --scenarios --set auctionMaxStoresPerTeam=3 --out games.jsonl
 //	league --lineup spice:1,vanilla-opus-v2:9,vanilla-gemini-v2:10 --suite all --games 410 --ticks 300
 //	league --lineup spice:1,baseline:19 --suite likely,trap --games 200      (tags and map names: mapgen --suite list)
+//	league --lineup spice@params/x.json --room diverse-finals40 --preset finals --map-visible --ticks 500 --games 128
+//
+// --room diverse-finals40 | diverse-likely (card #105, bot/internal/zoo/kit/diverse): the lineup is only "us";
+// every game draws its own Sunday-like field from the game seed: 15-23 distinct houses from a weighted pool of rival
+// ports, strong unknowns, LLM one-shots and weak/faulty bots, each with jittered params, and a network class per
+// house (latency, jitter, clock skew; --latency, --jitter and --clock-skew are not used). The suite is the room's
+// (finals40 or likely) unless --suite is given.
 //
 // --suite rotates the games over the named suite maps (game i: map i mod n, variant 1 + i div n) and adds a
 // per-map table for "us": where a change helps and where it breaks. Scores of different maps are not
@@ -40,6 +47,7 @@ import (
 	_ "hackitall/bot/internal/all"
 	"hackitall/bot/internal/core"
 	"hackitall/bot/internal/sim"
+	"hackitall/bot/internal/zoo/kit/diverse"
 	"hackitall/bot/maps"
 )
 
@@ -90,6 +98,9 @@ func main() {
 		"starts, and tick-0 calls need REST round trips (sim.Options.Tick0Window); default: every house makes tick 0")
 	tick0Fast := flag.String("tick0-fast", "", "with --tick0-window, the houses whose driver uses the opening book (signs one round trip "+
 		"after the last round closes): us = the first lineup entry's, all = every house; default none (the classic driver)")
+	room := flag.String("room", "", "diverse-finals40 | diverse-likely: a Sunday-like field drawn per game (the lineup is only us)")
+	roomShares := flag.String("room-shares", "", "with --room: the groups' shares of the field, e.g. rival:40+strong:0+llm:40+weak:20 "+
+		"(default rival:30+strong:25+llm:30+weak:15)")
 	var sets multi
 	flag.Var(&sets, "set", "game setting override, repeatable: name=value with the names of POST /admin/game/init")
 	flag.Parse()
@@ -126,6 +137,26 @@ func main() {
 	entries, err := parseLineup(*lineup)
 	if err != nil {
 		fatal(err)
+	}
+	if *room != "" {
+		s, ok := diverse.Suite(*room)
+		if !ok {
+			fatal(fmt.Errorf("--room %q: want diverse-finals40 or diverse-likely", *room))
+		}
+		if len(entries) != 1 || entries[0].count != 1 {
+			fatal(fmt.Errorf("--room %s: the lineup is only us (one entry, count 1), got %q", *room, *lineup))
+		}
+		if _, err := diverse.Active(); err != nil {
+			fatal(err)
+		}
+		if *roomShares != "" {
+			if err := diverse.SetShares(*roomShares); err != nil {
+				fatal(err)
+			}
+		}
+		if *suiteSel == "" {
+			*suiteSel = s
+		}
 	}
 	latMin, latMax, err := parseRange(*latency)
 	if err != nil {
@@ -165,6 +196,7 @@ func main() {
 		Replay string          `json:"replay"`
 		Config core.GameConfig `json:"config"`
 		MapDef *core.MapDef    `json:"mapDef,omitempty"` // with --trace: stores, zones and suppliers, to draw the game
+		Room   *roomOut        `json:"room,omitempty"`   // --room: the drawn room (house count, our network)
 		*sim.Result
 		labels []string
 		line   []byte
@@ -213,7 +245,28 @@ func main() {
 				// two entries (us and a rival copy) never gives two houses the same name: a house that sees its
 				// own name as the leader of a round believes it leads and never bids.
 				named := map[string]int{}
+				var ro *roomOut
+				if *room != "" {
+					dg, e := diverse.Generate(gseed)
+					ro = &roomOut{Name: *room, Houses: dg.Houses, UsNetClass: dg.Us.Class, UsLatencyMs: dg.Us.LatencyMs,
+						UsJitterMs: dg.Us.JitterMs, UsSkewMs: dg.Us.Skew}
+					if e == nil {
+						houses, labels, e = diverseHouses(dg, entries[0], rng)
+					}
+					for k := range houses { // --tick0-fast: our seat is labelled like the first entry (field copies get "~field")
+						houses[k].Tick0Fast = *tick0Fast == "all" || (*tick0Fast == "us" && labels[k] == entries[0].label)
+					}
+					if e != nil {
+						mu.Lock()
+						firstErr = e
+						mu.Unlock()
+						continue
+					}
+				}
 				for ei, en := range entries {
+					if *room != "" {
+						break
+					}
 					for k := 0; k < en.count; k++ {
 						s, e := core.New(en.name, en.params, rng.Int63())
 						if e != nil {
@@ -252,7 +305,7 @@ func main() {
 				if len(suite) > 0 {
 					mapName = suite[gi%len(suite)].Name
 				}
-				g := &gameOut{Game: gi, Seed: gseed, Map: mapName, Config: cfg, Result: r, labels: labels,
+				g := &gameOut{Game: gi, Seed: gseed, Map: mapName, Config: cfg, Result: r, labels: labels, Room: ro,
 					Replay: fmt.Sprintf("%s --seed %d --only %d", replayBase, *seed, gi)}
 				if gi < *gameLines {
 					g.line = gameLine(g.Game, g.Seed, g.Map, g.Replay, r, *curvePoints)
@@ -313,6 +366,14 @@ func main() {
 		}
 	}
 	for _, r := range results {
+		for _, h := range r.Houses { // diverse rooms: the field's pool entries, in order of appearance
+			if stats[h.Strategy] == nil {
+				stats[h.Strategy] = &agg{}
+				order = append(order, h.Strategy)
+			}
+		}
+	}
+	for _, r := range results {
 		sum, cnt := map[string]float64{}, map[string]int{}
 		for i, h := range r.Houses {
 			a := stats[h.Strategy]
@@ -353,9 +414,16 @@ func main() {
 
 	fmt.Printf("%d games in %.1fs on %d workers (%.0f games/s)\n", *games, elapsed.Seconds(), n, float64(*games)/elapsed.Seconds())
 	if r := results[0]; r != nil {
-		fmt.Printf("settings: %d ticks x %d ms, auction %s %d s rounds, game length told: %v, map visible: %v, latency %s ms + jitter %d, clock skew ±%d ms\n\n",
-			r.Config.PlayingTicks, r.Config.TickIntervalMs, r.Config.AuctionStrategy, r.Config.AuctionRoundDurationSeconds, !*hideTicks, *mapVisible,
-			*latency, *jitter, *skew)
+		net := fmt.Sprintf("latency %s ms + jitter %d, clock skew ±%d ms", *latency, *jitter, *skew)
+		if *room != "" {
+			net = "network per house (diverse classes)"
+		}
+		fmt.Printf("settings: %d ticks x %d ms, auction %s %d s rounds, game length told: %v, map visible: %v, %s\n",
+			r.Config.PlayingTicks, r.Config.TickIntervalMs, r.Config.AuctionStrategy, r.Config.AuctionRoundDurationSeconds, !*hideTicks, *mapVisible, net)
+		if *room != "" {
+			fmt.Printf("room %s: %s\n", *room, diverse.Describe())
+		}
+		fmt.Println()
 	}
 	fmt.Printf("%-28s %6s %10s %8s %6s %6s %6s %7s %8s %7s %7s\n", "strategy", "n", "score", "±95%", "rank", "win%", "dnq%", "stores", "auction", "rating", "vs best")
 	for _, k := range order {
@@ -712,4 +780,53 @@ func gameLine(game int, seed int64, mapName, replay string, r *sim.Result, point
 	}
 	b, _ := json.Marshal(out)
 	return b
+}
+
+// roomOut is a diverse game's room in the --out line.
+type roomOut struct {
+	Name        string `json:"name"`
+	Houses      int    `json:"houses"`
+	UsNetClass  int    `json:"usNetClass"` // index in diverse.NetClasses
+	UsLatencyMs int64  `json:"usLatencyMs"`
+	UsJitterMs  int64  `json:"usJitterMs"`
+	UsSkewMs    int64  `json:"usSkewMs"`
+}
+
+// diverseHouses seats us (first, so "us" is <strategy>-1) and the diverse field of one game. Strategy seeds come
+// from the game's rng in seat order (as for a lineup); the field, its params and every network come from the
+// diverse draw, so they do not depend on who sits in our seat. Names: us <strategy>-1, the field's houses
+// <strategy>-2, -3, ... per strategy whoever we are (house names are visible to strategies). A field house whose
+// label equals ours is marked "~field" so the per-strategy table keeps us apart.
+func diverseHouses(g diverse.Game, us entry, rng *rand.Rand) ([]sim.House, []string, error) {
+	named := map[string]int{}
+	var houses []sim.House
+	var labels []string
+	add := func(name string, params json.RawMessage, label string, n diverse.Net) error {
+		s, err := core.New(name, params, rng.Int63())
+		if err != nil {
+			return fmt.Errorf("%s: %w", label, err)
+		}
+		k := 1
+		if len(houses) > 0 { // the field
+			named[name]++
+			k = 1 + named[name]
+		}
+		houses = append(houses, sim.House{Name: fmt.Sprintf("%s-%d", name, k), Strategy: s,
+			LatencyMs: n.LatencyMs, ClockSkewMs: n.Skew, JitterMs: n.JitterMs})
+		labels = append(labels, label)
+		return nil
+	}
+	if err := add(us.name, us.params, us.label, g.Us); err != nil {
+		return nil, nil, err
+	}
+	for _, st := range g.Field {
+		label := st.Label
+		if label == us.label {
+			label += "~field"
+		}
+		if err := add(st.Name, st.Params, label, st.Net); err != nil {
+			return nil, nil, err
+		}
+	}
+	return houses, labels, nil
 }

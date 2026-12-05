@@ -121,10 +121,21 @@
   "ladderPrice": 0,
   "ladderOrders": 48,
   "rivalCond": 0,
+  "whaleFlagFrac": 0,
+  "whaleFlagCapMult": 1.5,
+  "whaleFlagMaxSnipe": 0,
+  "whaleFlagMinSnipe": 0,
+  "whaleFlagStopOnLoss": false,
   "costPremium": 1,
   "premEvidence": false,
+  "roomLiveOnly": false,
+  "endgameKeep": false,
+  "sealFloorMu": 0,
+  "topLiftFrac": 0,
   "premSwitch": true,
   "scarceOfferPremium": 1,
   "scarceBusyPremium": 2,
-  "scarceMaxPremium": 6
+  "scarceMaxPremium": 6,
+  "phantomPriceGuard": false,
+  "stuckQueueGuard": false
 }
