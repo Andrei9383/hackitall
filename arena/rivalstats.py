@@ -12,6 +12,10 @@ zones we share with it. Stdlib only; reads league JSONL files.
         and rating of: our stores that share a zone with a rival store, the rival's stores in those zones, our
         other stores; and our stores in the same games of control. A downward spiral shows as our shared-zone price
         falling tick after tick towards cost while control stays put.
+
+    python3 arena/rivalstats.py pair --room LINEUP --control LINEUP --games 200 --trace-games 24 --seed S --ticks T
+        Plays both lineups (finals preset, map visible) into $LAB_OUTPUT_DIR/pair, then rooms + leagueagg + zones.
+        Without --room/--control: the gauntlet room of --gauntlet-room and the gauntlet control.
 """
 from __future__ import annotations
 
@@ -174,9 +178,61 @@ def zones(a) -> int:
     return 0
 
 
+def pair(a) -> int:
+    """Play a rival room and its control (same seeds, same seating order), then print rooms + leagueagg + zones."""
+    import os
+    import subprocess
+    t = int(a.ticks or os.environ.get("LAB_PARAM_TICKS") or 500)
+    out = Path(a.out or os.environ.get("LAB_OUTPUT_DIR") or "rivalstats-out") / "pair"
+    out.mkdir(parents=True, exist_ok=True)
+    room = a.room or G.lineup(a.gauntlet_room, a.us)
+    control = a.control or G.lineup(G.CONTROL, a.us)
+    exe = Path(a.league_bin) if a.league_bin else G.build_league()[0]
+    workers = str(int(os.environ.get("LAB_CPUS") or 0) or os.cpu_count() or 1)
+
+    def play(lineup: str, path: Path, games: int, trace: bool) -> None:
+        cmd = [str(exe), "--lineup", lineup, "--suite", a.suite, "--preset", "finals", "--map-visible",
+               "--ticks", str(t), "--games", str(games), "--seed", str(a.seed), "--workers", workers, "--out", str(path)]
+        if trace:
+            cmd.append("--trace")
+        p = subprocess.run(cmd, cwd=G.REPO, capture_output=True, text=True)
+        if p.returncode != 0:
+            raise SystemExit(f"league failed ({p.returncode}): {p.stderr[-2000:]}\n{' '.join(cmd)}")
+        if not trace:
+            print(p.stdout.split("\nLAB_METRIC")[0])
+
+    print(f"room:    {room}\ncontrol: {control}\nT={t} suite={a.suite} seed={a.seed} games={a.games} traced={a.trace_games}")
+    if a.games > 0:
+        play(room, out / f"{a.name}-T{t}.jsonl", a.games, False)
+        play(control, out / f"control-T{t}.jsonl", a.games, False)
+        rooms(argparse.Namespace(dir=str(out), us=a.us))
+        subprocess.run([sys.executable, str(G.REPO / "arena" / "leagueagg.py"), str(out / f"{a.name}-T{t}.jsonl")])
+    if a.trace_games > 0:
+        tr, tc = out / f"trace-{a.name}-T{t}.jsonl", out / f"trace-control-T{t}.jsonl"
+        play(room, tr, a.trace_games, True)
+        play(control, tc, a.trace_games, True)
+        print(f"\n== shared-zone prices, T={t} ==")
+        zones(argparse.Namespace(room=str(tr), control=str(tc), us=a.us + "-1", rival=a.rival))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    q = sub.add_parser("pair")
+    q.add_argument("--room", help="room lineup (else --gauntlet-room)")
+    q.add_argument("--control", help="control lineup (else the gauntlet control)")
+    q.add_argument("--gauntlet-room", default="gta67", help="adversary of a gauntlet room (gauntlet.lineup)")
+    q.add_argument("--name", default="gta67", help="file stem of the room")
+    q.add_argument("--rival", default="gta67")
+    q.add_argument("--us", default="spice")
+    q.add_argument("--suite", default="finals40")
+    q.add_argument("--ticks", type=int, default=0, help="default $LAB_PARAM_TICKS, else 500")
+    q.add_argument("--games", type=int, default=0)
+    q.add_argument("--trace-games", type=int, default=0)
+    q.add_argument("--seed", type=int, default=1)
+    q.add_argument("--out")
+    q.add_argument("--league-bin")
     r = sub.add_parser("rooms")
     r.add_argument("dir")
     r.add_argument("--us", default="spice")
@@ -186,7 +242,7 @@ def main() -> int:
     z.add_argument("--us", default="spice-1")
     z.add_argument("--rival", default="gta67")
     a = ap.parse_args()
-    return rooms(a) if a.cmd == "rooms" else zones(a)
+    return {"rooms": rooms, "zones": zones, "pair": pair}[a.cmd](a)
 
 
 if __name__ == "__main__":
