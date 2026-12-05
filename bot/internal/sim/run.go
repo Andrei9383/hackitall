@@ -480,7 +480,7 @@ func (rn *runner) callAct(h *house, why core.Why, observeOnly bool) {
 	o.Me, o.Balance = h.name, h.balance
 	cfg := &g.cfg
 	o.Set = core.Settings{StartingBalance: cfg.StartingBalance, RoundSeconds: cfg.AuctionRoundDurationSeconds,
-		BidCooldownMs: cfg.AuctionBidCooldownMs, MaxStores: cfg.AuctionMaxStoresPerTeam,
+		BidCooldownMs: cfg.AuctionBidCooldownMs, PollIntervalMs: cfg.AuctionPollIntervalMs, MaxStores: cfg.AuctionMaxStoresPerTeam,
 		MinBid: cfg.AuctionMinBid, MaxBid: cfg.AuctionMaxBid, Parallel: rn.sawPar}
 	if !rn.opt.HideTicks {
 		o.Set.PlayingTicks = cfg.PlayingTicks

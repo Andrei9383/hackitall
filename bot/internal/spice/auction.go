@@ -382,7 +382,7 @@ func (s *Spice) hiddenSnipeLead(o *core.Obs) int64 {
 	}
 	lead := int64(math.Round(oneWay*s.p.SnipeRTTMult)) + s.p.HiddenTargetMs
 	if s.p.SnipeTailLead {
-		lead = s.snipeTail(oneWay, lead)
+		lead = s.snipeTail(oneWay, lead, pollPeriod(o))
 	}
 	if s.p.SnipeFailsafeN > 0 && s.snipeMisses >= s.p.SnipeFailsafeN {
 		lead += int64(s.snipeMisses-s.p.SnipeFailsafeN+1) * 150
@@ -405,9 +405,10 @@ func (s *Spice) hiddenSnipeLead(o *core.Obs) int64 {
 // ---------------------------------------------------------------- card #65: tail-aware lead
 
 const (
-	// broadcastPollMs: the server sends auction events from its auction poll, every auctionPollIntervalMs
-	// (250 ms by default; not in the player API), on the same grid the rounds open on (SimulationEngine.auctionTick).
-	broadcastPollMs = 250.0
+	// defaultPollMs: the server sends auction events from its auction poll, on the grid the rounds open on
+	// (SimulationEngine.auctionTick, at a fixed rate). Its period is auctionSettings.pollIntervalMs
+	// (Settings.PollIntervalMs, set per game); this is the server's default, for when it is not known.
+	defaultPollMs = 250.0
 	// netRTTSamples: bid round trips kept for the high quantile.
 	netRTTSamples = 8
 	// jitterCapMs: the broadcast jitter assumed when their arrival phases are spread over the whole poll period
@@ -419,7 +420,7 @@ const (
 
 // netStats is what the decisive bid's timing knows about the network beyond the RTT mean (s.rttMs).
 //
-// Broadcast jitter: auction events leave the server on its poll grid (every broadcastPollMs, the grid the
+// Broadcast jitter: auction events leave the server on its poll grid (every pollPeriod, the grid the
 // rounds open on: start = EndsAt - RoundSeconds), so the arrival phase (NowMs - start) mod poll is the same
 // for every event on a calm network and spreads out with jitter. The spread is measured per round (a clock
 // re-calibration between rounds only shifts the phase) and pooled: rho^2 = sum(|S_r|^2 - n_r) / sum(n_r(n_r-1))
@@ -427,6 +428,7 @@ const (
 type netStats struct {
 	rtt []float64 // last bid round trips, ms, oldest first
 
+	period   float64 // poll period (ms) the phases below were taken on
 	round    int64   // round whose phases are being summed (0 = none)
 	sc, ss   float64 // sums of cos and sin of its phases
 	n        int
@@ -448,6 +450,10 @@ func (s *Spice) observeBroadcast(o *core.Obs) {
 		return
 	}
 	n := &s.net
+	p := pollPeriod(o)
+	if p != n.period { // phases on another grid say nothing about this one
+		n.period, n.round, n.sc, n.ss, n.n, n.num, n.den = p, 0, 0, 0, 0, 0, 0
+	}
 	if r.ID != n.round {
 		if n.n > 1 {
 			n.num += n.sc*n.sc + n.ss*n.ss - float64(n.n)
@@ -456,15 +462,27 @@ func (s *Spice) observeBroadcast(o *core.Obs) {
 		n.round, n.sc, n.ss, n.n = r.ID, 0, 0, 0
 	}
 	start := r.EndsAtMs - int64(o.Set.RoundSeconds)*1000
-	ph := math.Mod(float64(o.NowMs-start), broadcastPollMs)
-	a := 2 * math.Pi * ph / broadcastPollMs
+	ph := math.Mod(float64(o.NowMs-start), p)
+	a := 2 * math.Pi * ph / p
 	n.sc += math.Cos(a)
 	n.ss += math.Sin(a)
 	n.n++
 }
 
-// jitter is the broadcast arrival jitter (width of a uniform spread, ms) and whether enough was seen.
-func (n *netStats) jitter() (float64, bool) {
+// pollPeriod is the server's auction poll period (ms): from the game's settings, else the default.
+func pollPeriod(o *core.Obs) float64 {
+	if o.Set.PollIntervalMs > 0 {
+		return float64(o.Set.PollIntervalMs)
+	}
+	return defaultPollMs
+}
+
+// jitter is the broadcast arrival jitter (width of a uniform spread, ms) and whether enough was seen, for
+// phases on a grid of this period (ms); nothing is known for another period than the one observed.
+func (n *netStats) jitter(period float64) (float64, bool) {
+	if period != n.period {
+		return 0, false
+	}
 	num, den := n.num, n.den
 	if n.n > 1 {
 		num += n.sc*n.sc + n.ss*n.ss - float64(n.n)
@@ -478,10 +496,10 @@ func (n *netStats) jitter() (float64, bool) {
 		return jitterCapMs, true // sinc(0.8 pi) = 0.234: spread over the whole period
 	}
 	rho := math.Sqrt(math.Min(rho2, 1))
-	lo, hi := 0.0, 0.8*broadcastPollMs // sinc(pi J / poll) decreases on this range
+	lo, hi := 0.0, 0.8*period // sinc(pi J / poll) decreases on this range
 	for i := 0; i < 40; i++ {
 		mid := (lo + hi) / 2
-		x := math.Pi * mid / broadcastPollMs
+		x := math.Pi * mid / period
 		if v := math.Sin(x) / x; v > rho {
 			lo = mid
 		} else {
@@ -514,16 +532,20 @@ func (n *netStats) rttQuantile(q float64) float64 {
 //   - on time = a high one-way estimate + SnipeTailMarginMs (the clock's error). High one-way = the p90 of the
 //     recent bid RTT/2, at least mean + 0.4 x broadcast jitter and fastest + 0.9 x jitter (uniform jitter J:
 //     p90 = mean + 0.4 J = base + 0.9 J); before any bid RTT, prior + 0.9 x jitter;
-//   - hidden is capped at mean + (poll - 20 ms): with a slow but steady network the median arrival stays
-//     after the last broadcast poll instead of 0.5 x mean earlier.
+//   - hidden is capped at mean + (poll - 20 ms), poll at least the default 250 ms: with a slow but steady
+//     network the median arrival stays after the last broadcast poll instead of 0.5 x mean earlier.
+//
+// period is the server's auction poll (pollPeriod): the broadcast jitter is measured on that grid.
 //
 // On a calm network the on-time term is smaller than the card #60 lead and nothing changes; with jitter the
 // lead covers its tail (arriving on time first, hidden when the window allows it).
-func (s *Spice) snipeTail(oneWay float64, hidden int64) int64 {
-	jit, haveJit := s.net.jitter()
+func (s *Spice) snipeTail(oneWay float64, hidden int64, period float64) int64 {
+	jit, haveJit := s.net.jitter(period)
 	var high float64
 	if s.rttMs > 0 {
-		capped := int64(math.Round(oneWay + broadcastPollMs - 20))
+		// Never tighter than with the default poll: a shorter poll's hidden window is narrower than card #60's
+		// HiddenTargetMs aims at, and on a calm network the lead stays card #60's.
+		capped := int64(math.Round(oneWay + math.Max(period, defaultPollMs) - 20))
 		hidden = min(hidden, max(capped, s.p.HiddenTargetMs))
 		high = 0.5 * s.net.rttQuantile(0.9)
 		if haveJit {
