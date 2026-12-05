@@ -116,6 +116,10 @@ type track struct {
 	lastSell  int64 // the last selling (non-shield) price in force
 	edgeTick  int64 // EdgeRiding: the tick the last +1 edge step was chosen for
 	edgePrice int64
+
+	// card #83 (NoSaleDescent)
+	zeroTop     int64 // lowest price confirmed in force at which a stocked tick sold nothing (0 = none)
+	descentFrom int64 // price of the last no-sale tick while no sale followed (0 = none)
 }
 
 const (
@@ -202,10 +206,12 @@ type model struct {
 	rewardScale float64 // fulfillmentRewardScale measured from public ratings; 0 = default
 	penScale    float64 // stockoutPenaltyScale measured from public ratings; 0 = default
 	pub         *publicState
+
+	diag learnDiag // card #83: demand-learning diagnostics (report only)
 }
 
 func newModel(p *Params) *model {
-	return &model{p: p, dpc: core.DefDemandPerCustomer, tracks: map[int64]*track{}, penPct: p.PenaltyPrior,
+	return &model{p: p, dpc: prior(p.DemandPerCustPrior, core.DefDemandPerCustomer), tracks: map[int64]*track{}, penPct: p.PenaltyPrior,
 		pub: newPublicState()}
 }
 
@@ -220,7 +226,7 @@ func (m *model) track(id int64) *track {
 
 // reservation price: where willing demand reaches zero.
 func (m *model) reservation(ix *index) float64 {
-	r := core.DefElasticityK * ix.avgPrice
+	r := m.priorK() * ix.avgPrice
 	if m.resv > 0 {
 		r = m.resv
 	}
@@ -592,6 +598,10 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 	}
 	t.lastSell = price
 	limited := stock == 0 // the shelf ran dry: demand was at least what we sold
+	m.diag.selling++
+	if limited {
+		m.diag.censored++
+	}
 	willingEst := m.willing(ix, t.custNext, price)
 	stockedOut = limited && willingEst > sold
 	// Nothing sold at a price the model calls a selling price, stock left over: the model is wrong (engine
@@ -599,8 +609,13 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 	// cannot correct a fit that rejects flat data; a rivals' average estimated below our cost made every
 	// selling price look worse than not selling, and without sales it is never measured again). After
 	// NoSaleRescue such ticks both are relearned from the defaults (finalPrice also caps the price).
+	zeroCensored := false
 	if !limited && sold == 0 && stock == avail && custTotal > 0 {
 		m.noSaleTick(t)
+		if my := ix.mine[id]; m.p.NoSaleDescent && my != nil && my.Price == price && price > 0 {
+			t.noSaleSeen(price) // card #83: a censored observation (R <= price), not a point of the line
+			zeroCensored = true
+		}
 		// Nobody was willing at this price (with stock, anyone willing buys): the reservation price is at most
 		// a fraction of a unit above it. Only when the server confirms the price was the one in force.
 		if my := ix.mine[id]; m.p.StockoutInvertCal && my != nil && my.Price == price && price > 0 &&
@@ -609,8 +624,10 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 		}
 	} else if sold > 0 {
 		t.noSale = 0
+		t.saleSeen(price)
 	}
-	if !limited && custTotal > 0 {
+	if !limited && custTotal > 0 && !zeroCensored {
+		m.diag.samples++
 		m.addSample(ix, float64(price), float64(sold)/float64(custTotal))
 	}
 	// The shelf ran dry on more units than the model thought anyone wanted: demand is at least that. Raise
@@ -618,6 +635,7 @@ func (m *model) observe(ix *index, id int64, stock int, shelf int, rating float6
 	// replace this lower bound.
 	if r := m.reservation(ix); limited && custTotal > 0 && float64(price) < r {
 		if floor := float64(sold) / float64(custTotal) / (1 - float64(price)/r); floor > m.dpc {
+			m.diag.floorRaises++
 			m.dpc = math.Min(floor*(1+m.p.SupplyMargin), 50)
 		}
 	}
@@ -778,7 +796,12 @@ func (m *model) invertStockout(ix *index, id int64, t *track, price int64, sold 
 // rivals' average restart from the defaults.
 func (m *model) noSaleTick(t *track) {
 	t.noSale++
+	m.diag.noSale++
+	if t.noSale > m.diag.maxStreak {
+		m.diag.maxStreak = t.noSale
+	}
 	if n := m.p.NoSaleRescue; n > 0 && t.noSale%n == 0 {
+		m.diag.rescues++
 		m.resv, m.samples = 0, nil
 		t.rivalAvg, t.avg = 0, 0
 	}
@@ -787,14 +810,14 @@ func (m *model) noSaleTick(t *track) {
 // defaultWilling is the willing demand at the monopoly price of the default demand line (k default x the
 // average listed price), whatever the calibration says.
 func (m *model) defaultWilling(ix *index, per []zc) int {
-	r := core.DefElasticityK * ix.avgPrice
+	r := m.priorK() * ix.avgPrice
 	if r <= 0 {
 		return 0
 	}
 	p := int64(math.Round((r + m.unitCost(ix)) / 2))
 	n := 0
 	for _, c := range per {
-		n += core.WillingDemand(c.cust, core.DefDemandPerCustomer, p, r)
+		n += core.WillingDemand(c.cust, m.priorDpc(), p, r)
 	}
 	return n
 }
