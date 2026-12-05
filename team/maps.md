@@ -59,6 +59,18 @@ Game settings (ticks, max stores, balance, demand parameters) are separate from 
 - **trap**: a map where a natural assumption loses money (see below).
 - **robust**: names and numbers that break naive code.
 
+**Trial maps (card #128, `team/reports/trial/maps.md`).** The organizers' trial server (2026-12-05) played two
+40-store, 20-house maps generated like Sunday's. They are in `bot/maps/trial/` (`t40a`, `t40c`, `default-trial`, plus
+`m2`, `m3`: two odd 40-store maps found in the server's db that no exported game used), as `core.MapDef` JSON, the
+trial game's settings (`*.config.json`) and server-upload ZIPs (arena: `--grid map=bot/maps/trial/t40a.zip`).
+Converter: `arena/trial/world2map.py`. These tags are picked by name only, never by `all` (the catalogue below is unchanged):
+- **trial**: `trial-t40a`, `trial-t40c` (fixed maps, same for every variant). `--suite trial --preset finals --ticks 500 --map-visible`.
+- **triallike**: `trial-like`, a generator recipe of the trial shape (a new instance per variant): `finals40-01` with
+  ~6,300 people, shelf = largest zone's population exactly, and drill capacity independent of price.
+- **trial-edge**: `trial-m2` (3 drills at 1/5/7, 8 zones × 6 stores), `trial-m3` (70 zones, 69 of 20 people, one store alone on 1,040).
+- **trial-default**: the trial's Default game (= `default.json`, played with max 1 store, 300 ticks).
+- tune: `--rooms trial` (finals mixes on the 2 trial maps, T 500); baseline per mix: `arena/trial/baseline.py`.
+
 ## Engine facts the suite is built on (checked in the Java code)
 
 - **Reservation price = k × the plain average of drill prices** (`SimulationEngine.simulateShopping`:

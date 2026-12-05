@@ -77,7 +77,9 @@ def main() -> int:
     else:
         args += ["--lineup", a.us + ":1+" + MIXES[a.mix]]
     args += a.extra.split()
-    r = subprocess.run(args, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    # gorun turns every LAB_PARAM_* (this run's --grid) into a league flag: ours are not league flags.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LAB_PARAM_") or k == "LAB_PARAM_GOGC"}
+    r = subprocess.run(args, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     if r.returncode != 0:
         print(r.stdout[-4000:])
         return r.returncode
