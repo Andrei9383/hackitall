@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -39,6 +40,34 @@ const (
 var GroupShare = map[string]float64{Rival: 0.30, Strong: 0.25, LLM: 0.30, Weak: 0.15}
 
 var groupOrder = []string{Rival, Strong, LLM, Weak}
+
+// SetShares replaces GroupShare from "group:share+group:share..." (shares in any unit; a group left out keeps its
+// share): rival:40+strong:0+llm:40+weak:20 seats no spice snapshot. For sensitivity runs; call before Generate.
+func SetShares(spec string) error {
+	next := map[string]float64{}
+	for k, v := range GroupShare {
+		next[k] = v
+	}
+	for _, part := range strings.FieldsFunc(spec, func(r rune) bool { return r == '+' || r == ',' }) {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), ":")
+		x, err := strconv.ParseFloat(v, 64)
+		if _, known := GroupShare[k]; !ok || !known || err != nil || x < 0 {
+			return fmt.Errorf("room shares %q: want group:share with groups %v", part, groupOrder)
+		}
+		next[k] = x
+	}
+	sum := 0.0
+	for _, v := range next {
+		sum += v
+	}
+	if sum <= 0 {
+		return fmt.Errorf("room shares %q: all zero", spec)
+	}
+	for k, v := range next {
+		GroupShare[k] = v / sum
+	}
+	return nil
+}
 
 // Cand is one pool entry: a strategy with an optional params file (relative to bot/), its group, and its
 // weight within the group (0 = 1).

@@ -177,3 +177,34 @@ func TestKnobBases(t *testing.T) {
 		}
 	}
 }
+
+func TestSetShares(t *testing.T) {
+	saved := map[string]float64{}
+	for k, v := range diverse.GroupShare {
+		saved[k] = v
+	}
+	defer func() {
+		for k, v := range saved {
+			diverse.GroupShare[k] = v
+		}
+	}()
+	if err := diverse.SetShares("rival:40+strong:0+llm:40+weak:20"); err != nil {
+		t.Fatal(err)
+	}
+	if diverse.GroupShare[diverse.Strong] != 0 || math.Abs(diverse.GroupShare[diverse.Rival]-0.4) > 1e-9 {
+		t.Fatalf("shares %v", diverse.GroupShare)
+	}
+	for s := int64(0); s < 100; s++ {
+		g, _ := diverse.Generate(s)
+		for _, st := range g.Field {
+			if st.Group == diverse.Strong && len(g.Field) < 40 {
+				t.Fatalf("seed %d: a strong seat with share 0 (%s)", s, st.Label)
+			}
+		}
+	}
+	for _, bad := range []string{"nope:1", "rival", "rival:-1", "rival:0+strong:0+llm:0+weak:0"} {
+		if diverse.SetShares(bad) == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

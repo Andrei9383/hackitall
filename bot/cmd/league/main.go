@@ -90,6 +90,8 @@ func main() {
 	only := flag.Int("only", -1, "play only game i of the run (seed+i, its map and seating): replays one game of a report")
 	listStrategies := flag.Bool("list-strategies", false, "print every registered strategy name, one per line, and exit")
 	room := flag.String("room", "", "diverse-finals40 | diverse-likely: a Sunday-like field drawn per game (the lineup is only us)")
+	roomShares := flag.String("room-shares", "", "with --room: the groups' shares of the field, e.g. rival:40+strong:0+llm:40+weak:20 "+
+		"(default rival:30+strong:25+llm:30+weak:15)")
 	var sets multi
 	flag.Var(&sets, "set", "game setting override, repeatable: name=value with the names of POST /admin/game/init")
 	flag.Parse()
@@ -128,6 +130,11 @@ func main() {
 		}
 		if _, err := diverse.Active(); err != nil {
 			fatal(err)
+		}
+		if *roomShares != "" {
+			if err := diverse.SetShares(*roomShares); err != nil {
+				fatal(err)
+			}
 		}
 		if *suiteSel == "" {
 			*suiteSel = s
@@ -171,6 +178,7 @@ func main() {
 		Replay string          `json:"replay"`
 		Config core.GameConfig `json:"config"`
 		MapDef *core.MapDef    `json:"mapDef,omitempty"` // with --trace: stores, zones and suppliers, to draw the game
+		Room   *roomOut        `json:"room,omitempty"`   // --room: the drawn room (house count, our network)
 		*sim.Result
 		labels []string
 		line   []byte
@@ -219,8 +227,11 @@ func main() {
 				// two entries (us and a rival copy) never gives two houses the same name: a house that sees its
 				// own name as the leader of a round believes it leads and never bids.
 				named := map[string]int{}
+				var ro *roomOut
 				if *room != "" {
 					dg, e := diverse.Generate(gseed)
+					ro = &roomOut{Name: *room, Houses: dg.Houses, UsNetClass: dg.Us.Class, UsLatencyMs: dg.Us.LatencyMs,
+						UsJitterMs: dg.Us.JitterMs, UsSkewMs: dg.Us.Skew}
 					if e == nil {
 						houses, labels, e = diverseHouses(dg, entries[0], rng)
 					}
@@ -272,7 +283,7 @@ func main() {
 				if len(suite) > 0 {
 					mapName = suite[gi%len(suite)].Name
 				}
-				g := &gameOut{Game: gi, Seed: gseed, Map: mapName, Config: cfg, Result: r, labels: labels,
+				g := &gameOut{Game: gi, Seed: gseed, Map: mapName, Config: cfg, Result: r, labels: labels, Room: ro,
 					Replay: fmt.Sprintf("%s --seed %d --only %d", replayBase, *seed, gi)}
 				if gi < *gameLines {
 					g.line = gameLine(g.Game, g.Seed, g.Map, g.Replay, r, *curvePoints)
@@ -732,6 +743,16 @@ func gameLine(game int, seed int64, mapName, replay string, r *sim.Result, point
 	}
 	b, _ := json.Marshal(out)
 	return b
+}
+
+// roomOut is a diverse game's room in the --out line.
+type roomOut struct {
+	Name        string `json:"name"`
+	Houses      int    `json:"houses"`
+	UsNetClass  int    `json:"usNetClass"` // index in diverse.NetClasses
+	UsLatencyMs int64  `json:"usLatencyMs"`
+	UsJitterMs  int64  `json:"usJitterMs"`
+	UsSkewMs    int64  `json:"usSkewMs"`
 }
 
 // diverseHouses seats us (first, so "us" is <strategy>-1) and the diverse field of one game. Strategy seeds come

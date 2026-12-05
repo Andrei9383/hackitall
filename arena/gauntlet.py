@@ -414,6 +414,8 @@ def run_room(exe: Path, room: str, t: int, a, out: Path, workers: int, us: str |
     """Play one room with `us` (default --us) in our seat; prefix names the output files (base- for the baseline)."""
     path = out / f"{prefix}{stem(room, t)}.jsonl"
     where = ["--room", room] if room in DIVERSE else ["--suite", a.suite]
+    if room in DIVERSE and getattr(a, "room_shares", None):
+        where += ["--room-shares", a.room_shares]
     cmd = [str(exe), "--lineup", lineup(room, us or a.us), *where, "--preset", a.preset, "--ticks", str(t),
            "--games", str(a.games), "--seed", str(a.seed), "--workers", str(workers), "--out", str(path)]
     if not a.map_hidden:
@@ -448,6 +450,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--map-hidden", action="store_true", help="do not pass --map-visible")
     ap.add_argument("--baseline", help="A/B: also play this lineup entry in our seat and compare room by room")
     ap.add_argument("--baseline-league-bin", help="league binary for the baseline (default: the same as --us)")
+    ap.add_argument("--room-shares", help="diverse rooms: league --room-shares, e.g. rival:40+strong:0+llm:40+weak:20")
     ap.add_argument("--jitter", help="league --jitter: ms of random extra delay per message (default: the preset's)")
     ap.add_argument("--clock-skew", help="league --clock-skew: ± ms error of each house's server clock (default: the preset's)")
     if argv is None:  # on the lab every --grid parameter arrives as LAB_PARAM_<NAME> (as in arena/gorun.py)
