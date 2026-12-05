@@ -132,7 +132,8 @@ The biggest ways spice loses in this field:
    games, by drawing six times (each seat wins 2-4 % of games) with cheap stores (31k) and 50-tick ladders.
 
 Network: the league already models per-house latency, jitter, skew and the poll-closed rounds (#36). A stress
-cell (jitter 60 ms, skew ±60 ms, trialfield-g3-bench, 96 games) is below.
+cell (jitter 60 ms, skew ±60 ms, trialfield-g3-bench, 96 paired games) changes spice by +9k ± 86k (+0.3 % ± 2.6 %,
+noise): spice's result here does not hinge on network timing. The sniper imitation does (see gaps).
 
 ## Scrimmage "Scouting #1" families (card #134's profiles-scout1.json)
 
