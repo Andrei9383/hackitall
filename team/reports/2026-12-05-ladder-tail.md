@@ -113,6 +113,10 @@ faulty-crash, gta67, rusher, rusher-mild, rusher-strong (likely), likely T=200, 
 lineup, same games): 0/32 identical, so the comparison is not vacuous. **ALL IDENTICAL**.
 After `lab sync` (merge of main 43bcb49, which brought #96, #102, #106), the check was run again against 43bcb49 (lab
 #7219, branch 948cadb, seed 113600): again ALL IDENTICAL, 44 of 44 comparisons at 32/32, negative control 0/32.
+After the scope fix and the trim (931f9c7), `identity_check.py --base 3863b18 --us
+spice+spice@bot/params/ladder-sq.json+spice@bot/params/ladder-sq-v2.json` (lab #7284, seed 113700): ALL IDENTICAL for
+spice's defaults, ladder-sq **and ladder-sq-v2**, every cell 32/32, `--trace` too, negative control 0/32. Every result
+above therefore holds for the code as merged.
 
 ## 5. Lab cells
 
