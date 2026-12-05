@@ -611,6 +611,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		s.ladderObserve(o, ix, &v)
 		s.ladderProbe(o, ix, &v)
 	}
+	s.domObserve(o, ix, &v) // card #131 (report only)
 	if v.holding >= maxStores(o) {
 		return nil, 0
 	}
@@ -654,7 +655,8 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			break
 		}
 		c.cap = s.bidCap(o, ix, &plan, &c.r)
-		if c.cap < effectiveBase(o, &c.r, s.bids[c.r.ID]) || s.guardVeto(o, &plan, &c.r, c.val) { // card #49 rule 2
+		if c.cap < effectiveBase(o, &c.r, s.bids[c.r.ID]) || s.guardVeto(o, &plan, &c.r, c.val) || // card #49 rule 2
+			s.domKeep(o, ix, &plan, &c.r) { // card #131
 			continue
 		}
 		cands = append(cands, c)
@@ -681,7 +683,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		}
 		// One bid per cooldown for the whole team: with several rounds open, the best store bids last
 		// (closest to the deadline), the others one cooldown earlier each.
-		fire := r.EndsAtMs - lead - int64(i)*(cool+50)
+		fire := r.EndsAtMs - s.domLead(o, ix, &v, &r, lead) - int64(i)*(cool+50) // card #131
 		var late bool
 		if v.desperate {
 			// Survival: never lead early at half-cap (sniper trap). On the final store or once any rival
@@ -752,6 +754,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		case s.p.AuctionOptV2:
 			amount = s.v2Amount(o, ix, &v, &r, b, base, c.cap, amount) // card #60 N4
 			amount = s.sealFloor(o, ix, &v, &r, c.cap, amount)         // card #100
+			amount = s.domAmount(o, ix, &v, &r, base, c.cap, amount)   // card #131
 		default:
 			amount = s.guardAmount(o, ix, &v, &r, c.cap, amount) // card #49 rule 3
 		}
