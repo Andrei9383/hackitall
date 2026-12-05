@@ -120,7 +120,10 @@ with `league --room-params trial-ph-bench=params/zoo/bench79.json` (Fable's sens
 | trialfield-g2 | **m3** (m2) | **+864 % ± 30** (+0.65 ± 1.7) | **+1036 % ± 8** (+0.53 ± 0.8) | 0 / 0 |
 | trialfield-g3 | **m3** (m2) | **+876 % ± 28** (+1.6 ± 3.0) | **+888 % ± 28** (+2.9 ± 2.8) | 0 / 0 |
 | trialfield-sunday | **m3** (m2) | **+731 % ± 23** (+0.00) | **+732 % ± 23** (+0.00) | 0 / 0 |
-__BENCHSEAT__
+| trialfield-g2-bench (our seat = the benchmark's, so no 70.4k bidder) | t40a | +0.02 % ± 0.04 | (no bench) | 0 / 0 |
+| trialfield-g3-bench (same) | t40c | -0.04 % ± 0.08 | (no bench) | 0 / 0 |
+| trialfield-g2-bench | **m3** (m2) | **+293 % ± 33** (+0.94 ± 1.5) | | 0 / 0 |
+| trialfield-g3-bench | **m3** (m2) | **+621 % ± 39** (+1.9 ± 3.5) | | 0 / 0 |
 
 Win rate on m3 in those rooms goes from 0-1.6 % to 100 %. Who takes the super-store (trialfield-g3, m3, 32 games
 each, local `league --out`):
@@ -128,7 +131,7 @@ each, local `league --out`):
 | bench bid | main: super-store won | its buyers, main | price | rule: won | price |
 |---|---|---|---|---|---|
 | 70,400 | 0 / 32 | ph-ladder43 23, ph-ladder 6, bench 2, diana 1 | median 79,200 | 32 / 32 | 89,600 |
-__CAP79__
+| 79,200 | 0 / 32 | ph-ladder43 16, bench 15, ph-ladder 1 | median 79,200 (70,400-79,200) | 32 / 32 | 89,600-94,303 |
 
 The ladder seats (`Alpha` 0.9) already pay 79,200 for it. So the 79.2k case is the room as measured, and the
 rule wins it with 10-15k to spare. It would lose to a room that bids over ~90-94k for one store (the spice clones of
