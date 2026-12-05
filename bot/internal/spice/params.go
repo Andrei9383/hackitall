@@ -578,6 +578,12 @@ func DefaultParams() Params {
 		WhaleFlagFrac:    0,
 		WhaleFlagCapMult: 1.5,
 		LadderOrders:     48,
+		// I18 (card #139 gauntlet): ladder-sq-v2 on by default (= params/ladder-sq-v2.json): +2.41 % [1.55, 3.27]
+		// paired total score at T=500 over 30 rooms (3,404 episodes), no room loss.
+		LadderPrice:    2,
+		RivalCond:      2,
+		LadderFitFloor: 0.1,
+		LadderFitScope: 1,
 
 		CostPremium:  1,
 		PremEvidence: false,
