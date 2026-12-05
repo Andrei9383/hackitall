@@ -84,10 +84,18 @@ type supplyX struct {
 	queueCancels map[int64][]int64 // store -> ticks of early (not doomed) queued cancels
 
 	// card #56
-	pp           penProbe
-	cancelWhy    map[int64]string // contract -> why it was cancelled (telemetry split)
-	renewHold    map[int64]bool   // contract -> renewed on its own freed slot at endTick-1, not replaced at endTick-2
-	freedTick    int64            // the tick freedCap/freedOffer are valid for
+	pp        penProbe
+	cancelWhy map[int64]string // contract -> why it was cancelled (telemetry split)
+	renewHold map[int64]bool   // contract -> renewed on its own freed slot at endTick-1, not replaced at endTick-2
+	freedTick int64            // the tick freedCap/freedOffer are valid for
+
+	// card #97 StuckQueueGuard: per drill, queued units that do not fit its free capacity (stuckDrills)
+	stuck        map[int64]bool
+	prevQueued   map[int64]int
+	prevUsed     map[int64]int
+	prevFree     map[int64]int
+	stuckTick    int64
+	stuckInit    bool
 	freedCap     map[int64]int    // supplier -> capacity our endTick-1 cancels freed this tick
 	freedOffer   map[int64]int64  // supplier -> the offer of the cancelled contract
 	freedTags    map[string]int64 // Sign tag -> supplier, for Signs placed on a freed slot
@@ -673,7 +681,7 @@ func (s *Spice) offer(o *core.Obs, sp *core.Supplier, pc int64) int64 {
 		// Everyone signs at tick 0: outbid the +0/+1/+2 crowd, but never pay more than the clearing drill.
 		t0 = minInt64(s.p.Tick0Premium, pc-sp.Price)
 	}
-	if !free && s.p.QueuedVisibility && sp.Queued > 0 {
+	if !free && s.p.QueuedVisibility && s.queuedAhead(sp) > 0 {
 		// The game shows demand queued here: the drill is busy whatever the clearing price says.
 		up(s.busyPrem(), "queued")
 	}
@@ -703,7 +711,7 @@ func (s *Spice) offer(o *core.Obs, sp *core.Supplier, pc int64) int64 {
 func (s *Spice) bumpNeeded(sp *core.Supplier, q, placed int) bool {
 	vis := sp.Capacity - sp.Used
 	if s.p.QueuedVisibility && sp.Queued > 0 {
-		vis -= sp.Queued
+		vis -= s.queuedAhead(sp) // card #97 StuckQueueGuard: units proven too big for the free capacity are not ahead
 	}
 	return q > vis-placed-s.sx.block[sp.ID]
 }
@@ -1048,7 +1056,7 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 				base, src[1] = f, "freed"
 			}
 		}
-		contested := sp.Price < pc || (s.p.QueuedVisibility && sp.Queued > 0)
+		contested := sp.Price < pc || (s.p.QueuedVisibility && s.queuedAhead(sp) > 0)
 		drills = append(drills, drill{sp, off, contested, base, src})
 	}
 	if s.p.PremEvidence {
@@ -1077,12 +1085,14 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 	// when the game shows it, plus what our own cancels freed this tick) minus the pebble margin.
 	usableOf := func(sp *core.Supplier) int {
 		vis := sp.Capacity - sp.Used
-		if s.p.QueuedVisibility && sp.Queued > 0 {
-			vis -= sp.Queued
-		}
 		freed := 0
 		if freedNow {
 			freed = x.freedCap[sp.ID]
+		}
+		if s.p.QueuedVisibility && sp.Queued > 0 {
+			if q := s.queuedAhead(sp); q > 0 || freed > 0 {
+				vis -= sp.Queued // capacity we free may fit what was stuck: count the whole queue then
+			}
 		}
 		free := vis + freed - alloc[sp.ID]
 		return free - int(math.Ceil(s.p.FreeSlack*float64(maxInt(0, free-freed))))
@@ -1449,6 +1459,7 @@ func (s *Spice) pLose(sp *core.Supplier) float64 {
 	x := &s.sx
 	p := (s.p.FreedSlotPLose*4 + float64(x.freedLoss[sp.ID])) / (4 + float64(x.freedSigned[sp.ID]))
 	if s.p.QueuedVisibility && sp.Queued > 0 {
+		// The freed slot is what a stuck contract may fit: StuckQueueGuard does not apply here.
 		p = math.Max(p, 0.9)
 	}
 	return math.Min(1, p)
@@ -1601,4 +1612,44 @@ func minInt64(a, b int64) int64 {
 		return a
 	}
 	return b
+}
+
+// queuedAhead is the queued demand at a drill that can take its free capacity before our contracts: what the
+// game shows, less (StuckQueueGuard) contracts that demonstrably do not fit it (card #97, see stuckDrills).
+func (s *Spice) queuedAhead(sp *core.Supplier) int {
+	if !s.p.StuckQueueGuard || sp.Queued <= 0 || !s.sx.stuck[sp.ID] {
+		return sp.Queued
+	}
+	return 0
+}
+
+// stuckDrills (StuckQueueGuard, once per tick): a drill whose queued total is unchanged since the previous
+// tick, whose ACTIVE load did not grow (nothing activated) although capacity was free then, and whose free
+// capacity did not grow either, holds only contracts larger than that free capacity: the queue skips a
+// contract that does not fit whole (SimulationEngine.processSupplierQueue), so they cannot take it from us.
+func (s *Spice) stuckDrills(o *core.Obs) {
+	x := &s.sx
+	if !s.p.StuckQueueGuard || !s.p.QueuedVisibility {
+		return
+	}
+	if x.stuck == nil {
+		x.stuck, x.prevQueued, x.prevUsed, x.prevFree = map[int64]bool{}, map[int64]int{}, map[int64]int{}, map[int64]int{}
+	}
+	consecutive := x.stuckInit && o.Tick == x.stuckTick+1
+	for i := range o.Suppliers {
+		sp := &o.Suppliers[i]
+		free := sp.Capacity - sp.Used
+		pq, seen := x.prevQueued[sp.ID]
+		was := x.stuck[sp.ID]
+		x.stuck[sp.ID] = consecutive && seen && sp.Queued > 0 && sp.Queued == pq && sp.Used <= x.prevUsed[sp.ID] &&
+			x.prevFree[sp.ID] > 0 && free <= x.prevFree[sp.ID]
+		if x.stuck[sp.ID] {
+			s.rep["stuck_queue_ticks"]++
+			if !was {
+				s.rep["stuck_queue_units"] += float64(sp.Queued)
+			}
+		}
+		x.prevQueued[sp.ID], x.prevUsed[sp.ID], x.prevFree[sp.ID] = sp.Queued, sp.Used, free
+	}
+	x.stuckTick, x.stuckInit = o.Tick, true
 }

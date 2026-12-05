@@ -1,0 +1,31 @@
+suite finals40, T=500, 128 games/room from seed 97800, us spice
+room             games  dnq 1store  desp fsafe field_dnq/g stores/map
+control            128    0      0     0     0        0.09         40
+covaliu            128    0      0     0     0        0.16         40
+covaliu-notoken    128    0      0     0     0        0.62         40
+gta67              128    0      0     0     0        0.05         40
+gta67-v2           128    0      0     0     0        0.06         40
+all rooms          640    0      0     0     0        0.20
+per map (all rooms): games dnq 1store desperate stores
+  finals40-01             40    0     0     0    40
+  finals40-02             40    0     0     0    40
+  finals40-03             40    0     0     0    40
+  finals40-04             40    0     0     0    40
+  finals40-05             40    0     0     0    40
+  finals40-06             40    0     0     0    40
+  finals40-07             40    0     0     0    40
+  finals40-08             40    0     0     0    40
+  finals40-09             40    0     0     0    40
+  finals40-10             40    0     0     0    40
+  finals40-11             40    0     0     0    40
+  finals40-12             40    0     0     0    40
+  finals40-13             40    0     0     0    40
+  finals40-14             40    0     0     0    40
+  finals40-15             40    0     0     0    40
+  finals40-16             40    0     0     0    40
+LAB_METRIC games=640
+LAB_METRIC dnq=0
+LAB_METRIC one=0
+LAB_METRIC desp=0
+LAB_METRIC fsafe=0
+LAB_METRIC field_dnq_per_game=0.20

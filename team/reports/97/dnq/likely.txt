@@ -1,0 +1,23 @@
+suite likely, T=500, 128 games/room from seed 97800, us spice
+room             games  dnq 1store  desp fsafe field_dnq/g stores/map
+control            128    0      0     0     0        0.81 24,36,48,60,72,90
+covaliu            128    0      0     0     0        0.79 24,36,48,60,72,90
+covaliu-notoken    128    0      8     0     0        0.80 24,36,48,60,72,90
+gta67              128    0      0     0     0        0.83 24,36,48,60,72,90
+gta67-v2           128    0      0     0     0        0.82 24,36,48,60,72,90
+all rooms          640    0      8     0     0        0.81
+per map (all rooms): games dnq 1store desperate stores
+  org-12                  80    0     0     0    36
+  org-16                  80    0     2     0    48
+  org-20                  80    0     0     0    60
+  org-20-renamed          80    0     0     0    60
+  org-20-tight            80    0     3     0    60
+  org-24                  80    0     2     0    72
+  org-30                  80    0     1     0    90
+  org-8                   80    0     0     0    24
+LAB_METRIC games=640
+LAB_METRIC dnq=0
+LAB_METRIC one=8
+LAB_METRIC desp=0
+LAB_METRIC fsafe=0
+LAB_METRIC field_dnq_per_game=0.81
