@@ -14,6 +14,8 @@ Acceptance (card #139, decision D17: T=500 decides, 400/600 are checks), per var
   A1  T=500 overall total change with its interval above 0;
   A2  no room at T=500 with its interval entirely below 0 (a significant loss);
   A3  T=400 and T=600 overall not significantly worse (interval not entirely below 0).
+--exclude m3 adds ALL-x (every room without "m3" in its name): the total-score change is dominated by any room where
+the reference scores far below the variant (trial-m3's super-store), so ALL-x shows the gain elsewhere.
 Stdlib only.
 """
 from __future__ import annotations
@@ -107,9 +109,10 @@ def parse(texts: list[tuple[str, str]]) -> tuple[list[str], dict[int, list[dict]
     return labels, by_t, info
 
 
-def keys_of(room: str) -> list[str]:
+def keys_of(room: str, exclude: list[str]) -> list[str]:
     parts = room.split("/")
-    return ["ALL"] + (["  " + p for p in parts] if len(parts) > 1 else []) + [room]
+    x = ["ALL-x"] if exclude and not any(p in exclude for p in parts) else []
+    return ["ALL"] + x + (["  " + p for p in parts] if len(parts) > 1 else []) + [room]
 
 
 def stats(eps: list[dict], ref: int, k: int) -> dict:
@@ -138,8 +141,10 @@ def main() -> int:
     ap.add_argument("--md", action="store_true", help="markdown tables")
     ap.add_argument("--rooms", action="store_true", help="also print every room row (default: ALL + axes + losses)")
     ap.add_argument("--json", default="", help="write every number here")
+    ap.add_argument("--exclude", default="", help="comma list of room-name parts (e.g. m3): adds an ALL-x row without them")
     a = ap.parse_args()
 
+    excl = [x for x in a.exclude.split(",") if x]
     cache = Path(a.cache) if a.cache else None
     if cache:
         cache.mkdir(parents=True, exist_ok=True)
@@ -153,11 +158,11 @@ def main() -> int:
         groups: dict[str, list[dict]] = defaultdict(list)
         order: list[str] = []
         for e in eps:
-            for key in keys_of(e["room"]):
+            for key in keys_of(e["room"], excl):
                 if key not in groups:
                     order.append(key)
                 groups[key].append(e)
-        rank = lambda key: (0 if key == "ALL" else 1 if key.startswith("  ") else 2)
+        rank = lambda key: (0 if key.startswith("ALL") else 1 if key.startswith("  ") else 2)
         order.sort(key=lambda key: (rank(key), key if rank(key) == 2 else ""))
         out["t"][t] = {}
         print(f"\n== T={t}: {len(eps)} episodes, reference {labels[ref]} "
@@ -170,7 +175,7 @@ def main() -> int:
             print(f"{'group':22s} {'n':>5s}  " + "  ".join(f"{labels[k]:>22s}" for k in show))
         for key in order:
             rows = {k: stats(groups[key], ref, k) for k in show}
-            out["t"][t][key.strip() if key != "ALL" else "ALL"] = {labels[k]: rows[k] for k in show}
+            out["t"][t][key.strip()] = {labels[k]: rows[k] for k in show}
             is_room = rank(key) == 2
             loss = any(r["hi"] < 0 for r in rows.values())
             if is_room and not (a.rooms or loss):
@@ -195,14 +200,17 @@ def main() -> int:
         L = labels[k]
         allp = prim.get("ALL", {}).get(L)
         a1 = bool(allp and allp["lo"] > 0)
-        losses = [g for g, v in prim.items() if g != "ALL" and "/" in g and v[L]["hi"] < 0]
-        axis_losses = [g for g, v in prim.items() if g != "ALL" and "/" not in g and v[L]["hi"] < 0]
+        losses = [g for g, v in prim.items() if "/" in g and v[L]["hi"] < 0]
+        axis_losses = [g for g, v in prim.items() if not g.startswith("ALL") and "/" not in g and v[L]["hi"] < 0]
+        allx = prim.get("ALL-x", {}).get(L)
         others = {t: v["ALL"][L] for t, v in out["t"].items() if t != a.primary}
         a3 = all(v["hi"] >= 0 for v in others.values())
         ok = a1 and not losses and a3
-        out["accept"][L] = {"A1": a1, "A2_losses": losses, "axis_losses": axis_losses, "A3": a3, "accept": ok}
+        out["accept"][L] = {"A1": a1, "A2_losses": losses, "axis_losses": axis_losses, "A3": a3, "accept": ok,
+                            "A1x": bool(allx and allx["lo"] > 0) if allx else None}
         o = "  ".join(f"T{t} {fmt_d(v)}" for t, v in sorted(others.items()))
-        print(f"{L:12s} {'ACCEPT' if ok else 'reject'}  T{a.primary} {fmt_d(allp) if allp else 'n/a'}  {o}  "
+        xs = f"  ALL-x {fmt_d(allx)}" if allx else ""
+        print(f"{L:12s} {'ACCEPT' if ok else 'reject'}  T{a.primary} {fmt_d(allp) if allp else 'n/a'}{xs}  {o}  "
               f"room losses: {', '.join(losses) or '-'}  axis losses: {', '.join(axis_losses) or '-'}")
     if a.json:
         Path(a.json).write_text(json.dumps(out, indent=1))
