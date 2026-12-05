@@ -403,15 +403,18 @@ func TestFastTick0ReconcileContracts(t *testing.T) {
 	if n := count(d.w); n != 1 || d.w.contracts[77] == nil || d.w.contracts[77].Tag != "open" {
 		t.Fatalf("answer then event: %d contracts %+v", n, d.w.contracts)
 	}
-	if !d.balanceFresh(1) {
-		t.Fatal("no write in flight after its result")
+	if !d.balanceFresh(1, 1) {
+		t.Fatal("no write in flight after its result (reads sent after it)")
+	}
+	if d.balanceFresh(1, 0) {
+		t.Fatal("reads sent while the write was in flight may precede it: never fresh")
 	}
 
 	// Event first, then the answer.
 	d = newDrv()
 	d.writesSent = 1
 	event(d.w, 78)
-	if d.balanceFresh(1) {
+	if d.balanceFresh(1, 1) {
 		t.Fatal("a write is in flight until its result is handled")
 	}
 	d.handleResult(core.Result{Action: sign, OK: true})
@@ -467,4 +470,132 @@ func TestSendGroupFastOrder(t *testing.T) {
 	if s2.start.Before(c.end) {
 		t.Fatal("a sign left before the cancel of its group answered")
 	}
+}
+
+// Review fix (1), #337/#353: the last round closed FALLBACK (its owner and price are not in the event, it may be
+// ours): the auction's spending is unknown, so the fast path would sign from a stale balance and miss a
+// FALLBACK-won store. The classic path reads first.
+func TestFastTick0FallbackWhenAuctionBalanceUnknown(t *testing.T) {
+	s := &fast0Server{readDelay: 20 * time.Millisecond, writeDelay: time.Millisecond}
+	d, st, ctx := auctionEnd(t, s)
+	d.handleEvent(ctx, ev("auction", fmt.Sprintf(`{"roundId":2,"storeName":"B","shelfCapacity":250,"currentHighBid":0,
+		"endsAtEpochMs":%d,"status":"CLOSED","winOutcome":"FALLBACK","zoneNames":["Z1"]}`, time.Now().UnixMilli())))
+	if d.w.AuctionBalance() >= 0 {
+		t.Fatalf("AuctionBalance %d after a FALLBACK close, want -1", d.w.AuctionBalance())
+	}
+	if !d.tick0Done || !d.fastAt.IsZero() {
+		t.Fatalf("tick0Done %v, fast path used %v: want the classic tick 0", d.tick0Done, !d.fastAt.IsZero())
+	}
+	calls := st.tick0Calls()
+	if len(calls) != 1 || calls[0].balance != 70000 {
+		t.Fatalf("tick-0 calls %+v, want one with the server's balance 70000", calls)
+	}
+	if gs := s.all("GET /game/state"); len(gs) == 0 || calls[0].at.Before(gs[0].end) {
+		t.Fatalf("classic tick 0 calls the strategy after its reads: call at %v, reads %+v", calls[0].at, s.all(""))
+	}
+}
+
+// Review fix (2): the watch's GET /game/state says PLAYING while round 2 is still open here (its CLOSED event
+// has not arrived): the classic path, which reads who won it, not the fast one, which would close it blind.
+// With every round closed, the watch takes the fast path.
+func TestFastTick0WatchWithOpenRound(t *testing.T) {
+	playing := func(t *testing.T) *client.GameState {
+		return must[client.GameState](t, `{"phase":"PLAYING","gameName":"g","tick":0,
+			"auctionSettings":{"startingBalance":100000,"roundDurationSeconds":10,"bidCooldownMs":500,"maxStoresPerTeam":2},
+			"stores":[{"id":1,"name":"A","owner":"us"},{"id":2,"name":"B","owner":"x"}],
+			"zones":[{"id":10,"name":"Z1","population":300}]}`)
+	}
+	t.Run("round open", func(t *testing.T) {
+		s := &fast0Server{readDelay: 5 * time.Millisecond, writeDelay: time.Millisecond}
+		d, st, ctx := auctionEnd(t, s)
+		if d.w.OpenRounds() != 1 {
+			t.Fatalf("open rounds %d, want 1", d.w.OpenRounds())
+		}
+		d.applyWatch(ctx, playing(t))
+		if !d.tick0Done || !d.fastAt.IsZero() {
+			t.Fatalf("tick0Done %v, fast path used %v: want the classic tick 0", d.tick0Done, !d.fastAt.IsZero())
+		}
+		if len(st.tick0Calls()) != 1 || len(s.all("GET /game/state")) == 0 {
+			t.Fatalf("tick-0 calls %d, reads %+v", len(st.tick0Calls()), s.all(""))
+		}
+	})
+	t.Run("all closed", func(t *testing.T) {
+		s := &fast0Server{readDelay: 5 * time.Millisecond, writeDelay: time.Millisecond}
+		d, st, ctx := auctionEnd(t, s)
+		d.w.ApplyAuction(must[client.AuctionEvent](t, fmt.Sprintf(`{"roundId":2,"storeName":"B","shelfCapacity":250,
+			"currentHighBid":20000,"currentLeader":"x","endsAtEpochMs":%d,"status":"CLOSED","winOutcome":"HIGH_BIDDER",
+			"zoneNames":["Z1"]}`, time.Now().UnixMilli())), time.Now().UnixMilli())
+		d.applyWatch(ctx, playing(t))
+		if !d.tick0Done || d.fastAt.IsZero() {
+			t.Fatalf("tick0Done %v, fast path used %v: want the fast tick 0", d.tick0Done, !d.fastAt.IsZero())
+		}
+		pumpAsync(t, d, ctx, asyncProbe, 2*time.Second)
+		if c := st.tick0Calls(); len(c) != 1 || c[0].balance != 70000 {
+			t.Fatalf("tick-0 calls %+v", c)
+		}
+	})
+}
+
+// Review fix (3): the background refresh's reads leave only after the tick-0 call handed its writes to the
+// worker (they would otherwise take the warm connection from the probe and the Signs), with or without the
+// probe, and still when tick 1 came before the probe's answer.
+func TestFastTick0RefreshAfterTheCall(t *testing.T) {
+	firstGet := func(s *fast0Server) time.Time {
+		var at time.Time
+		for _, q := range s.all("") {
+			if len(q.key) > 4 && q.key[:4] == "GET " && (at.IsZero() || q.start.Before(at)) {
+				at = q.start
+			}
+		}
+		return at
+	}
+	t.Run("probe", func(t *testing.T) {
+		s := &fast0Server{readDelay: 5 * time.Millisecond, writeDelay: 60 * time.Millisecond}
+		d, st, ctx := auctionEnd(t, s)
+		startWorker(d, ctx)
+		d.handleEvent(ctx, lastClose())
+		if d.asyncBusy[asyncRefresh] || !d.bgPending {
+			t.Fatal("the background refresh started before the probe's answer")
+		}
+		pumpAsync(t, d, ctx, asyncProbe, 2*time.Second)
+		calls := st.tick0Calls()
+		if len(calls) != 1 {
+			t.Fatalf("tick-0 calls %d", len(calls))
+		}
+		pumpAsync(t, d, ctx, asyncRefresh, 2*time.Second)
+		probe, get := s.all("probe"), firstGet(s)
+		if len(probe) != 1 || get.IsZero() || get.Before(probe[0].end) || get.Before(calls[0].at) {
+			t.Fatalf("first read at %v; probe answered %v, tick-0 call %v", get, probe, calls[0].at)
+		}
+		if d.bgPending {
+			t.Fatal("bgPending left set")
+		}
+		recvRes(t, d)
+	})
+	t.Run("cap known", func(t *testing.T) {
+		s := &fast0Server{readDelay: 5 * time.Millisecond, writeDelay: 60 * time.Millisecond}
+		d, st, ctx := auctionEnd(t, s)
+		d.w.Set.MaxContractDur = 20 // the operator's --ticks hint
+		startWorker(d, ctx)
+		d.handleEvent(ctx, lastClose())
+		calls := st.tick0Calls()
+		if len(calls) != 1 || !d.asyncBusy[asyncRefresh] {
+			t.Fatalf("tick-0 calls %d, refresh started %v: both at once", len(calls), d.asyncBusy[asyncRefresh])
+		}
+		pumpAsync(t, d, ctx, asyncRefresh, 2*time.Second)
+		if get := firstGet(s); get.IsZero() || get.Before(calls[0].at) {
+			t.Fatalf("first read at %v, before the tick-0 call at %v", get, calls[0].at)
+		}
+		recvRes(t, d)
+	})
+	t.Run("tick 1 first", func(t *testing.T) {
+		s := &fast0Server{readDelay: 5 * time.Millisecond, writeDelay: 200 * time.Millisecond}
+		d, st, ctx := auctionEnd(t, s)
+		d.handleEvent(ctx, lastClose())
+		sseTick(d, ctx, 1)
+		pumpAsync(t, d, ctx, asyncRefresh, 2*time.Second) // the probe's answer starts it
+		if len(st.tick0Calls()) != 0 || d.bgPending {
+			t.Fatalf("tick-0 calls %d, bgPending %v", len(st.tick0Calls()), d.bgPending)
+		}
+	})
 }

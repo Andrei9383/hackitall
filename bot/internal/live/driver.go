@@ -97,6 +97,7 @@ type Driver struct {
 
 	// FastTick0 (card #104)
 	fastWait   bool      // the tick-0 call waits for the duration probe's answer
+	bgPending  bool      // the fast path's background refresh starts after the tick-0 call (kickBgRefresh)
 	fastAt     time.Time // when the fast tick-0 path started (log timing)
 	writesSent int64     // Sign/Cancel actions handed to the worker (loop side)
 	writesDone int64     // their results handled: equal = no balance-changing write in flight
@@ -145,7 +146,7 @@ func (d *Driver) resetGame() {
 	d.epoch++
 	d.fallbacks = map[int64]bool{}
 	d.refreshDue, d.warmAt, d.warmFor = time.Time{}, time.Time{}, 0
-	d.fastWait, d.fastAt = false, time.Time{}
+	d.fastWait, d.fastAt, d.bgPending = false, time.Time{}, false
 	d.settingsSeen = ""
 }
 
@@ -524,15 +525,17 @@ const (
 
 // fastPlaying starts PLAYING at tick 0 without blocking reads: what the auction left is all the tick-0 call
 // needs (our stores, their shelves and zones from the rounds, the suppliers read before, the balance), the
-// duration probe goes out at once and the call follows its answer; the REST refresh runs in the background.
-// Without a store of ours or a known supplier it falls back to the classic startPlaying (reads first).
+// duration probe goes out at once and the call follows its answer; the REST refresh runs in the background,
+// started only once the tick-0 call has handed its writes to the worker. It falls back to the classic
+// startPlaying (reads first) whenever what the auction left is not enough: see fastFallback.
 func (d *Driver) fastPlaying(ctx context.Context, why string) {
 	if d.tick0Done {
 		return
 	}
-	if len(d.w.MyStoreIDs()) == 0 || len(d.w.suppliers) == 0 {
-		d.log.Write("driver", "tick0-fast-fallback", map[string]any{"why": why, "stores": len(d.w.MyStoreIDs()),
-			"suppliers": len(d.w.suppliers)})
+	if reason := d.fastFallback(why); reason != "" {
+		slog.Info("fast tick 0: classic path", "why", why, "reason", reason)
+		d.log.Write("driver", "tick0-fast-fallback", map[string]any{"why": why, "reason": reason,
+			"stores": len(d.w.MyStoreIDs()), "suppliers": len(d.w.suppliers), "open": d.w.OpenRounds()})
 		d.startPlaying(ctx)
 		return
 	}
@@ -554,7 +557,9 @@ func (d *Driver) fastPlaying(ctx context.Context, why string) {
 	d.log.Write("driver", "tick0-fast", map[string]any{"why": why, "stores": d.w.MyStoreIDs(), "balance": d.w.Balance,
 		"maxDur": d.w.Set.MaxContractDur})
 	d.reportBids()
-	d.startBgRefresh(ctx)
+	// The background refresh waits for the tick-0 call (kickBgRefresh): its 5-13 GETs sent now would take the
+	// warm keep-alive connection from the probe and the Signs, which would dial new ones (review #353).
+	d.bgPending = true
 	if d.w.Set.MaxContractDur > 0 { // known already (the operator's --ticks hint)
 		d.fastCall(ctx)
 		return
@@ -583,6 +588,36 @@ func (d *Driver) fastPlaying(ctx context.Context, why string) {
 	}()
 }
 
+// fastFallback says why the fast path must not run ("" = it may):
+//   - no store of ours or no known supplier: nothing to sign from what the auction left;
+//   - the PLAYING phase was seen by the watch's GET /game/state while a round is still open here (its CLOSED
+//     event has not arrived): closing it locally would drop a round we lead (store missing, balance too high);
+//   - the auction's spending is unknown (a FALLBACK round that may be ours, no starting balance): the balance
+//     would be the pre-close read, and a FALLBACK-won store would be missing from the tick-0 call.
+func (d *Driver) fastFallback(why string) string {
+	switch {
+	case len(d.w.MyStoreIDs()) == 0:
+		return "no-store"
+	case len(d.w.suppliers) == 0:
+		return "no-supplier"
+	case why == "watch" && d.w.OpenRounds() > 0:
+		return "round-open"
+	case d.w.AuctionBalance() < 0:
+		return "auction-balance-unknown"
+	}
+	return ""
+}
+
+// kickBgRefresh starts the fast path's background refresh once, after the tick-0 call (or when that call is
+// no longer due).
+func (d *Driver) kickBgRefresh(ctx context.Context) {
+	if !d.bgPending {
+		return
+	}
+	d.bgPending = false
+	d.startBgRefresh(ctx)
+}
+
 // applyFastProbe takes the probe's answer and makes the tick-0 call. A probe that did not tell the cap (an
 // error, a timeout) is sent again at the next tick (onTick); a refused real Sign tells it as well.
 func (d *Driver) applyFastProbe(ctx context.Context, r *core.Result) {
@@ -597,11 +632,13 @@ func (d *Driver) applyFastProbe(ctx context.Context, r *core.Result) {
 	if d.fastWait {
 		d.fastCall(ctx)
 	}
+	d.kickBgRefresh(ctx) // tick 1 came first, or the call was undone
 }
 
-// fastCall is the tick-0 call of the fast path (once).
+// fastCall is the tick-0 call of the fast path (once), then the background refresh.
 func (d *Driver) fastCall(ctx context.Context) {
 	d.fastWait = false
+	defer d.kickBgRefresh(ctx)
 	if d.w.Phase != core.Playing || d.w.Tick != 0 || d.tickDelivered != 0 {
 		return // tick 1 came first: its own call follows its events
 	}
@@ -613,6 +650,7 @@ func (d *Driver) fastCall(ctx context.Context) {
 type bgRefresh struct {
 	seq      int64 // GET /suppliers sequence number
 	writes   int64 // d.writesSent when the reads were sent
+	done     int64 // d.writesDone then: below writes = a write was in flight (the reads may precede it)
 	mapAsked bool
 	gs       *client.GameState
 	gsErr    error
@@ -635,7 +673,7 @@ func (d *Driver) startBgRefresh(ctx context.Context) {
 	}
 	d.asyncBusy[asyncRefresh] = true
 	d.supSeq++
-	b := &bgRefresh{seq: d.supSeq, writes: d.writesSent, mapAsked: !d.mapTried, gmErr: errSkipped}
+	b := &bgRefresh{seq: d.supSeq, writes: d.writesSent, done: d.writesDone, mapAsked: !d.mapTried, gmErr: errSkipped}
 	if b.mapAsked {
 		d.mapTried = true
 	}
@@ -667,12 +705,14 @@ func (d *Driver) startBgRefresh(ctx context.Context) {
 	}()
 }
 
-// balanceFresh: no balance-changing write (Sign, Cancel) was handed to the worker since writes and none is in
-// flight, so a balance read sent at writes is current. Otherwise the World's own bookkeeping (NoteAccepted)
-// is newer than the read, which may predate some of our accepted signs (or include some whose result is
-// still on its way: debited twice).
-func (d *Driver) balanceFresh(writes int64) bool {
-	return d.writesSent == writes && d.writesDone == d.writesSent
+// balanceFresh: a balance read sent when d.writesSent was writes and d.writesDone was done is current only if no
+// balance-changing write (Sign, Cancel) was in flight then (done == writes: the server had answered every one
+// before the reads left; the fast tick-0 refresh starts right after its Signs are handed to the worker) and
+// none was handed to the worker since. Otherwise the World's own bookkeeping (NoteAccepted) is newer than the
+// read, which may predate some of our accepted signs (or include some whose result is still on its way:
+// debited twice).
+func (d *Driver) balanceFresh(writes, done int64) bool {
+	return done == writes && d.writesSent == writes && d.writesDone == d.writesSent
 }
 
 // applyBgRefresh applies the background refresh like refreshWith does, except that the balance is taken only
@@ -701,7 +741,7 @@ func (d *Driver) applyBgRefresh(ctx context.Context, b *bgRefresh) {
 		d.pollUntil, d.pollNext = time.Now().Add(5*time.Second), time.Now()
 		return
 	}
-	fresh := d.balanceFresh(b.writes)
+	fresh := d.balanceFresh(b.writes, b.done)
 	bal := d.w.Balance
 	tick := d.w.Tick
 	d.w.ApplyGameState(b.gs)
