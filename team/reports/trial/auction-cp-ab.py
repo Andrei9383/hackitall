@@ -20,8 +20,9 @@ Params paths are relative to bot/ (league runs there). The league binary is buil
 Per cell and variant: mean score, total-score change vs variant 0 with its 95 % interval (Student t over the
 per-game differences, as a share of variant 0's total), DNQ games, mean stores and customers, auction spend,
 "1st" = games with one store where a store went unsold or for <= --cheap (5 % of the start cash) AFTER our first
-win, "0th" = the same before our first win (cheap stores passed while holding none), and the report counters of
-the rules (toplift, the slot-2 fill and the cheap partner). Pooled rows sum each game's differences over the
+win, "0th" = the same before our first win (cheap stores passed while holding none), "c15k" = our stores bought for
+<= 15,000 (summed over games), and the report counters of the rules (games where toplift, the slot-2 fill or the
+cheap partner set a cap at least once). Pooled rows sum each game's differences over the
 cells of a T (cells share the game index), so the interval is over games. LAB_METRIC lines per variant k >= 1:
 ab_total_v<k> (+_lo/_hi), ab_dnq_v<k>, ab_slot2_v<k> (the "1st" games), and dnq_v0 for the reference.
 """
@@ -46,7 +47,7 @@ from baseline import MIXES  # noqa: E402
 
 T95 = [(1, 12.71), (2, 4.30), (3, 3.18), (4, 2.78), (5, 2.57), (8, 2.31), (10, 2.23), (15, 2.13), (20, 2.09),
        (30, 2.04), (60, 2.00), (120, 1.98)]
-COUNTERS = ("aguard_toplift", "acp_slot2", "acp_partner")
+COUNTERS = ("aguard_toplift", "aguard_slot2fill", "aguard_cpartner")
 
 
 def tcrit(n: int) -> float:
@@ -103,6 +104,7 @@ def digest(line: str, name: str, cheap: int) -> dict:
         "game": g["game"], "map": g["map"], "score": us["score"], "stores": us["stores"],
         "cust": us.get("customers", 0), "spend": us.get("telemetry", {}).get("auctionSpend", 0),
         "after": sum(1 for i in low if i > first), "before": sum(1 for i in low if i < first),
+        "cheapwin": sum(1 for x in us.get("storeResults") or [] if 0 <= x.get("paid", 0) <= 15000),
         **{c: rep.get(c, 0) for c in COUNTERS},
     }
 
@@ -153,17 +155,18 @@ def main() -> int:
     def row(label: str, a0: list[dict], ak: list[dict], k: int) -> str:
         n = len(a0)
         tot, hw = paired([x["score"] for x in a0], [x["score"] for x in ak])
-        ctr = " ".join(f"{c.split('_')[1]}={sum(x[c] > 0 for x in ak)}" for c in COUNTERS)
+        ctr = " ".join(f"{c.split('_', 1)[1]}={sum(x[c] > 0 for x in ak)}" for c in COUNTERS)
         return (f"{label:34s} v{k} {n:4d} {st.mean(x['score'] for x in ak):10.0f} "
                 f"{(f'{100 * tot:+6.2f} ± {100 * hw:5.2f}' if k else '     ref     '):>15s} "
                 f"{sum(x['stores'] == 0 for x in ak):3d} {st.mean(x['stores'] for x in ak):5.2f} "
                 f"{st.mean(x['cust'] for x in ak):6.1f} {st.mean(x['spend'] for x in ak):7.0f} "
                 f"{sum(x['stores'] == 1 and x['after'] > 0 for x in ak):4d} "
-                f"{sum(x['stores'] == 1 for x in ak):4d} {sum(x['before'] > 0 and x['stores'] > 0 for x in ak):4d}  {ctr}")
+                f"{sum(x['stores'] == 1 for x in ak):4d} {sum(x['before'] > 0 and x['stores'] > 0 for x in ak):4d} "
+                f"{sum(x['cheapwin'] for x in ak):4d}  {ctr}")
 
     print("\nvariants: " + "  ".join(f"v{i}={v}" for i, v in enumerate(variants)))
     print(f"games={a.games} seed={a.seed} ticks={a.ticks} cheap<={a.cheap} extra='{a.extra}'")
-    hdr = (f"{'cell':34s} var    n      score   total% ± 95%   dnq stores   cust   spend  1st  one  0th  counters")
+    hdr = (f"{'cell':34s} var    n      score   total% ± 95%   dnq stores   cust   spend  1st  one  0th  c15k  counters")
     pooled: dict[tuple[int, int], dict[int, list[float]]] = defaultdict(lambda: defaultdict(list))
     base: dict[tuple[int, int], dict[int, list[float]]] = defaultdict(lambda: defaultdict(list))
     agg = defaultdict(lambda: {"dnq": 0, "slot2": 0, "n": 0})

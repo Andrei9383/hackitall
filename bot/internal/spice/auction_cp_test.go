@@ -31,7 +31,7 @@ func TestCPDefaultsOff(t *testing.T) {
 			t.Errorf("%s must be refused", bad)
 		}
 	}
-	for _, f := range []string{"c135-cp.json", "c135-cp-lift75.json"} {
+	for _, f := range []string{"c135-cp.json", "c135-cp-lift75.json", "c135-all.json"} {
 		if q := parseFile(t, "../../params/"+f); q.CheapPartnerFrac <= 0 {
 			t.Errorf("%s: cheapPartnerFrac %.2f", f, q.CheapPartnerFrac)
 		}
