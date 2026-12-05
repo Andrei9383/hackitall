@@ -350,7 +350,9 @@ type Params struct {
 	// Scarce = the drills' total capacity is below what the served population buys at the monopoly price over
 	// the clearing drill's cost ((R + pc) / 2); or the cheap capacity is a sliver whose loss costs more than the
 	// margin left: the clearing drill is further above the cheapest drill than below the reservation price
-	// (pc - min > R - pc). Defaults: the premiums before card #95 (bot/params/c95-pre.json, tick 0 apart).
+	// (pc - min > R - pc). Scarce* defaults: the premiums before card #95 (bot/params/c95-pre.json, tick 0 apart).
+	// On by default since card #101 (fires on starved and avg-trap-low only among the 84 suite maps; finals40,
+	// likely and the 21 gauntlet rooms play exactly as without it): team/reports/2026-12-05-101-premium-switch.md.
 	PremSwitch         bool  `json:"premSwitch"`
 	ScarceOfferPremium int64 `json:"scarceOfferPremium"`
 	ScarceBusyPremium  int64 `json:"scarceBusyPremium"`
@@ -479,7 +481,7 @@ func DefaultParams() Params {
 		CostPremium:  1,
 		PremEvidence: false,
 
-		PremSwitch:         false,
+		PremSwitch:         true,
 		ScarceOfferPremium: 1,
 		ScarceBusyPremium:  2,
 		ScarceMaxPremium:   6,

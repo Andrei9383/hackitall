@@ -6,12 +6,16 @@ import (
 	"hackitall/bot/internal/core"
 )
 
-// Card #101: the switch is off by default (the defaults are #95's premiums: no flat premium, learned at most +2);
-// on a flagged map the pre-#95 premiums apply.
+// Card #101: the switch is on by default; off a flagged map the premiums are #95's (no flat premium, learned at most
+// +2), on one the pre-#95 premiums apply.
 func TestPremSwitchDefaults(t *testing.T) {
 	p := DefaultParams()
-	if p.PremSwitch {
-		t.Fatalf("premSwitch must be off by default: %+v", p)
+	if !p.PremSwitch {
+		t.Fatalf("premSwitch must be on by default: %+v", p)
+	}
+	if p.OfferPremium != 0 || p.BusyPremium != 0 || p.MaxPremium != 2 {
+		t.Fatalf("off a flagged map the premiums are #95's (0, 0, 2): %d %d %d", p.OfferPremium, p.BusyPremium,
+			p.MaxPremium)
 	}
 	if p.ScarceOfferPremium != 1 || p.ScarceBusyPremium != 2 || p.ScarceMaxPremium != 6 {
 		t.Fatalf("scarce premiums must be the pre-#95 ones (1, 2, 6): %d %d %d", p.ScarceOfferPremium,
@@ -95,7 +99,7 @@ func TestPremSwitch(t *testing.T) {
 
 // Without the flag nothing is decided or reported, whatever the map.
 func TestPremSwitchOffNoEffect(t *testing.T) {
-	s := mustNew(t, "")
+	s := mustNew(t, `{"premSwitch":false}`)
 	o := starvedWorld()
 	o.Tick = 0
 	s.Act(o)
@@ -107,8 +111,8 @@ func TestPremSwitchOffNoEffect(t *testing.T) {
 			t.Fatalf("switch report key %s with the flag off", k)
 		}
 	}
-	// With the flag the first supply call decides it.
-	f := mustNew(t, `{"premSwitch":true}`)
+	// With the flag (the default) the first supply call decides it.
+	f := mustNew(t, "")
 	o = starvedWorld()
 	o.Tick = 0
 	f.Act(o)
