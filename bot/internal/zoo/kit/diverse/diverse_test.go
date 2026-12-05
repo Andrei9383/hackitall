@@ -208,3 +208,16 @@ func TestSetShares(t *testing.T) {
 		}
 	}
 }
+
+func TestBasesOverride(t *testing.T) {
+	rng := rand.New(rand.NewSource(3))
+	out, err := diverse.Jitter("covaliu-snipermax", nil, rng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]float64
+	_ = json.Unmarshal(out, &m)
+	if m["ShareBase"] < 2.0*0.85-1e-9 || m["ShareBase"] > 2.0*1.15+1e-9 || m["Alpha"] > 1 || m["Alpha"] < 0.85-1e-9 {
+		t.Fatalf("snipermax not jittered around its preset: %s", out)
+	}
+}

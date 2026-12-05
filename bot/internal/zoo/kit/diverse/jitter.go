@@ -44,27 +44,6 @@ var Knobs = map[string][]Knob{
 		{Key: "TokenFrac", Base: 0.05, Rel: 0.20},
 		{Key: "RatingWeight", Base: 3.08, Rel: 0.10},
 	},
-	// presets that set the knobs themselves (covaliu/params.go presetAggressive, presetConservative, presetMaxWant)
-	"covaliu-agg": {
-		{Key: "ShareBase", Base: 1.45, Rel: 0.15},
-		{Key: "Alpha", Base: 0.9, Rel: 0.15, Max: 1},
-		{Key: "LeadShiftMs", Base: 0, Ms: snipe, Signed: true},
-		{Key: "TokenFrac", Base: 0.05, Rel: 0.20},
-		{Key: "RatingWeight", Base: 3.08, Rel: 0.10},
-	},
-	"covaliu-cons": {
-		{Key: "ShareBase", Base: 0.9, Rel: 0.15},
-		{Key: "Alpha", Base: 0.6, Rel: 0.15, Max: 1},
-		{Key: "LeadShiftMs", Base: 0, Ms: snipe, Signed: true},
-		{Key: "TokenFrac", Base: 0.05, Rel: 0.20},
-		{Key: "RatingWeight", Base: 3.08, Rel: 0.10},
-	},
-	"covaliu-maxwant": {
-		{Key: "ShareBase", Base: 1.15, Rel: 0.15},
-		{Key: "Alpha", Base: 1.0, Rel: 0.15, Max: 1},
-		{Key: "LeadShiftMs", Base: 0, Ms: snipe, Signed: true},
-		{Key: "RatingWeight", Base: 3.08, Rel: 0.10},
-	},
 	// gta67 (zoo/gta67 Defaults = their Default() + best.json; auction-v2.json keeps these values)
 	"gta67": {
 		{Key: "BudgetCap", Base: 0.588023, Rel: 0.15, Max: 1},
@@ -133,24 +112,46 @@ var Knobs = map[string][]Knob{
 	},
 }
 
+// Bases: variants whose preset sets some knobs (zoo/covaliu/params.go preset*): their family's knobs with these
+// bases instead.
+var Bases = map[string]map[string]float64{
+	"covaliu-agg":        {"ShareBase": 1.45, "Alpha": 0.9},
+	"covaliu-cons":       {"ShareBase": 0.9, "Alpha": 0.6},
+	"covaliu-maxwant":    {"Alpha": 1.0},
+	"covaliu-snipermax":  {"ShareBase": 2.0, "Alpha": 1.0},
+	"covaliu-opengreedy": {"Alpha": 1.0, "RatingWeight": 0.3},
+	"covaliu-twofast":    {"Alpha": 0.95},
+}
+
 // Nested: wrappers whose inner strategy's params sit under a key; the inner strategy's knobs apply there.
 // faulty-* wrap vanilla-gemini-v3 (zoo/faulty DefaultInner) under "params".
 var Nested = map[string]struct{ Key, Inner string }{
 	"faulty": {"params", "vanilla-gemini-v3"},
 }
 
-// knobsFor: the knobs of a strategy name (exact key, else the longest "key-" prefix).
+// knobsFor: the knobs of a strategy name (exact key, else the longest "key-" prefix), with its Bases.
 func knobsFor(name string) []Knob {
-	if k, ok := Knobs[name]; ok {
-		return k
+	ks, ok := Knobs[name]
+	if !ok {
+		best := ""
+		for k := range Knobs {
+			if strings.HasPrefix(name, k+"-") && len(k) > len(best) {
+				best = k
+			}
+		}
+		ks = Knobs[best]
 	}
-	best := ""
-	for k := range Knobs {
-		if strings.HasPrefix(name, k+"-") && len(k) > len(best) {
-			best = k
+	over := Bases[name]
+	if len(over) == 0 {
+		return ks
+	}
+	out := append([]Knob(nil), ks...)
+	for i := range out {
+		if b, ok := over[out[i].Key]; ok {
+			out[i].Base = b
 		}
 	}
-	return Knobs[best]
+	return out
 }
 
 func nestedFor(name string) (key, inner string, ok bool) {

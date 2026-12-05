@@ -79,7 +79,7 @@ type Cand struct {
 
 // Pool: every (strategy, params) pair a diverse room may seat, at most once per game.
 var Pool = []Cand{
-	// real-rival ports (~30 %): covaliu (cards #75/#89) and its likely Sunday variants, gta67 v1/v2 (#76/#88),
+	// real-rival ports (~30 %): covaliu (cards #75/#89/#103) and its likely Sunday variants, gta67 v1/v2 (#76/#88),
 	// rusher (#99); ra7van (#102) is picked up when it is registered.
 	{Rival, "covaliu", 2},
 	{Rival, "covaliu-notoken", 1},
@@ -91,6 +91,12 @@ var Pool = []Cand{
 	{Rival, "covaliu-zone", 0.5},
 	{Rival, "covaliu-maxwant", 0.5},
 	{Rival, "covaliu-late", 0.5},
+	{Rival, "covaliu-13e4", 1},        // their 13e49ff default (card #89); covaliu = c4d3c06 since #103
+	{Rival, "covaliu-open2", 1},       // #103: OpenOnly on the new default
+	{Rival, "covaliu-hard", 0.5},      // #103 archetypes
+	{Rival, "covaliu-snipermax", 0.5}, //
+	{Rival, "covaliu-opengreedy", 0.5},
+	{Rival, "covaliu-twofast", 0.5},
 	{Rival, "covaliu@params/zoo/covaliu-p1.json", 0.5},
 	{Rival, "covaliu@params/zoo/covaliu-p2.json", 0.5},
 	{Rival, "gta67", 1},
