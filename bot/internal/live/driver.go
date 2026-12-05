@@ -553,6 +553,7 @@ func (d *Driver) fastPlaying(ctx context.Context, why string) {
 	slog.Info("PLAYING: tick 0 (fast)", "why", why, "stores", d.w.MyStoreIDs(), "balance", d.w.Balance)
 	d.log.Write("driver", "tick0-fast", map[string]any{"why": why, "stores": d.w.MyStoreIDs(), "balance": d.w.Balance,
 		"maxDur": d.w.Set.MaxContractDur})
+	d.reportBids()
 	d.startBgRefresh(ctx)
 	if d.w.Set.MaxContractDur > 0 { // known already (the operator's --ticks hint)
 		d.fastCall(ctx)
@@ -712,7 +713,9 @@ func (d *Driver) applyBgRefresh(ctx context.Context, b *bgRefresh) {
 		d.supApplied = b.seq
 		d.w.ApplySuppliers(b.ss)
 		d.log.Write("rest", "suppliers", b.ss)
+		d.syncProduct(b.ss)
 	}
+	d.noteSettings(b.gs, b.ss, b.ssErr == nil)
 	if b.lbErr == nil {
 		d.w.ApplyLeaderboard(b.lb)
 	}
