@@ -103,5 +103,9 @@
 
   "highPenGuard": true,
   "slot1BudgetGuard": true,
-  "rankAwarePart": true
+  "rankAwarePart": true,
+
+  "ladderPrice": 0,
+  "ladderOrders": 48,
+  "rivalCond": 0
 }

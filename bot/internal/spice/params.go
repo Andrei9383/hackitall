@@ -284,6 +284,18 @@ type Params struct {
 	// Scale unseen-rival participation in v2Amount by store rank (high on top remaining stores, low on
 	// mediocre stores) so we don't shade away top stores to unseen snipers.
 	RankAwarePart bool `json:"rankAwarePart"`
+
+	// ---- card #78: price of the stores still for sale (auction_ladder.go) ----
+
+	// LadderPrice: 0 = auction v2 (every alternative at its top predicted bid now); 1 = depletion ladder in value
+	// order (each predicted winner loses a slot and its bid); 2 = the ladder over LadderOrders random sale orders.
+	LadderPrice  int `json:"ladderPrice"`
+	LadderOrders int `json:"ladderOrders"`
+	// RivalCond: 0 = auction v2's rival bid; 1 = conditioned on the rival's store count; 2 = the room's top bid
+	// fitted on customers (log-log), the same for every rival; 3 = a share of the rival's cash (the room's median
+	// share for winners with its store count); 4 = inflation: the room's price per customer x rivals' cash / the
+	// customers still for sale, calibrated on the rounds closed.
+	RivalCond int `json:"rivalCond"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -399,6 +411,8 @@ func DefaultParams() Params {
 		HighPenGuard:     true,
 		Slot1BudgetGuard: true,
 		RankAwarePart:    true,
+
+		LadderOrders: 48,
 	}
 }
 
@@ -434,7 +448,8 @@ func (p Params) validate() error {
 		p.HiddenTargetMs < 0, p.HiddenTargetMs > 2000, p.AuctionHorizon <= 0, p.SealedBidSigma <= 0,
 		p.WinProbPrior <= 0, p.WinProbPrior > 1,
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
-		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight):
+		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
+		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 4:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

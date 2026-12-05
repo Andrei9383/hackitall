@@ -650,6 +650,11 @@ func (s *Spice) v2Rivals(o *core.Obs, ix *index, v *auctionView, st *core.Store,
 			cash = float64(t.Balance)
 		}
 		rb := rivalBid{name: t.Name, cash: cash}
+		if b, seen, ok := s.ladderRivalBid(t, w.ppc[t.Name], room, q); ok { // card #78 C2
+			rb.bid, rb.seen = math.Min(b, cash), seen
+			out = append(out, rb)
+			continue
+		}
 		switch own := w.ppc[t.Name]; {
 		case len(own) > 0 && q > 0:
 			rb.bid, rb.seen = median(own)*q, true
@@ -709,7 +714,10 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 			continue // a guaranteed leftover: the minimum bid
 		}
 		a.w = 1 // full opportunity cost of the reference alternative (no uncancelled H*pi leakage)
-		if rs := s.v2Rivals(o, ix, v, a.st, H, a.pi); len(rs) > 0 {
+
+		if p, ok := s.ladderAltPrice(o, ix, v, a.st); ok {
+			a.price = math.Max(minBid, p) // card #78 C1
+		} else if rs := s.v2Rivals(o, ix, v, a.st, H, a.pi); len(rs) > 0 {
 			a.price = math.Max(minBid, rs[0].bid)
 		}
 	}
