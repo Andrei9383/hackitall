@@ -329,6 +329,15 @@ type Params struct {
 	// before bids its own median share of the cash it holds (learned from closed rounds), else auction v2's;
 	// 7 = 3 for rivals seen leading or winning a round, auction v2's bid for the others.
 	RivalCond int `json:"rivalCond"`
+	// LadderFitFloor > 0 (card #113): the room fit of RivalCond 2 (log price on log customers) leaves out the wins
+	// whose price per customer is below LadderFitFloor x the upper quartile of the rivals' prices per customer:
+	// stores nobody contested (taken at about the minimum bid) say nothing about what a contest for a store costs,
+	// and in log space one 4-coin win pulls the fit down as hard as a 40k one holds it up. With fewer than 4 wins
+	// left the fit is not used (auction v2's bid applies). 0 = every win above 1 coin, as before.
+	// LadderFitScope: where that fit applies: 0 = everywhere, 1 = the decisive bid only (v2Rivals, so v2Amount's
+	// win probability), 2 = the ladder walk only (the alternatives' prices, so the cap).
+	LadderFitFloor float64 `json:"ladderFitFloor"`
+	LadderFitScope int     `json:"ladderFitScope"`
 
 	// ---- supply premiums (card #95) ----
 
@@ -554,6 +563,7 @@ func (p Params) validate() error {
 		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
 		p.RewardScalePrior < 0, p.NoSaleDescentAfter < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0,
 		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7,
+		p.LadderFitFloor < 0, p.LadderFitFloor >= 1, math.IsNaN(p.LadderFitFloor), p.LadderFitScope < 0, p.LadderFitScope > 2,
 		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
 		math.IsNaN(p.TopLiftFrac):
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)

@@ -185,7 +185,7 @@ func TestFitPhase(t *testing.T) {
 		ld.wins = append(ld.wins, ladderWin{stores: 0, q: 100 + 10*float64(i%3),
 			price: 20_000 * math.Exp(-1.5*ph) * (1 + 0.1*float64(i%3)), cash: 100_000, phase: ph})
 	}
-	if st := ld.stats(); !st.phOK || st.phC > -1 {
+	if st := ld.stats(0); !st.phOK || st.phC > -1 {
 		t.Fatalf("phase effect not found: %+v", st)
 	}
 }
