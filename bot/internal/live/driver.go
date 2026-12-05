@@ -737,7 +737,7 @@ func (d *Driver) calibrate(a *client.AuctionEvent, recv time.Time) {
 	}
 	if d.clock.ObserveRoundOpen(a.EndsAtEpochMs, d.w.Set.RoundSeconds, recv) {
 		d.log.Write("driver", "clock-open", map[string]int64{"round": a.RoundId, "offset": d.clock.Offset(),
-			"unc": d.clock.Uncertainty(), "rtt": d.clock.RTT()})
+			"unc": d.clock.Uncertainty(), "rtt": d.clock.RTT(), "clamp": d.clock.LastOpenClamp()})
 	}
 }
 

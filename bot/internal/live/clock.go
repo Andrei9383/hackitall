@@ -21,6 +21,8 @@ type Clock struct {
 	samples int
 
 	opens []int64 // offsets measured at round openings, most recent last (at most maxOpenSamples)
+
+	lastClamp int64 // ms the last round-open sample was moved into the Date-header bounds (card #65)
 }
 
 const (
@@ -66,6 +68,11 @@ func (c *Clock) Observe(sentMs, recvMs int64, date time.Time) {
 // The caller must only pass the first OPEN event of a round that opened just now (right after the previous
 // round's CLOSED event): a round seen for the first time after a reconnect may have been open for seconds.
 // It reports whether the sample was used.
+//
+// The sample is clamped to the Date-header bounds [lo, hi] (card #65): they hold the true offset whatever the
+// delays, while the round-open sample assumes the OPEN event took RTT/2 to reach us. A stream that arrives
+// late by a constant D (a proxy that buffers it, a slow relay) would otherwise move every sample, and the
+// median, D too low: every snipe D late. Offset clamps the median to the latest (narrowest) bounds as well.
 func (c *Clock) ObserveRoundOpen(endsAtMs int64, roundSeconds int, localRecv time.Time) bool {
 	if endsAtMs <= 0 || roundSeconds <= 0 || localRecv.IsZero() {
 		return false
@@ -78,11 +85,14 @@ func (c *Clock) ObserveRoundOpen(endsAtMs int64, roundSeconds int, localRecv tim
 		oneWay = c.rttMs / 2
 	}
 	off := start + openBroadcastLagMs + oneWay - localRecv.UnixMilli()
+	c.lastClamp = 0
 	if c.have {
 		mid := (c.lo + c.hi) / 2
 		if off-mid > maxOpenDisagreeMs+(c.hi-c.lo)/2 || mid-off > maxOpenDisagreeMs+(c.hi-c.lo)/2 {
 			return false
 		}
+		clamped := min(max(off, c.lo), c.hi)
+		c.lastClamp, off = clamped-off, clamped
 	}
 	c.opens = append(c.opens, off)
 	if len(c.opens) > maxOpenSamples {
@@ -92,17 +102,29 @@ func (c *Clock) ObserveRoundOpen(endsAtMs int64, roundSeconds int, localRecv tim
 }
 
 // Offset is the estimated server - local clock, in ms (0 until a response arrived): the median of the recent
-// round openings when there are some, else the middle of the Date-header interval.
+// round openings (within the Date-header interval) when there are some, else the middle of that interval.
 func (c *Clock) Offset() int64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.opens) > 0 {
-		return median(c.opens)
+		m := median(c.opens)
+		if c.have {
+			m = min(max(m, c.lo), c.hi)
+		}
+		return m
 	}
 	if !c.have {
 		return 0
 	}
 	return (c.lo + c.hi) / 2
+}
+
+// LastOpenClamp is how far (ms) the last round-open sample was moved into the Date-header bounds: positive =
+// the stream arrived later than RTT/2 after the opening (proxy buffering), negative = earlier.
+func (c *Clock) LastOpenClamp() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lastClamp
 }
 
 // Uncertainty is the half-width of the offset interval (with round openings: the spread of their samples,
