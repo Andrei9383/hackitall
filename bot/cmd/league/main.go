@@ -79,9 +79,16 @@ func main() {
 	workers := flag.Int("workers", 0, "parallel games (default $LAB_CPUS, else all cores)")
 	out := flag.String("out", "", "write one JSON line per game to this file")
 	only := flag.Int("only", -1, "play only game i of the run (seed+i, its map and seating): replays one game of a report")
+	listStrategies := flag.Bool("list-strategies", false, "print every registered strategy name, one per line, and exit")
 	var sets multi
 	flag.Var(&sets, "set", "game setting override, repeatable: name=value with the names of POST /admin/game/init")
 	flag.Parse()
+	if *listStrategies {
+		for _, n := range core.Names() {
+			fmt.Println(n)
+		}
+		return
+	}
 	switch *preset {
 	case "":
 	case "arena":

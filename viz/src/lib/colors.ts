@@ -1,6 +1,6 @@
 // Colour follows the strategy, never its rank (dataviz rule): a fixed slot per strategy family, everyone else grey.
 // Slots are the validated categorical palette, dark-surface steps, in its CVD-safe order: us first, then the four
-// rivals that matter most (the bots other teams' agents would write). The 9th+ strategy folds into "others".
+// rivals that matter most (the bots other teams' agents would write), their v3s last. The 9th+ strategy folds into "others".
 
 export const PALETTE = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263']
 export const OTHER = '#6b6f76'
@@ -12,6 +12,8 @@ const FIXED: [RegExp, number][] = [
   [/^vanilla-gemini$/, 3],
   [/^vanilla-opus$/, 4],
   [/^spice@/, 5], // spice with a parameter file (tuned variants)
+  [/^vanilla-gemini-v3/, 6],
+  [/^vanilla-opus-v3/, 7],
 ]
 
 export function base(strategy: string) {
@@ -40,6 +42,8 @@ export const LEGEND: { label: string; color: string }[] = [
   { label: 'vanilla-gemini', color: PALETTE[3] },
   { label: 'vanilla-opus', color: PALETTE[4] },
   { label: 'spice@params (tuned)', color: PALETTE[5] },
+  { label: 'vanilla-gemini-v3', color: PALETTE[6] },
+  { label: 'vanilla-opus-v3', color: PALETTE[7] },
   { label: 'everyone else', color: OTHER },
 ]
 
