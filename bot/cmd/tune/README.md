@@ -37,6 +37,18 @@ Flags: `--help`.
   a paired table base→chosen per room and per axis (mix, preset, T, held-out vs training maps), and
   `TUNED_PARAMS {…}` (save it as `bot/params/tuned-<label>.json`).
 
+## Other strategies and room comparisons (card #123)
+
+- `--strategy rusher --space tune/steer/space-rusher.json --base tune/steer/base-rusher.json --room r.json`: tune
+  any registered strategy as "us". `--objective score` (the default for non-spice strategies) = its own mean
+  total score: the best response of a rival family to a room.
+- `--compare a.json+b.json+… --watch rusher [--heldout 768 --seed 7]`: play `--base` (spice by default) in each
+  room file on the same held-out episodes. The files differ only in opponents, which is checked. Prints our paired
+  total-score differences with 95 % CIs, the watched rival's score, DNQ and rank, and `COMPARE_EPISODES` lines
+  for re-analysis (`bot/tune/steer/analyze.py`). `+` separates files because lab grid values can't hold commas.
+  Globs work locally.
+- Rooms and params of the steering test: `bot/tune/steer/` (report `team/reports/2026-12-05-steering.md`).
+
 ## Budget (finals rooms)
 
 Measured on card #37 (tune#3074, #3075): **10–11 games/s** on the lab's 16-core tune machines (server-1 9.9,
