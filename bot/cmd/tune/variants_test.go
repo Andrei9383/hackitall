@@ -35,7 +35,7 @@ func TestParseVariants(t *testing.T) {
 	base := readJSONMap("params/default.json")
 	dir := t.TempDir()
 	p := filepath.Join(dir, "lad.json")
-	if err := os.WriteFile(p, []byte(`{"ladderPrice": 2, "rivalCond": 2}`), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte(`{"ladderPrice": 1, "rivalCond": 1}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	vs, err := parseVariants("base+x="+p, base)
@@ -45,7 +45,7 @@ func TestParseVariants(t *testing.T) {
 	if len(vs) != 2 || vs[0].label != "base" || vs[1].label != "x" {
 		t.Fatalf("labels: %+v", vs)
 	}
-	if vs[1].params["ladderPrice"] != 2.0 || vs[0].params["ladderPrice"] == 2.0 || vs[1].params["alpha"] != base["alpha"] {
+	if vs[1].params["ladderPrice"] != 1.0 || vs[0].params["ladderPrice"] == 1.0 || vs[1].params["alpha"] != base["alpha"] {
 		t.Fatalf("overlay: base %v, x %v", vs[0].params["ladderPrice"], vs[1].params["ladderPrice"])
 	}
 	if _, err := parseVariants("base", base); err == nil {
