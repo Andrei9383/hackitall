@@ -382,6 +382,9 @@ func (s *supply) opening(prices map[int64]int64) {
 	if c := costOf(durations); c > 0 {
 		scale = math.Min(1, avail/c)
 	}
+	if scale < 1.0 && s.p.OpeningCashFloorDuration > 0 { // v3: cash-limited opening, a lower contract floor
+		dFloor = min(X, max(s.p.LadderMinDuration, s.p.OpeningCashFloorDuration))
+	}
 	if scale < 1.0 {
 		mx := 0
 		for _, d := range durations {
