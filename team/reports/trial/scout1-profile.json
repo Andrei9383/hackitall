@@ -1,0 +1,4311 @@
+{
+ "engine": {
+  "game": "Game 4 - Standard 24",
+  "game_id": 12,
+  "map_id": 8,
+  "ticks": 500,
+  "tick_ms": 2000,
+  "round_s": 10,
+  "max_stores": 2,
+  "duration_cap": 50,
+  "n_stores": 24,
+  "n_zones": 8,
+  "n_suppliers": 7,
+  "supplier_prices": [
+   18,
+   20,
+   23,
+   24,
+   25,
+   26,
+   26
+  ],
+  "supplier_capacity_total": 7410,
+  "shelf_total": 12200,
+  "population_total": 3950,
+  "state_zones_have_storeIds": true,
+  "map_has_geometry": true,
+  "n_rounds": 24,
+  "unsold_stores": 5,
+  "round_dur_ms_med": 10000.0,
+  "gap_between_rounds_ms_med": 249,
+  "gap_between_rounds_ms_max": 501,
+  "auction_total_s": 245.3,
+  "sequence_corr_store_id": -0.08,
+  "sequence_corr_shelf": -0.05,
+  "tick_gap_ms_med": 2000,
+  "tick_gap_ms_p05": 547,
+  "tick_gap_ms_p95": 3458,
+  "tick_gaps_lt_half": 32,
+  "tick_gaps_gt_1_5": 32,
+  "playing_wall_s": 998.1,
+  "phase_lines": [
+   "game auction started: id=12 name=Game 4 - Standard 24 teams=12",
+   "all auction rounds closed; phase=PLAYING reason=auctions_complete",
+   "game phase=PLAYING -> FINISHED id=12 tick=500 reason=time_expired"
+  ],
+  "tz_offset_ms": -7200000
+ },
+ "standings": [
+  [
+   1,
+   "Andrei 3",
+   3224146,
+   3208907,
+   6762709,
+   4500,
+   10739,
+   1
+  ],
+  [
+   2,
+   "Diana 1",
+   3070902,
+   3067482,
+   8765815,
+   3420,
+   0,
+   2
+  ],
+  [
+   3,
+   "Moto 2",
+   2406070,
+   2379713,
+   6748251,
+   16020,
+   10337,
+   2
+  ],
+  [
+   4,
+   "Wildcard 2",
+   2363072,
+   2359670,
+   6962979,
+   3402,
+   0,
+   2
+  ],
+  [
+   5,
+   "Moto 1",
+   1837689,
+   1832089,
+   4332008,
+   54,
+   5546,
+   2
+  ],
+  [
+   6,
+   "Diana 2",
+   1727770,
+   1725736,
+   4271019,
+   2034,
+   0,
+   2
+  ],
+  [
+   7,
+   "Andrei 1",
+   1710990,
+   1700744,
+   3583237,
+   4086,
+   6160,
+   1
+  ],
+  [
+   8,
+   "ioan 1",
+   1362655,
+   1361665,
+   2715926,
+   990,
+   0,
+   2
+  ],
+  [
+   9,
+   "Yolooo 1",
+   1183226,
+   1178438,
+   3165224,
+   4788,
+   0,
+   2
+  ],
+  [
+   10,
+   "Andrei 2",
+   847148,
+   842845,
+   1664854,
+   1764,
+   2539,
+   1
+  ],
+  [
+   11,
+   "EduardNita 1",
+   200404,
+   194566,
+   413056,
+   0,
+   5838,
+   2
+  ],
+  [
+   12,
+   "Wildcard 1",
+   100000,
+   100000,
+   0,
+   0,
+   0,
+   0
+  ]
+ ],
+ "rounds": [
+  {
+   "seq": 1,
+   "store_id": 269,
+   "store": "Highdune Water Market",
+   "shelf": 590,
+   "shelf_rank": 4,
+   "pop_share": 147.5,
+   "pop_rank": 10,
+   "zones": [
+    "Sunwake Cistern"
+   ],
+   "winner": "Andrei 2",
+   "price": 55888,
+   "n_bids": 12,
+   "n_bidders": 3,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 2,
+   "store_id": 271,
+   "store": "Sandfire Trade Depot",
+   "shelf": 570,
+   "shelf_rank": 12,
+   "pop_share": 227.5,
+   "pop_rank": 6,
+   "zones": [
+    "Flint Refuge",
+    "Dustveil Steps"
+   ],
+   "winner": "Moto 1",
+   "price": 64351,
+   "n_bids": 7,
+   "n_bidders": 7,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 3,
+   "store_id": 276,
+   "store": "Juniper Provision House",
+   "shelf": 590,
+   "shelf_rank": 4,
+   "pop_share": 300.8,
+   "pop_rank": 1,
+   "zones": [
+    "Indigo Gap",
+    "Lantern Plateau"
+   ],
+   "winner": "Diana 1",
+   "price": 66343,
+   "n_bids": 16,
+   "n_bidders": 8,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 4,
+   "store_id": 260,
+   "store": "Gazelle Spice Vault",
+   "shelf": 340,
+   "shelf_rank": 22,
+   "pop_share": 85.0,
+   "pop_rank": 22,
+   "zones": [
+    "Dustveil Steps"
+   ],
+   "winner": "Yolooo 1",
+   "price": 6000,
+   "n_bids": 2,
+   "n_bidders": 2,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 5,
+   "store_id": 268,
+   "store": "Ginger Water Market",
+   "shelf": 570,
+   "shelf_rank": 12,
+   "pop_share": 142.5,
+   "pop_rank": 15,
+   "zones": [
+    "Flint Refuge"
+   ],
+   "winner": "Diana 1",
+   "price": 12136,
+   "n_bids": 4,
+   "n_bidders": 4,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 6,
+   "store_id": 259,
+   "store": "Mesa Salt Shop 2",
+   "shelf": 340,
+   "shelf_rank": 22,
+   "pop_share": 85.0,
+   "pop_rank": 22,
+   "zones": [
+    "Dustveil Steps"
+   ],
+   "winner": "Yolooo 1",
+   "price": 6000,
+   "n_bids": 2,
+   "n_bidders": 2,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 7,
+   "store_id": 254,
+   "store": "Yucca Storehouse",
+   "shelf": 590,
+   "shelf_rank": 4,
+   "pop_share": 147.5,
+   "pop_rank": 10,
+   "zones": [
+    "Sunwake Cistern"
+   ],
+   "winner": "Diana 2",
+   "price": 8556,
+   "n_bids": 2,
+   "n_bidders": 2,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 8,
+   "store_id": 262,
+   "store": "Smuggler Exchange",
+   "shelf": 610,
+   "shelf_rank": 1,
+   "pop_share": 295.8,
+   "pop_rank": 2,
+   "zones": [
+    "Storm Terrace",
+    "Mirage Dunes"
+   ],
+   "winner": "Moto 2",
+   "price": 81795,
+   "n_bids": 12,
+   "n_bidders": 4,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 9,
+   "store_id": 257,
+   "store": "Ironwood Caravan Market",
+   "shelf": 420,
+   "shelf_rank": 17,
+   "pop_share": 105.0,
+   "pop_rank": 17,
+   "zones": [
+    "Hoopoe Wash"
+   ],
+   "winner": "Diana 2",
+   "price": 2824,
+   "n_bids": 3,
+   "n_bidders": 3,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 10,
+   "store_id": 265,
+   "store": "Lizard Exchange",
+   "shelf": 590,
+   "shelf_rank": 4,
+   "pop_share": 147.5,
+   "pop_rank": 10,
+   "zones": [
+    "Indigo Gap"
+   ],
+   "winner": "Wildcard 2",
+   "price": 10004,
+   "n_bids": 4,
+   "n_bidders": 3,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 11,
+   "store_id": 261,
+   "store": "Nomad Bazaar",
+   "shelf": 590,
+   "shelf_rank": 4,
+   "pop_share": 252.5,
+   "pop_rank": 5,
+   "zones": [
+    "Sunwake Cistern",
+    "Hoopoe Wash"
+   ],
+   "winner": "Andrei 1",
+   "price": 30732,
+   "n_bids": 3,
+   "n_bidders": 2,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 12,
+   "store_id": 270,
+   "store": "Fig Trading Post",
+   "shelf": 370,
+   "shelf_rank": 20,
+   "pop_share": 92.5,
+   "pop_rank": 20,
+   "zones": [
+    "Mirage Dunes"
+   ],
+   "winner": "EduardNita 1",
+   "price": 4401,
+   "n_bids": 3,
+   "n_bidders": 2,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 13,
+   "store_id": 267,
+   "store": "Tinker Market Hall 2",
+   "shelf": 590,
+   "shelf_rank": 4,
+   "pop_share": 147.5,
+   "pop_rank": 10,
+   "zones": [
+    "Indigo Gap"
+   ],
+   "winner": "ioan 1",
+   "price": 7068,
+   "n_bids": 2,
+   "n_bidders": 2,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 14,
+   "store_id": 273,
+   "store": "Longshadow Supply Counter",
+   "shelf": 370,
+   "shelf_rank": 20,
+   "pop_share": 92.5,
+   "pop_rank": 20,
+   "zones": [
+    "Mirage Dunes"
+   ],
+   "winner": "EduardNita 1",
+   "price": 4009,
+   "n_bids": 1,
+   "n_bidders": 1,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 15,
+   "store_id": 266,
+   "store": "Nomad Exchange",
+   "shelf": 590,
+   "shelf_rank": 4,
+   "pop_share": 147.5,
+   "pop_rank": 10,
+   "zones": [
+    "Sunwake Cistern"
+   ],
+   "winner": "Moto 2",
+   "price": 3658,
+   "n_bids": 2,
+   "n_bidders": 2,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 16,
+   "store_id": 253,
+   "store": "Dustveil Waystation",
+   "shelf": 460,
+   "shelf_rank": 15,
+   "pop_share": 153.3,
+   "pop_rank": 8,
+   "zones": [
+    "Lantern Plateau"
+   ],
+   "winner": "ioan 1",
+   "price": 3930,
+   "n_bids": 1,
+   "n_bidders": 1,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 17,
+   "store_id": 264,
+   "store": "Cinder Supply Counter 2",
+   "shelf": 570,
+   "shelf_rank": 12,
+   "pop_share": 142.5,
+   "pop_rank": 15,
+   "zones": [
+    "Flint Refuge"
+   ],
+   "winner": null,
+   "price": null,
+   "n_bids": 0,
+   "n_bidders": 0,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 18,
+   "store_id": 255,
+   "store": "Eastgate Night Market",
+   "shelf": 420,
+   "shelf_rank": 17,
+   "pop_share": 105.0,
+   "pop_rank": 17,
+   "zones": [
+    "Hoopoe Wash"
+   ],
+   "winner": "Moto 1",
+   "price": 2917,
+   "n_bids": 1,
+   "n_bidders": 1,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 19,
+   "store_id": 274,
+   "store": "Mesquite Night Market",
+   "shelf": 340,
+   "shelf_rank": 22,
+   "pop_share": 85.0,
+   "pop_rank": 22,
+   "zones": [
+    "Dustveil Steps"
+   ],
+   "winner": null,
+   "price": null,
+   "n_bids": 0,
+   "n_bidders": 0,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 20,
+   "store_id": 256,
+   "store": "Camel Caravan Market",
+   "shelf": 460,
+   "shelf_rank": 15,
+   "pop_share": 153.3,
+   "pop_rank": 8,
+   "zones": [
+    "Lantern Plateau"
+   ],
+   "winner": null,
+   "price": null,
+   "n_bids": 0,
+   "n_bidders": 0,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 21,
+   "store_id": 275,
+   "store": "Pilgrim Spice Vault",
+   "shelf": 610,
+   "shelf_rank": 1,
+   "pop_share": 203.3,
+   "pop_rank": 7,
+   "zones": [
+    "Storm Terrace"
+   ],
+   "winner": null,
+   "price": null,
+   "n_bids": 0,
+   "n_bidders": 0,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 22,
+   "store_id": 272,
+   "store": "Sandfire Exchange 2",
+   "shelf": 420,
+   "shelf_rank": 17,
+   "pop_share": 105.0,
+   "pop_rank": 17,
+   "zones": [
+    "Hoopoe Wash"
+   ],
+   "winner": null,
+   "price": null,
+   "n_bids": 0,
+   "n_bidders": 0,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 23,
+   "store_id": 258,
+   "store": "Ginger Trading Post",
+   "shelf": 610,
+   "shelf_rank": 1,
+   "pop_share": 295.8,
+   "pop_rank": 2,
+   "zones": [
+    "Storm Terrace",
+    "Mirage Dunes"
+   ],
+   "winner": "Andrei 3",
+   "price": 85459,
+   "n_bids": 14,
+   "n_bidders": 4,
+   "dur_ms": 10000
+  },
+  {
+   "seq": 24,
+   "store_id": 263,
+   "store": "Malachite Caravan Market",
+   "shelf": 590,
+   "shelf_rank": 4,
+   "pop_share": 290.0,
+   "pop_rank": 4,
+   "zones": [
+    "Indigo Gap",
+    "Flint Refuge"
+   ],
+   "winner": "Wildcard 2",
+   "price": 65815,
+   "n_bids": 8,
+   "n_bidders": 3,
+   "dur_ms": 10000
+  }
+ ],
+ "houses": {
+  "Diana 1": {
+   "team_id": 1,
+   "display": "Diana 1",
+   "auction": {
+    "n_bids": 3,
+    "rounds_bid": [
+     2,
+     3,
+     5
+    ],
+    "n_rounds_bid": 3,
+    "bids_per_round": 1.0,
+    "store_shelf_rank_med": 12,
+    "store_pop_rank_med": 6,
+    "first_round_bid": 2,
+    "stores_bid": [
+     "Sandfire Trade Depot",
+     "Juniper Provision House",
+     "Ginger Water Market"
+    ],
+    "open_bids": [],
+    "open_bid_med": null,
+    "first_bid_med": 18201,
+    "first_bid_vs_high_med": 1.118,
+    "first_bid_t_from_start_ms_med": 8538,
+    "inc_mode": 1927,
+    "inc_mode_share": 0.33,
+    "inc_med": 3356,
+    "ratio_med": 1.118,
+    "ratio_p25": 1.059,
+    "ratio_p75": 1.382,
+    "pattern": "mixed",
+    "bid_t_end_ms_med": 1462,
+    "last_bid_t_end_ms_med": 1462,
+    "last_bid_t_end_ms_min": 981,
+    "max_bid": 66343,
+    "max_bid_med": 18201,
+    "max_pct_balance": 0.663,
+    "outbid_events": 1,
+    "outbid_answered_share": 0.0,
+    "outbid_reaction_ms_med": null,
+    "attempt_gap_ms_min": null,
+    "attempt_gap_ms_med": null,
+    "bids_after_max_stores": 0,
+    "errors": {},
+    "round_expired_late_ms": [],
+    "wins": [
+     {
+      "seq": 3,
+      "store": "Juniper Provision House",
+      "shelf": 590,
+      "shelf_rank": 4,
+      "pop_share": 300.8,
+      "pop_rank": 1,
+      "price": 66343,
+      "pct_balance": 0.663,
+      "per_shelf_unit": 112.4
+     },
+     {
+      "seq": 5,
+      "store": "Ginger Water Market",
+      "shelf": 570,
+      "shelf_rank": 12,
+      "pop_share": 142.5,
+      "pop_rank": 15,
+      "price": 12136,
+      "pct_balance": 0.361,
+      "per_shelf_unit": 21.3
+     }
+    ]
+   },
+   "supply": {
+    "stores": [
+     "Juniper Provision House",
+     "Ginger Water Market"
+    ],
+    "n_contracts": 260,
+    "status": {
+     "CANCELLED": 241,
+     "EXPIRED": 19
+    },
+    "dur_med": 50.0,
+    "dur_mode": 50,
+    "dur_top": [
+     [
+      50,
+      131
+     ],
+     [
+      10,
+      26
+     ],
+     [
+      12,
+      19
+     ]
+    ],
+    "dur_at_cap_share": 0.5,
+    "dur_cap": 50,
+    "qty_med": 28.0,
+    "qty_top": [
+     [
+      24,
+      13
+     ],
+     [
+      21,
+      12
+     ],
+     [
+      22,
+      9
+     ]
+    ],
+    "qty_per_shelf_med": 0.049,
+    "premium_med": 0.0,
+    "premium_top": [
+     [
+      0,
+      244
+     ],
+     [
+      1,
+      16
+     ]
+    ],
+    "premium_mean": 0.06,
+    "offer_minus_cheapest_med": 5.0,
+    "supplier_rank_top": [
+     [
+      3,
+      133
+     ],
+     [
+      2,
+      59
+     ],
+     [
+      4,
+      56
+     ],
+     [
+      1,
+      12
+     ]
+    ],
+    "n_suppliers_used": 4,
+    "contracts_per_store_tick": 0.26,
+    "max_contracts_one_tick": 4,
+    "queue_delay_med": 1.0,
+    "queue_delay_gt1_share": 0.02,
+    "never_started": 2,
+    "reup_lead_med": 40.0,
+    "reup_lead_p90": 48,
+    "submit_cadence_med": 2.0,
+    "cancels": 241,
+    "cancel_remaining_med": 1,
+    "cancel_last_tick_share": 0.99,
+    "gross_spend": 6026375,
+    "refunds": 306521,
+    "net_contract_spend": 5719854,
+    "first_contract_tick": 0,
+    "last_contract_tick": 489,
+    "contracts_last30": 6,
+    "paid_beyond_end": 0,
+    "sold": 249215,
+    "demanded": 249215,
+    "fill_ratio": 1.0,
+    "stockout_ticks_share": 0.0,
+    "lost_units": 0,
+    "planned_units_per_tick": 249.6,
+    "sold_per_tick": 249.2,
+    "shelf_full_ticks_share": 0.042,
+    "overflow_units": 208,
+    "overflow_cost": 4711,
+    "stock_rebuild_final_minus_actual": [
+     0,
+     0
+    ],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {
+    "price_changes": 114,
+    "changes_per_100_ticks_per_store": 11.4,
+    "warmup_prices_t0_5": [
+     210,
+     56,
+     53,
+     47,
+     43,
+     50,
+     210,
+     57,
+     55,
+     46
+    ],
+    "price_med": 36.0,
+    "price_p10": 28,
+    "price_p90": 44,
+    "markup_vs_cheapest": 2.0,
+    "markup_vs_avg_supplier": 1.556,
+    "price_vs_zone_peers_med": 0.994,
+    "realized_price_med": 36.0,
+    "price_last30_med": 44.0,
+    "price_prev30_med": 44.0,
+    "step_rel_med": 0.034,
+    "up_moves": 68,
+    "down_moves": 44,
+    "up_when_stockout_share": 0.0,
+    "down_when_half_full_share": 0.0,
+    "corr_price_stock": -0.02,
+    "corr_price_rating": 0.36
+   },
+   "rating": {
+    "rating_at": {
+     "1": 3.0,
+     "10": 3.02,
+     "50": 3.31,
+     "100": 3.69,
+     "250": 4.37,
+     "500": 5.0
+    },
+    "rating_final": [
+     5.0,
+     5.0
+    ],
+    "fill_first50": 1.0,
+    "fill_mid": 1.0,
+    "fill_last30": 1.0
+   },
+   "api": {
+    "non2xx": {},
+    "rule_errors": {},
+    "sse": {},
+    "slow": [],
+    "contract_submits": 260,
+    "ticks_with_submits": 204,
+    "submit_latency_ms_med": 251.5,
+    "submit_latency_ms_p10": 192,
+    "submit_latency_ms_p90": 390,
+    "cancels_logged": 241,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 2,
+    "score": 3070902,
+    "balance": 3067482,
+    "revenue": 8765815,
+    "inventory_value": 3420,
+    "contract_refund_value": 0,
+    "stores": 2,
+    "store_spend": 78479,
+    "contract_gross": 6026375,
+    "cancel_refunds": 306521,
+    "gross_margin": 3045961,
+    "identity_residual": 0,
+    "classification": null
+   },
+   "family": "teamA-v2"
+  },
+  "Diana 2": {
+   "team_id": 2,
+   "display": "Diana 2",
+   "auction": {
+    "n_bids": 8,
+    "rounds_bid": [
+     2,
+     3,
+     5,
+     7,
+     8,
+     9
+    ],
+    "n_rounds_bid": 6,
+    "bids_per_round": 1.33,
+    "store_shelf_rank_med": 8.0,
+    "store_pop_rank_med": 8.0,
+    "first_round_bid": 2,
+    "stores_bid": [
+     "Sandfire Trade Depot",
+     "Juniper Provision House",
+     "Ginger Water Market",
+     "Yucca Storehouse",
+     "Smuggler Exchange",
+     "Ironwood Caravan Market"
+    ],
+    "open_bids": [],
+    "open_bid_med": null,
+    "first_bid_med": 12527.0,
+    "first_bid_vs_high_med": 1.03,
+    "first_bid_t_from_start_ms_med": 8241.5,
+    "inc_mode": 474,
+    "inc_mode_share": 0.12,
+    "inc_med": 1726.0,
+    "ratio_med": 1.03,
+    "ratio_p25": 1.03,
+    "ratio_p75": 1.03,
+    "pattern": "multiplicative x1.030",
+    "bid_t_end_ms_med": 1524.0,
+    "last_bid_t_end_ms_med": 1758.5,
+    "last_bid_t_end_ms_min": 324,
+    "max_bid": 71007,
+    "max_bid_med": 12527.0,
+    "max_pct_balance": 0.777,
+    "outbid_events": 6,
+    "outbid_answered_share": 0.33,
+    "outbid_reaction_ms_med": 463.5,
+    "attempt_gap_ms_min": 590,
+    "attempt_gap_ms_med": 595.5,
+    "bids_after_max_stores": 0,
+    "errors": {},
+    "round_expired_late_ms": [],
+    "wins": [
+     {
+      "seq": 7,
+      "store": "Yucca Storehouse",
+      "shelf": 590,
+      "shelf_rank": 4,
+      "pop_share": 147.5,
+      "pop_rank": 10,
+      "price": 8556,
+      "pct_balance": 0.086,
+      "per_shelf_unit": 14.5
+     },
+     {
+      "seq": 9,
+      "store": "Ironwood Caravan Market",
+      "shelf": 420,
+      "shelf_rank": 17,
+      "pop_share": 105.0,
+      "pop_rank": 17,
+      "price": 2824,
+      "pct_balance": 0.031,
+      "per_shelf_unit": 6.7
+     }
+    ]
+   },
+   "supply": {
+    "stores": [
+     "Yucca Storehouse",
+     "Ironwood Caravan Market"
+    ],
+    "n_contracts": 178,
+    "status": {
+     "CANCELLED": 163,
+     "EXPIRED": 15
+    },
+    "dur_med": 50.0,
+    "dur_mode": 50,
+    "dur_top": [
+     [
+      50,
+      149
+     ],
+     [
+      25,
+      4
+     ],
+     [
+      40,
+      4
+     ]
+    ],
+    "dur_at_cap_share": 0.84,
+    "dur_cap": 50,
+    "qty_med": 11.5,
+    "qty_top": [
+     [
+      9,
+      20
+     ],
+     [
+      8,
+      16
+     ],
+     [
+      6,
+      13
+     ]
+    ],
+    "qty_per_shelf_med": 0.024,
+    "premium_med": 0.0,
+    "premium_top": [
+     [
+      0,
+      178
+     ]
+    ],
+    "premium_mean": 0.0,
+    "offer_minus_cheapest_med": 2.0,
+    "supplier_rank_top": [
+     [
+      3,
+      75
+     ],
+     [
+      2,
+      73
+     ],
+     [
+      1,
+      24
+     ],
+     [
+      4,
+      6
+     ]
+    ],
+    "n_suppliers_used": 4,
+    "contracts_per_store_tick": 0.178,
+    "max_contracts_one_tick": 3,
+    "queue_delay_med": 1.0,
+    "queue_delay_gt1_share": 0.03,
+    "never_started": 0,
+    "reup_lead_med": 46.0,
+    "reup_lead_p90": 48,
+    "submit_cadence_med": 2.0,
+    "cancels": 163,
+    "cancel_remaining_med": 1,
+    "cancel_last_tick_share": 1.0,
+    "gross_spend": 2729897,
+    "refunds": 95994,
+    "net_contract_spend": 2633903,
+    "first_contract_tick": 0,
+    "last_contract_tick": 498,
+    "contracts_last30": 6,
+    "paid_beyond_end": 0,
+    "sold": 120664,
+    "demanded": 120664,
+    "fill_ratio": 1.0,
+    "stockout_ticks_share": 0.0,
+    "lost_units": 0,
+    "planned_units_per_tick": 121.1,
+    "sold_per_tick": 120.7,
+    "shelf_full_ticks_share": 0.024,
+    "overflow_units": 310,
+    "overflow_cost": 6554,
+    "stock_rebuild_final_minus_actual": [
+     0,
+     0
+    ],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {
+    "price_changes": 350,
+    "changes_per_100_ticks_per_store": 35.0,
+    "warmup_prices_t0_5": [
+     210,
+     47,
+     40,
+     38,
+     37,
+     36,
+     210,
+     48,
+     40,
+     38
+    ],
+    "price_med": 36.0,
+    "price_p10": 29,
+    "price_p90": 44,
+    "markup_vs_cheapest": 2.0,
+    "markup_vs_avg_supplier": 1.556,
+    "price_vs_zone_peers_med": 1.0,
+    "realized_price_med": 36.0,
+    "price_last30_med": 44.0,
+    "price_prev30_med": 44.0,
+    "step_rel_med": 0.033,
+    "up_moves": 191,
+    "down_moves": 157,
+    "up_when_stockout_share": 0.0,
+    "down_when_half_full_share": 0.12,
+    "corr_price_stock": 0.23,
+    "corr_price_rating": 0.38
+   },
+   "rating": {
+    "rating_at": {
+     "1": 3.0,
+     "10": 3.02,
+     "50": 3.38,
+     "100": 3.82,
+     "250": 4.85,
+     "500": 5.0
+    },
+    "rating_final": [
+     4.99,
+     5.0
+    ],
+    "fill_first50": 1.0,
+    "fill_mid": 1.0,
+    "fill_last30": 1.0
+   },
+   "api": {
+    "non2xx": {},
+    "rule_errors": {},
+    "sse": {},
+    "slow": [],
+    "contract_submits": 178,
+    "ticks_with_submits": 152,
+    "submit_latency_ms_med": 250.5,
+    "submit_latency_ms_p10": 193,
+    "submit_latency_ms_p90": 361,
+    "cancels_logged": 163,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 6,
+    "score": 1727770,
+    "balance": 1725736,
+    "revenue": 4271019,
+    "inventory_value": 2034,
+    "contract_refund_value": 0,
+    "stores": 2,
+    "store_spend": 11380,
+    "contract_gross": 2729897,
+    "cancel_refunds": 95994,
+    "gross_margin": 1637116,
+    "identity_residual": 0,
+    "classification": null
+   },
+   "family": "teamA-v2"
+  },
+  "ioan 1": {
+   "team_id": 5,
+   "display": "ioan 1",
+   "auction": {
+    "n_bids": 13,
+    "rounds_bid": [
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     13,
+     15,
+     16
+    ],
+    "n_rounds_bid": 13,
+    "bids_per_round": 1.0,
+    "store_shelf_rank_med": 4,
+    "store_pop_rank_med": 10,
+    "first_round_bid": 2,
+    "stores_bid": [
+     "Sandfire Trade Depot",
+     "Juniper Provision House",
+     "Gazelle Spice Vault",
+     "Ginger Water Market",
+     "Mesa Salt Shop 2",
+     "Yucca Storehouse",
+     "Smuggler Exchange",
+     "Ironwood Caravan Market",
+     "Lizard Exchange",
+     "Nomad Bazaar",
+     "Tinker Market Hall 2",
+     "Nomad Exchange",
+     "Dustveil Waystation"
+    ],
+    "open_bids": [
+     13736,
+     1506,
+     3549,
+     1506,
+     3936,
+     2581,
+     3498,
+     3930
+    ],
+    "open_bid_med": 3523.5,
+    "first_bid_med": 3936,
+    "first_bid_vs_high_med": 1.756,
+    "first_bid_t_from_start_ms_med": 5338,
+    "inc_mode": 19122,
+    "inc_mode_share": 0.2,
+    "inc_med": 17533,
+    "ratio_med": 1.756,
+    "ratio_p25": 1.637,
+    "ratio_p75": 4.956,
+    "pattern": "mixed",
+    "bid_t_end_ms_med": 4662,
+    "last_bid_t_end_ms_med": 4662,
+    "last_bid_t_end_ms_min": 4140,
+    "max_bid": 44403,
+    "max_bid_med": 3936,
+    "max_pct_balance": 0.444,
+    "outbid_events": 11,
+    "outbid_answered_share": 0.0,
+    "outbid_reaction_ms_med": null,
+    "attempt_gap_ms_min": null,
+    "attempt_gap_ms_med": null,
+    "bids_after_max_stores": 0,
+    "errors": {},
+    "round_expired_late_ms": [],
+    "wins": [
+     {
+      "seq": 13,
+      "store": "Tinker Market Hall 2",
+      "shelf": 590,
+      "shelf_rank": 4,
+      "pop_share": 147.5,
+      "pop_rank": 10,
+      "price": 7068,
+      "pct_balance": 0.071,
+      "per_shelf_unit": 12.0
+     },
+     {
+      "seq": 16,
+      "store": "Dustveil Waystation",
+      "shelf": 460,
+      "shelf_rank": 15,
+      "pop_share": 153.3,
+      "pop_rank": 8,
+      "price": 3930,
+      "pct_balance": 0.042,
+      "per_shelf_unit": 8.5
+     }
+    ]
+   },
+   "supply": {
+    "stores": [
+     "Tinker Market Hall 2",
+     "Dustveil Waystation"
+    ],
+    "n_contracts": 136,
+    "status": {
+     "CANCELLED": 123,
+     "EXPIRED": 13
+    },
+    "dur_med": 50.0,
+    "dur_mode": 50,
+    "dur_top": [
+     [
+      50,
+      107
+     ],
+     [
+      6,
+      3
+     ],
+     [
+      2,
+      3
+     ]
+    ],
+    "dur_at_cap_share": 0.79,
+    "dur_cap": 50,
+    "qty_med": 7.0,
+    "qty_top": [
+     [
+      5,
+      39
+     ],
+     [
+      7,
+      19
+     ],
+     [
+      6,
+      18
+     ]
+    ],
+    "qty_per_shelf_med": 0.013,
+    "premium_med": 0.0,
+    "premium_top": [
+     [
+      0,
+      122
+     ],
+     [
+      2,
+      7
+     ],
+     [
+      3,
+      5
+     ]
+    ],
+    "premium_mean": 0.23,
+    "offer_minus_cheapest_med": 2.0,
+    "supplier_rank_top": [
+     [
+      2,
+      119
+     ],
+     [
+      1,
+      15
+     ],
+     [
+      3,
+      2
+     ]
+    ],
+    "n_suppliers_used": 3,
+    "contracts_per_store_tick": 0.136,
+    "max_contracts_one_tick": 2,
+    "queue_delay_med": 1,
+    "queue_delay_gt1_share": 0.04,
+    "never_started": 3,
+    "reup_lead_med": 46.0,
+    "reup_lead_p90": 48,
+    "submit_cadence_med": 2.0,
+    "cancels": 123,
+    "cancel_remaining_med": 1,
+    "cancel_last_tick_share": 0.98,
+    "gross_spend": 1562715,
+    "refunds": 119452,
+    "net_contract_spend": 1443263,
+    "first_contract_tick": 1,
+    "last_contract_tick": 493,
+    "contracts_last30": 6,
+    "paid_beyond_end": 0,
+    "sold": 70422,
+    "demanded": 75743,
+    "fill_ratio": 0.93,
+    "stockout_ticks_share": 0.512,
+    "lost_units": 5321,
+    "planned_units_per_tick": 70.5,
+    "sold_per_tick": 70.4,
+    "shelf_full_ticks_share": 0.0,
+    "overflow_units": 0,
+    "overflow_cost": 0,
+    "stock_rebuild_final_minus_actual": [
+     0,
+     0
+    ],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {
+    "price_changes": 332,
+    "changes_per_100_ticks_per_store": 33.2,
+    "warmup_prices_t0_5": [
+     1000000,
+     1000000,
+     72,
+     63,
+     72,
+     49
+    ],
+    "price_med": 38.0,
+    "price_p10": 34,
+    "price_p90": 44,
+    "markup_vs_cheapest": 2.111,
+    "markup_vs_avg_supplier": 1.642,
+    "price_vs_zone_peers_med": 1.051,
+    "realized_price_med": 38.0,
+    "price_last30_med": 42.0,
+    "price_prev30_med": 42.5,
+    "step_rel_med": 0.029,
+    "up_moves": 153,
+    "down_moves": 177,
+    "up_when_stockout_share": 0.56,
+    "down_when_half_full_share": 0.01,
+    "corr_price_stock": -0.05,
+    "corr_price_rating": 0.3
+   },
+   "rating": {
+    "rating_at": {
+     "1": 2.96,
+     "10": 2.93,
+     "50": 2.54,
+     "100": 2.18,
+     "250": 1.76,
+     "500": 2.71
+    },
+    "rating_final": [
+     2.25,
+     3.18
+    ],
+    "fill_first50": 0.908,
+    "fill_mid": 0.928,
+    "fill_last30": 1.0
+   },
+   "api": {
+    "non2xx": {
+     "POST /contracts 400 @PLAYING": 1
+    },
+    "rule_errors": {},
+    "sse": {},
+    "slow": [],
+    "contract_submits": 136,
+    "ticks_with_submits": 120,
+    "submit_latency_ms_med": 72.5,
+    "submit_latency_ms_p10": 48,
+    "submit_latency_ms_p90": 179,
+    "cancels_logged": 123,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 8,
+    "score": 1362655,
+    "balance": 1361665,
+    "revenue": 2715926,
+    "inventory_value": 990,
+    "contract_refund_value": 0,
+    "stores": 2,
+    "store_spend": 10998,
+    "contract_gross": 1562715,
+    "cancel_refunds": 119452,
+    "gross_margin": 1272663,
+    "identity_residual": 0,
+    "classification": null
+   },
+   "family": "teamD"
+  },
+  "EduardNita 1": {
+   "team_id": 6,
+   "display": "ph0en1x",
+   "auction": {
+    "n_bids": 6,
+    "rounds_bid": [
+     10,
+     12,
+     13,
+     14
+    ],
+    "n_rounds_bid": 4,
+    "bids_per_round": 1.5,
+    "store_shelf_rank_med": 12.0,
+    "store_pop_rank_med": 15.0,
+    "first_round_bid": 10,
+    "stores_bid": [
+     "Lizard Exchange",
+     "Fig Trading Post",
+     "Tinker Market Hall 2",
+     "Longshadow Supply Counter"
+    ],
+    "open_bids": [
+     4512,
+     3508,
+     4318,
+     4009
+    ],
+    "open_bid_med": 4163.5,
+    "first_bid_med": 4163.5,
+    "first_bid_vs_high_med": null,
+    "first_bid_t_from_start_ms_med": 159.0,
+    "inc_mode": 1460,
+    "inc_mode_share": 0.5,
+    "inc_med": 1096.5,
+    "ratio_med": 1.2,
+    "ratio_p25": 1.2,
+    "ratio_p75": 1.2,
+    "pattern": "mixed",
+    "bid_t_end_ms_med": 9812.0,
+    "last_bid_t_end_ms_med": 7119.0,
+    "last_bid_t_end_ms_min": 2849,
+    "max_bid": 8762,
+    "max_bid_med": 4359.5,
+    "max_pct_balance": 0.088,
+    "outbid_events": 4,
+    "outbid_answered_share": 0.5,
+    "outbid_reaction_ms_med": 213.0,
+    "attempt_gap_ms_min": 3301,
+    "attempt_gap_ms_med": 3927.0,
+    "bids_after_max_stores": 0,
+    "errors": {
+     "BID_TOO_LOW": 1,
+     "STORE_LIMIT_REACHED": 1
+    },
+    "round_expired_late_ms": [],
+    "wins": [
+     {
+      "seq": 12,
+      "store": "Fig Trading Post",
+      "shelf": 370,
+      "shelf_rank": 20,
+      "pop_share": 92.5,
+      "pop_rank": 20,
+      "price": 4401,
+      "pct_balance": 0.044,
+      "per_shelf_unit": 11.9
+     },
+     {
+      "seq": 14,
+      "store": "Longshadow Supply Counter",
+      "shelf": 370,
+      "shelf_rank": 20,
+      "pop_share": 92.5,
+      "pop_rank": 20,
+      "price": 4009,
+      "pct_balance": 0.042,
+      "per_shelf_unit": 10.8
+     }
+    ]
+   },
+   "supply": {
+    "stores": [
+     "Fig Trading Post",
+     "Longshadow Supply Counter"
+    ],
+    "n_contracts": 136,
+    "status": {
+     "EXPIRED": 132,
+     "ACTIVE": 4
+    },
+    "dur_med": 15.0,
+    "dur_mode": 15,
+    "dur_top": [
+     [
+      15,
+      136
+     ]
+    ],
+    "dur_at_cap_share": 0.0,
+    "dur_cap": 50,
+    "qty_med": 8.0,
+    "qty_top": [
+     [
+      8,
+      136
+     ]
+    ],
+    "qty_per_shelf_med": 0.022,
+    "premium_med": 0.0,
+    "premium_top": [
+     [
+      0,
+      136
+     ]
+    ],
+    "premium_mean": 0.0,
+    "offer_minus_cheapest_med": 1.0,
+    "supplier_rank_top": [
+     [
+      1,
+      68
+     ],
+     [
+      2,
+      68
+     ]
+    ],
+    "n_suppliers_used": 2,
+    "contracts_per_store_tick": 0.136,
+    "max_contracts_one_tick": 4,
+    "queue_delay_med": 1.0,
+    "queue_delay_gt1_share": 0.07,
+    "never_started": 0,
+    "reup_lead_med": 0.0,
+    "reup_lead_p90": 0,
+    "submit_cadence_med": 15.0,
+    "cancels": 0,
+    "cancel_remaining_med": null,
+    "cancel_last_tick_share": null,
+    "gross_spend": 310080,
+    "refunds": 0,
+    "net_contract_spend": 310080,
+    "first_contract_tick": 1,
+    "last_contract_tick": 496,
+    "contracts_last30": 8,
+    "paid_beyond_end": 6688,
+    "sold": 14752,
+    "demanded": 34333,
+    "fill_ratio": 0.43,
+    "stockout_ticks_share": 1.0,
+    "lost_units": 19581,
+    "planned_units_per_tick": 14.8,
+    "sold_per_tick": 14.8,
+    "shelf_full_ticks_share": 0.0,
+    "overflow_units": 0,
+    "overflow_cost": 0,
+    "stock_rebuild_final_minus_actual": [
+     0,
+     0
+    ],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {
+    "price_changes": 2,
+    "changes_per_100_ticks_per_store": 0.2,
+    "warmup_prices_t0_5": [
+     28,
+     28
+    ],
+    "price_med": 28.0,
+    "price_p10": 28,
+    "price_p90": 28,
+    "markup_vs_cheapest": 1.556,
+    "markup_vs_avg_supplier": 1.21,
+    "price_vs_zone_peers_med": 0.816,
+    "realized_price_med": 28.0,
+    "price_last30_med": 28.0,
+    "price_prev30_med": 28.0,
+    "step_rel_med": null,
+    "up_moves": 0,
+    "down_moves": 0,
+    "up_when_stockout_share": null,
+    "down_when_half_full_share": null,
+    "corr_price_stock": null,
+    "corr_price_rating": null
+   },
+   "rating": {
+    "rating_at": {
+     "1": 2.96,
+     "10": 2.8,
+     "50": 2.0,
+     "100": 1.16,
+     "250": 0.64,
+     "500": 0.77
+    },
+    "rating_final": [
+     0.78,
+     0.78
+    ],
+    "fill_first50": 0.189,
+    "fill_mid": 0.494,
+    "fill_last30": 0.574
+   },
+   "api": {
+    "non2xx": {
+     "POST /auction/bid 400 @AUCTION": 1,
+     "POST /auction/bid 409 @AUCTION": 1
+    },
+    "rule_errors": {
+     "BID_TOO_LOW@tick0": 1,
+     "STORE_LIMIT_REACHED@tick0": 1
+    },
+    "sse": {},
+    "slow": [],
+    "contract_submits": 136,
+    "ticks_with_submits": 34,
+    "submit_latency_ms_med": 232.0,
+    "submit_latency_ms_p10": 137,
+    "submit_latency_ms_p90": 428,
+    "cancels_logged": 0,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 11,
+    "score": 200404,
+    "balance": 194566,
+    "revenue": 413056,
+    "inventory_value": 0,
+    "contract_refund_value": 5838,
+    "stores": 2,
+    "store_spend": 8410,
+    "contract_gross": 310080,
+    "cancel_refunds": 0,
+    "gross_margin": 102976,
+    "identity_residual": 0,
+    "classification": null
+   },
+   "family": "ph0en1x-decoy"
+  },
+  "Moto 1": {
+   "team_id": 7,
+   "display": "Moto 1",
+   "auction": {
+    "n_bids": 2,
+    "rounds_bid": [
+     2,
+     18
+    ],
+    "n_rounds_bid": 2,
+    "bids_per_round": 1.0,
+    "store_shelf_rank_med": 14.5,
+    "store_pop_rank_med": 11.5,
+    "first_round_bid": 2,
+    "stores_bid": [
+     "Sandfire Trade Depot",
+     "Eastgate Night Market"
+    ],
+    "open_bids": [
+     2917
+    ],
+    "open_bid_med": 2917,
+    "first_bid_med": 33634.0,
+    "first_bid_vs_high_med": 3.515,
+    "first_bid_t_from_start_ms_med": 8906.0,
+    "inc_mode": 46041,
+    "inc_mode_share": 1.0,
+    "inc_med": 46041,
+    "ratio_med": 3.515,
+    "ratio_p25": 3.515,
+    "ratio_p75": 3.515,
+    "pattern": "mixed",
+    "bid_t_end_ms_med": 1094.0,
+    "last_bid_t_end_ms_med": 1094.0,
+    "last_bid_t_end_ms_min": 817,
+    "max_bid": 64351,
+    "max_bid_med": 33634.0,
+    "max_pct_balance": 0.644,
+    "outbid_events": 0,
+    "outbid_answered_share": null,
+    "outbid_reaction_ms_med": null,
+    "attempt_gap_ms_min": null,
+    "attempt_gap_ms_med": null,
+    "bids_after_max_stores": 0,
+    "errors": {},
+    "round_expired_late_ms": [],
+    "wins": [
+     {
+      "seq": 2,
+      "store": "Sandfire Trade Depot",
+      "shelf": 570,
+      "shelf_rank": 12,
+      "pop_share": 227.5,
+      "pop_rank": 6,
+      "price": 64351,
+      "pct_balance": 0.644,
+      "per_shelf_unit": 112.9
+     },
+     {
+      "seq": 18,
+      "store": "Eastgate Night Market",
+      "shelf": 420,
+      "shelf_rank": 17,
+      "pop_share": 105.0,
+      "pop_rank": 17,
+      "price": 2917,
+      "pct_balance": 0.082,
+      "per_shelf_unit": 6.9
+     }
+    ]
+   },
+   "supply": {
+    "stores": [
+     "Sandfire Trade Depot",
+     "Eastgate Night Market"
+    ],
+    "n_contracts": 351,
+    "status": {
+     "EXPIRED": 320,
+     "CANCELLED": 22,
+     "ACTIVE": 9
+    },
+    "dur_med": 6,
+    "dur_mode": 6,
+    "dur_top": [
+     [
+      6,
+      273
+     ],
+     [
+      50,
+      52
+     ],
+     [
+      7,
+      3
+     ]
+    ],
+    "dur_at_cap_share": 0.15,
+    "dur_cap": 50,
+    "qty_med": 21,
+    "qty_top": [
+     [
+      10,
+      24
+     ],
+     [
+      18,
+      22
+     ],
+     [
+      8,
+      16
+     ]
+    ],
+    "qty_per_shelf_med": 0.043,
+    "premium_med": 0,
+    "premium_top": [
+     [
+      0,
+      224
+     ],
+     [
+      1,
+      101
+     ],
+     [
+      2,
+      12
+     ]
+    ],
+    "premium_mean": 0.55,
+    "offer_minus_cheapest_med": 2,
+    "supplier_rank_top": [
+     [
+      2,
+      218
+     ],
+     [
+      1,
+      117
+     ],
+     [
+      3,
+      16
+     ]
+    ],
+    "n_suppliers_used": 3,
+    "contracts_per_store_tick": 0.351,
+    "max_contracts_one_tick": 4,
+    "queue_delay_med": 1,
+    "queue_delay_gt1_share": 0.03,
+    "never_started": 22,
+    "reup_lead_med": 37,
+    "reup_lead_p90": 48,
+    "submit_cadence_med": 3,
+    "cancels": 22,
+    "cancel_remaining_med": 5.0,
+    "cancel_last_tick_share": 0.0,
+    "gross_spend": 2612719,
+    "refunds": 80068,
+    "net_contract_spend": 2532651,
+    "first_contract_tick": 0,
+    "last_contract_tick": 497,
+    "contracts_last30": 13,
+    "paid_beyond_end": 3464,
+    "sold": 115682,
+    "demanded": 115688,
+    "fill_ratio": 1.0,
+    "stockout_ticks_share": 0.004,
+    "lost_units": 6,
+    "planned_units_per_tick": 115.7,
+    "sold_per_tick": 115.7,
+    "shelf_full_ticks_share": 0.0,
+    "overflow_units": 0,
+    "overflow_cost": 0,
+    "stock_rebuild_final_minus_actual": [
+     0,
+     0
+    ],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {
+    "price_changes": 353,
+    "changes_per_100_ticks_per_store": 35.3,
+    "warmup_prices_t0_5": [
+     66,
+     70,
+     47,
+     46,
+     42,
+     66,
+     70,
+     43,
+     40
+    ],
+    "price_med": 38.0,
+    "price_p10": 34,
+    "price_p90": 43,
+    "markup_vs_cheapest": 2.111,
+    "markup_vs_avg_supplier": 1.642,
+    "price_vs_zone_peers_med": 1.083,
+    "realized_price_med": 38.0,
+    "price_last30_med": 45.0,
+    "price_prev30_med": 43.0,
+    "step_rel_med": 0.049,
+    "up_moves": 170,
+    "down_moves": 179,
+    "up_when_stockout_share": 0.01,
+    "down_when_half_full_share": 0.0,
+    "corr_price_stock": -0.07,
+    "corr_price_rating": 0.68
+   },
+   "rating": {
+    "rating_at": {
+     "1": 3.0,
+     "10": 3.0,
+     "50": 2.83,
+     "100": 2.65,
+     "250": 2.65,
+     "500": 3.25
+    },
+    "rating_final": [
+     3.62,
+     2.88
+    ],
+    "fill_first50": 1.0,
+    "fill_mid": 1.0,
+    "fill_last30": 1.0
+   },
+   "api": {
+    "non2xx": {
+     "GET /admin/supplier-links 403 @PLAYING": 1
+    },
+    "rule_errors": {},
+    "sse": {},
+    "slow": [],
+    "contract_submits": 351,
+    "ticks_with_submits": 268,
+    "submit_latency_ms_med": 95.0,
+    "submit_latency_ms_p10": 67,
+    "submit_latency_ms_p90": 147,
+    "cancels_logged": 22,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 5,
+    "score": 1837689,
+    "balance": 1832089,
+    "revenue": 4332008,
+    "inventory_value": 54,
+    "contract_refund_value": 5546,
+    "stores": 2,
+    "store_spend": 67268,
+    "contract_gross": 2612719,
+    "cancel_refunds": 80068,
+    "gross_margin": 1799357,
+    "identity_residual": 0,
+    "classification": null
+   },
+   "family": "moto"
+  },
+  "Moto 2": {
+   "team_id": 8,
+   "display": "Moto 2",
+   "auction": {
+    "n_bids": 7,
+    "rounds_bid": [
+     2,
+     3,
+     8,
+     9,
+     12,
+     15
+    ],
+    "n_rounds_bid": 6,
+    "bids_per_round": 1.17,
+    "store_shelf_rank_med": 8.0,
+    "store_pop_rank_med": 8.0,
+    "first_round_bid": 2,
+    "stores_bid": [
+     "Sandfire Trade Depot",
+     "Juniper Provision House",
+     "Smuggler Exchange",
+     "Ironwood Caravan Market",
+     "Fig Trading Post",
+     "Nomad Exchange"
+    ],
+    "open_bids": [],
+    "open_bid_med": null,
+    "first_bid_med": 9734.0,
+    "first_bid_vs_high_med": 1.046,
+    "first_bid_t_from_start_ms_med": 6928.0,
+    "inc_mode": 800,
+    "inc_mode_share": 0.43,
+    "inc_med": 800,
+    "ratio_med": 1.046,
+    "ratio_p25": 1.016,
+    "ratio_p75": 1.046,
+    "pattern": "multiplicative x1.046",
+    "bid_t_end_ms_med": 3069,
+    "last_bid_t_end_ms_med": 3072.0,
+    "last_bid_t_end_ms_min": 69,
+    "max_bid": 81795,
+    "max_bid_med": 9734.0,
+    "max_pct_balance": 0.818,
+    "outbid_events": 5,
+    "outbid_answered_share": 0.2,
+    "outbid_reaction_ms_med": 1922,
+    "attempt_gap_ms_min": 2036,
+    "attempt_gap_ms_med": 2036,
+    "bids_after_max_stores": 0,
+    "errors": {},
+    "round_expired_late_ms": [],
+    "wins": [
+     {
+      "seq": 8,
+      "store": "Smuggler Exchange",
+      "shelf": 610,
+      "shelf_rank": 1,
+      "pop_share": 295.8,
+      "pop_rank": 2,
+      "price": 81795,
+      "pct_balance": 0.818,
+      "per_shelf_unit": 134.1
+     },
+     {
+      "seq": 15,
+      "store": "Nomad Exchange",
+      "shelf": 590,
+      "shelf_rank": 4,
+      "pop_share": 147.5,
+      "pop_rank": 10,
+      "price": 3658,
+      "pct_balance": 0.201,
+      "per_shelf_unit": 6.2
+     }
+    ]
+   },
+   "supply": {
+    "stores": [
+     "Smuggler Exchange",
+     "Nomad Exchange"
+    ],
+    "n_contracts": 961,
+    "status": {
+     "EXPIRED": 954,
+     "ACTIVE": 7
+    },
+    "dur_med": 20,
+    "dur_mode": 20,
+    "dur_top": [
+     [
+      20,
+      916
+     ],
+     [
+      5,
+      21
+     ],
+     [
+      10,
+      21
+     ]
+    ],
+    "dur_at_cap_share": 0.0,
+    "dur_cap": 50,
+    "qty_med": 8,
+    "qty_top": [
+     [
+      7,
+      76
+     ],
+     [
+      1,
+      68
+     ],
+     [
+      5,
+      67
+     ]
+    ],
+    "qty_per_shelf_med": 0.014,
+    "premium_med": 3,
+    "premium_top": [
+     [
+      3,
+      558
+     ],
+     [
+      2,
+      390
+     ],
+     [
+      4,
+      10
+     ]
+    ],
+    "premium_mean": 2.6,
+    "offer_minus_cheapest_med": 3,
+    "supplier_rank_top": [
+     [
+      1,
+      568
+     ],
+     [
+      2,
+      391
+     ],
+     [
+      4,
+      2
+     ]
+    ],
+    "n_suppliers_used": 3,
+    "contracts_per_store_tick": 0.961,
+    "max_contracts_one_tick": 4,
+    "queue_delay_med": 1,
+    "queue_delay_gt1_share": 0.01,
+    "never_started": 0,
+    "reup_lead_med": 19,
+    "reup_lead_p90": 19,
+    "submit_cadence_med": 1.0,
+    "cancels": 0,
+    "cancel_remaining_med": null,
+    "cancel_last_tick_share": null,
+    "gross_spend": 4383085,
+    "refunds": 0,
+    "net_contract_spend": 4383085,
+    "first_contract_tick": 1,
+    "last_contract_tick": 487,
+    "contracts_last30": 12,
+    "paid_beyond_end": 8528,
+    "sold": 178525,
+    "demanded": 179500,
+    "fill_ratio": 0.995,
+    "stockout_ticks_share": 0.015,
+    "lost_units": 975,
+    "planned_units_per_tick": 192.0,
+    "sold_per_tick": 178.5,
+    "shelf_full_ticks_share": 0.472,
+    "overflow_units": 12612,
+    "overflow_cost": 271908,
+    "stock_rebuild_final_minus_actual": [
+     0,
+     0
+    ],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {
+    "price_changes": 239,
+    "changes_per_100_ticks_per_store": 23.9,
+    "warmup_prices_t0_5": [
+     39,
+     42,
+     51,
+     46,
+     44,
+     39,
+     42,
+     43,
+     61,
+     54
+    ],
+    "price_med": 38.0,
+    "price_p10": 31,
+    "price_p90": 41,
+    "markup_vs_cheapest": 2.111,
+    "markup_vs_avg_supplier": 1.642,
+    "price_vs_zone_peers_med": 1.165,
+    "realized_price_med": 38.0,
+    "price_last30_med": 43.0,
+    "price_prev30_med": 41.0,
+    "step_rel_med": 0.033,
+    "up_moves": 122,
+    "down_moves": 115,
+    "up_when_stockout_share": 0.04,
+    "down_when_half_full_share": 0.57,
+    "corr_price_stock": 0.25,
+    "corr_price_rating": 0.07
+   },
+   "rating": {
+    "rating_at": {
+     "1": 2.96,
+     "10": 2.83,
+     "50": 2.9,
+     "100": 3.03,
+     "250": 3.52,
+     "500": 4.21
+    },
+    "rating_final": [
+     3.42,
+     5.0
+    ],
+    "fill_first50": 0.943,
+    "fill_mid": 1.0,
+    "fill_last30": 1.0
+   },
+   "api": {
+    "non2xx": {},
+    "rule_errors": {},
+    "sse": {},
+    "slow": [],
+    "contract_submits": 961,
+    "ticks_with_submits": 473,
+    "submit_latency_ms_med": 409,
+    "submit_latency_ms_p10": 149,
+    "submit_latency_ms_p90": 846,
+    "cancels_logged": 0,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 3,
+    "score": 2406070,
+    "balance": 2379713,
+    "revenue": 6748251,
+    "inventory_value": 16020,
+    "contract_refund_value": 10337,
+    "stores": 2,
+    "store_spend": 85453,
+    "contract_gross": 4383085,
+    "cancel_refunds": 0,
+    "gross_margin": 2365166,
+    "identity_residual": 0,
+    "classification": null
+   },
+   "family": "moto"
+  },
+  "Andrei 1": {
+   "team_id": 9,
+   "display": "Andrei 1",
+   "auction": {
+    "n_bids": 24,
+    "rounds_bid": [
+     3,
+     8,
+     11,
+     23,
+     24
+    ],
+    "n_rounds_bid": 5,
+    "bids_per_round": 4.8,
+    "store_shelf_rank_med": 4,
+    "store_pop_rank_med": 2,
+    "first_round_bid": 3,
+    "stores_bid": [
+     "Juniper Provision House",
+     "Smuggler Exchange",
+     "Nomad Bazaar",
+     "Ginger Trading Post",
+     "Malachite Caravan Market"
+    ],
+    "open_bids": [
+     4717,
+     4432,
+     3219
+    ],
+    "open_bid_med": 4432,
+    "first_bid_med": 3438,
+    "first_bid_vs_high_med": 66.71,
+    "first_bid_t_from_start_ms_med": 96,
+    "inc_mode": 3438,
+    "inc_mode_share": 0.14,
+    "inc_med": 4446,
+    "ratio_med": 1.367,
+    "ratio_p25": 1.204,
+    "ratio_p75": 1.431,
+    "pattern": "mixed",
+    "bid_t_end_ms_med": 7917.0,
+    "last_bid_t_end_ms_med": 3975,
+    "last_bid_t_end_ms_min": 175,
+    "max_bid": 80749,
+    "max_bid_med": 55600,
+    "max_pct_balance": 0.807,
+    "outbid_events": 23,
+    "outbid_answered_share": 0.83,
+    "outbid_reaction_ms_med": 185,
+    "attempt_gap_ms_min": 535,
+    "attempt_gap_ms_med": 693,
+    "bids_after_max_stores": 0,
+    "errors": {},
+    "round_expired_late_ms": [],
+    "wins": [
+     {
+      "seq": 11,
+      "store": "Nomad Bazaar",
+      "shelf": 590,
+      "shelf_rank": 4,
+      "pop_share": 252.5,
+      "pop_rank": 5,
+      "price": 30732,
+      "pct_balance": 0.307,
+      "per_shelf_unit": 52.1
+     }
+    ]
+   },
+   "supply": {
+    "stores": [
+     "Nomad Bazaar"
+    ],
+    "n_contracts": 196,
+    "status": {
+     "CANCELLED": 173,
+     "ACTIVE": 23
+    },
+    "dur_med": 50.0,
+    "dur_mode": 50,
+    "dur_top": [
+     [
+      50,
+      142
+     ],
+     [
+      13,
+      10
+     ],
+     [
+      11,
+      8
+     ]
+    ],
+    "dur_at_cap_share": 0.72,
+    "dur_cap": 50,
+    "qty_med": 15.0,
+    "qty_top": [
+     [
+      1,
+      34
+     ],
+     [
+      2,
+      18
+     ],
+     [
+      31,
+      17
+     ]
+    ],
+    "qty_per_shelf_med": 0.025,
+    "premium_med": 0.0,
+    "premium_top": [
+     [
+      0,
+      177
+     ],
+     [
+      1,
+      19
+     ]
+    ],
+    "premium_mean": 0.1,
+    "offer_minus_cheapest_med": 0.0,
+    "supplier_rank_top": [
+     [
+      1,
+      142
+     ],
+     [
+      2,
+      42
+     ],
+     [
+      3,
+      12
+     ]
+    ],
+    "n_suppliers_used": 3,
+    "contracts_per_store_tick": 0.392,
+    "max_contracts_one_tick": 8,
+    "queue_delay_med": 1.0,
+    "queue_delay_gt1_share": 0.14,
+    "never_started": 0,
+    "reup_lead_med": 46.0,
+    "reup_lead_p90": 48,
+    "submit_cadence_med": 1.0,
+    "cancels": 173,
+    "cancel_remaining_med": 1,
+    "cancel_last_tick_share": 1.0,
+    "gross_spend": 2048146,
+    "refunds": 96385,
+    "net_contract_spend": 1951761,
+    "first_contract_tick": 0,
+    "last_contract_tick": 496,
+    "contracts_last30": 17,
+    "paid_beyond_end": 3720,
+    "sold": 99232,
+    "demanded": 99242,
+    "fill_ratio": 1.0,
+    "stockout_ticks_share": 0.004,
+    "lost_units": 10,
+    "planned_units_per_tick": 199.4,
+    "sold_per_tick": 198.5,
+    "shelf_full_ticks_share": 0.034,
+    "overflow_units": 223,
+    "overflow_cost": 4390,
+    "stock_rebuild_final_minus_actual": [
+     0
+    ],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {
+    "price_changes": 28,
+    "changes_per_100_ticks_per_store": 5.6,
+    "warmup_prices_t0_5": [
+     73,
+     32,
+     34,
+     33
+    ],
+    "price_med": 36.0,
+    "price_p10": 34,
+    "price_p90": 38,
+    "markup_vs_cheapest": 2.0,
+    "markup_vs_avg_supplier": 1.556,
+    "price_vs_zone_peers_med": 1.006,
+    "realized_price_med": 36.0,
+    "price_last30_med": 39.0,
+    "price_prev30_med": 38.0,
+    "step_rel_med": 0.029,
+    "up_moves": 15,
+    "down_moves": 12,
+    "up_when_stockout_share": 0.07,
+    "down_when_half_full_share": 0.08,
+    "corr_price_stock": -0.14,
+    "corr_price_rating": 0.49
+   },
+   "rating": {
+    "rating_at": {
+     "1": 3.0,
+     "10": 3.07,
+     "50": 3.11,
+     "100": 3.19,
+     "250": 3.43,
+     "500": 4.98
+    },
+    "rating_final": [
+     4.99
+    ],
+    "fill_first50": 0.999,
+    "fill_mid": 1.0,
+    "fill_last30": 1.0
+   },
+   "api": {
+    "non2xx": {
+     "POST /contracts 400 @PLAYING": 1
+    },
+    "rule_errors": {},
+    "sse": {},
+    "slow": [],
+    "contract_submits": 196,
+    "ticks_with_submits": 111,
+    "submit_latency_ms_med": 108.0,
+    "submit_latency_ms_p10": 64,
+    "submit_latency_ms_p90": 205,
+    "cancels_logged": 173,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 7,
+    "score": 1710990,
+    "balance": 1700744,
+    "revenue": 3583237,
+    "inventory_value": 4086,
+    "contract_refund_value": 6160,
+    "stores": 1,
+    "store_spend": 30732,
+    "contract_gross": 2048146,
+    "cancel_refunds": 96385,
+    "gross_margin": 1631476,
+    "identity_residual": 0,
+    "classification": null
+   },
+   "family": "andrei"
+  },
+  "Andrei 2": {
+   "team_id": 10,
+   "display": "Andrei 2",
+   "auction": {
+    "n_bids": 14,
+    "rounds_bid": [
+     1,
+     3,
+     23,
+     24
+    ],
+    "n_rounds_bid": 4,
+    "bids_per_round": 3.5,
+    "store_shelf_rank_med": 4.0,
+    "store_pop_rank_med": 3.0,
+    "first_round_bid": 1,
+    "stores_bid": [
+     "Highdune Water Market",
+     "Juniper Provision House",
+     "Ginger Trading Post",
+     "Malachite Caravan Market"
+    ],
+    "open_bids": [
+     50,
+     50
+    ],
+    "open_bid_med": 50.0,
+    "first_bid_med": 75.0,
+    "first_bid_vs_high_med": 1.75,
+    "first_bid_t_from_start_ms_med": 457.5,
+    "inc_mode": 50,
+    "inc_mode_share": 0.08,
+    "inc_med": 3473.0,
+    "ratio_med": 1.394,
+    "ratio_p25": 1.351,
+    "ratio_p75": 1.5,
+    "pattern": "mixed",
+    "bid_t_end_ms_med": 8422.5,
+    "last_bid_t_end_ms_med": 7875.0,
+    "last_bid_t_end_ms_min": 6051,
+    "max_bid": 55888,
+    "max_bid_med": 27428.5,
+    "max_pct_balance": 0.801,
+    "outbid_events": 13,
+    "outbid_answered_share": 0.77,
+    "outbid_reaction_ms_med": 351.5,
+    "attempt_gap_ms_min": 531,
+    "attempt_gap_ms_med": 552.5,
+    "bids_after_max_stores": 0,
+    "errors": {
+     "BID_TOO_LOW": 2,
+     "COOLDOWN_429": 1
+    },
+    "round_expired_late_ms": [],
+    "wins": [
+     {
+      "seq": 1,
+      "store": "Highdune Water Market",
+      "shelf": 590,
+      "shelf_rank": 4,
+      "pop_share": 147.5,
+      "pop_rank": 10,
+      "price": 55888,
+      "pct_balance": 0.559,
+      "per_shelf_unit": 94.7
+     }
+    ]
+   },
+   "supply": {
+    "stores": [
+     "Highdune Water Market"
+    ],
+    "n_contracts": 131,
+    "status": {
+     "CANCELLED": 118,
+     "ACTIVE": 13
+    },
+    "dur_med": 50,
+    "dur_mode": 50,
+    "dur_top": [
+     [
+      50,
+      95
+     ],
+     [
+      18,
+      7
+     ],
+     [
+      26,
+      7
+     ]
+    ],
+    "dur_at_cap_share": 0.73,
+    "dur_cap": 50,
+    "qty_med": 9,
+    "qty_top": [
+     [
+      2,
+      19
+     ],
+     [
+      1,
+      17
+     ],
+     [
+      19,
+      16
+     ]
+    ],
+    "qty_per_shelf_med": 0.015,
+    "premium_med": 0,
+    "premium_top": [
+     [
+      0,
+      124
+     ],
+     [
+      1,
+      7
+     ]
+    ],
+    "premium_mean": 0.05,
+    "offer_minus_cheapest_med": 0,
+    "supplier_rank_top": [
+     [
+      1,
+      119
+     ],
+     [
+      2,
+      8
+     ],
+     [
+      3,
+      4
+     ]
+    ],
+    "n_suppliers_used": 3,
+    "contracts_per_store_tick": 0.262,
+    "max_contracts_one_tick": 6,
+    "queue_delay_med": 1,
+    "queue_delay_gt1_share": 0.1,
+    "never_started": 0,
+    "reup_lead_med": 47,
+    "reup_lead_p90": 48,
+    "submit_cadence_med": 1.0,
+    "cancels": 118,
+    "cancel_remaining_med": 1.0,
+    "cancel_last_tick_share": 1.0,
+    "gross_spend": 908378,
+    "refunds": 42257,
+    "net_contract_spend": 866121,
+    "first_contract_tick": 0,
+    "last_contract_tick": 489,
+    "contracts_last30": 12,
+    "paid_beyond_end": 1584,
+    "sold": 46221,
+    "demanded": 46225,
+    "fill_ratio": 1.0,
+    "stockout_ticks_share": 0.002,
+    "lost_units": 4,
+    "planned_units_per_tick": 92.6,
+    "sold_per_tick": 92.4,
+    "shelf_full_ticks_share": 0.0,
+    "overflow_units": 0,
+    "overflow_cost": 0,
+    "stock_rebuild_final_minus_actual": [
+     0
+    ],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {
+    "price_changes": 29,
+    "changes_per_100_ticks_per_store": 5.8,
+    "warmup_prices_t0_5": [
+     73,
+     32,
+     34,
+     33,
+     34,
+     33
+    ],
+    "price_med": 36.0,
+    "price_p10": 34,
+    "price_p90": 38,
+    "markup_vs_cheapest": 2.0,
+    "markup_vs_avg_supplier": 1.556,
+    "price_vs_zone_peers_med": 1.038,
+    "realized_price_med": 36.0,
+    "price_last30_med": 39.0,
+    "price_prev30_med": 38.0,
+    "step_rel_med": 0.03,
+    "up_moves": 16,
+    "down_moves": 12,
+    "up_when_stockout_share": 0.06,
+    "down_when_half_full_share": 0.0,
+    "corr_price_stock": -0.1,
+    "corr_price_rating": 0.49
+   },
+   "rating": {
+    "rating_at": {
+     "1": 3.0,
+     "10": 3.06,
+     "50": 3.11,
+     "100": 3.05,
+     "250": 3.12,
+     "500": 4.43
+    },
+    "rating_final": [
+     4.44
+    ],
+    "fill_first50": 0.999,
+    "fill_mid": 1.0,
+    "fill_last30": 1.0
+   },
+   "api": {
+    "non2xx": {
+     "POST /auction/bid 400 @AUCTION": 2
+    },
+    "rule_errors": {
+     "BID_TOO_LOW@tick0": 2
+    },
+    "sse": {},
+    "slow": [],
+    "contract_submits": 131,
+    "ticks_with_submits": 101,
+    "submit_latency_ms_med": 102,
+    "submit_latency_ms_p10": 60,
+    "submit_latency_ms_p90": 152,
+    "cancels_logged": 118,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 10,
+    "score": 847148,
+    "balance": 842845,
+    "revenue": 1664854,
+    "inventory_value": 1764,
+    "contract_refund_value": 2539,
+    "stores": 1,
+    "store_spend": 55888,
+    "contract_gross": 908378,
+    "cancel_refunds": 42257,
+    "gross_margin": 798733,
+    "identity_residual": 0,
+    "classification": null
+   },
+   "family": "andrei"
+  },
+  "Andrei 3": {
+   "team_id": 11,
+   "display": "Andrei 3",
+   "auction": {
+    "n_bids": 10,
+    "rounds_bid": [
+     1,
+     3,
+     23
+    ],
+    "n_rounds_bid": 3,
+    "bids_per_round": 3.33,
+    "store_shelf_rank_med": 4,
+    "store_pop_rank_med": 2,
+    "first_round_bid": 1,
+    "stores_bid": [
+     "Highdune Water Market",
+     "Juniper Provision House",
+     "Ginger Trading Post"
+    ],
+    "open_bids": [
+     50
+    ],
+    "open_bid_med": 50,
+    "first_bid_med": 4281,
+    "first_bid_vs_high_med": 1.225,
+    "first_bid_t_from_start_ms_med": 647,
+    "inc_mode": 50,
+    "inc_mode_share": 0.11,
+    "inc_med": 6142,
+    "ratio_med": 1.291,
+    "ratio_p25": 1.205,
+    "ratio_p75": 1.496,
+    "pattern": "mixed",
+    "bid_t_end_ms_med": 7584.0,
+    "last_bid_t_end_ms_med": 6372,
+    "last_bid_t_end_ms_min": 1381,
+    "max_bid": 85459,
+    "max_bid_med": 55073,
+    "max_pct_balance": 0.855,
+    "outbid_events": 9,
+    "outbid_answered_share": 0.78,
+    "outbid_reaction_ms_med": 232,
+    "attempt_gap_ms_min": 542,
+    "attempt_gap_ms_med": 563.0,
+    "bids_after_max_stores": 0,
+    "errors": {
+     "BID_TOO_LOW": 2
+    },
+    "round_expired_late_ms": [],
+    "wins": [
+     {
+      "seq": 23,
+      "store": "Ginger Trading Post",
+      "shelf": 610,
+      "shelf_rank": 1,
+      "pop_share": 295.8,
+      "pop_rank": 2,
+      "price": 85459,
+      "pct_balance": 0.855,
+      "per_shelf_unit": 140.1
+     }
+    ]
+   },
+   "supply": {
+    "stores": [
+     "Ginger Trading Post"
+    ],
+    "n_contracts": 568,
+    "status": {
+     "CANCELLED": 536,
+     "ACTIVE": 32
+    },
+    "dur_med": 50.0,
+    "dur_mode": 50,
+    "dur_top": [
+     [
+      50,
+      409
+     ],
+     [
+      5,
+      52
+     ],
+     [
+      7,
+      24
+     ]
+    ],
+    "dur_at_cap_share": 0.72,
+    "dur_cap": 50,
+    "qty_med": 14.0,
+    "qty_top": [
+     [
+      1,
+      116
+     ],
+     [
+      17,
+      80
+     ],
+     [
+      2,
+      69
+     ]
+    ],
+    "qty_per_shelf_med": 0.023,
+    "premium_med": 0.0,
+    "premium_top": [
+     [
+      0,
+      528
+     ],
+     [
+      1,
+      37
+     ],
+     [
+      2,
+      3
+     ]
+    ],
+    "premium_mean": 0.08,
+    "offer_minus_cheapest_med": 0.0,
+    "supplier_rank_top": [
+     [
+      1,
+      458
+     ],
+     [
+      2,
+      99
+     ],
+     [
+      3,
+      11
+     ]
+    ],
+    "n_suppliers_used": 3,
+    "contracts_per_store_tick": 1.136,
+    "max_contracts_one_tick": 6,
+    "queue_delay_med": 1.0,
+    "queue_delay_gt1_share": 0.12,
+    "never_started": 20,
+    "reup_lead_med": 48.0,
+    "reup_lead_p90": 48,
+    "submit_cadence_med": 1.0,
+    "cancels": 536,
+    "cancel_remaining_med": 1.0,
+    "cancel_last_tick_share": 0.96,
+    "gross_spend": 3818434,
+    "refunds": 250091,
+    "net_contract_spend": 3568343,
+    "first_contract_tick": 0,
+    "last_contract_tick": 497,
+    "contracts_last30": 23,
+    "paid_beyond_end": 6706,
+    "sold": 186159,
+    "demanded": 186497,
+    "fill_ratio": 0.998,
+    "stockout_ticks_share": 0.042,
+    "lost_units": 338,
+    "planned_units_per_tick": 375.4,
+    "sold_per_tick": 372.3,
+    "shelf_full_ticks_share": 0.594,
+    "overflow_units": 1287,
+    "overflow_cost": 23823,
+    "stock_rebuild_final_minus_actual": [
+     0
+    ],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {
+    "price_changes": 35,
+    "changes_per_100_ticks_per_store": 7.0,
+    "warmup_prices_t0_5": [
+     73,
+     54,
+     50,
+     44,
+     48,
+     52
+    ],
+    "price_med": 36.0,
+    "price_p10": 34,
+    "price_p90": 38,
+    "markup_vs_cheapest": 2.0,
+    "markup_vs_avg_supplier": 1.556,
+    "price_vs_zone_peers_med": 1.091,
+    "realized_price_med": 36.0,
+    "price_last30_med": 39.0,
+    "price_prev30_med": 38.0,
+    "step_rel_med": 0.087,
+    "up_moves": 17,
+    "down_moves": 17,
+    "up_when_stockout_share": 0.53,
+    "down_when_half_full_share": 0.0,
+    "corr_price_stock": 0.24,
+    "corr_price_rating": 0.28
+   },
+   "rating": {
+    "rating_at": {
+     "1": 3.0,
+     "10": 3.01,
+     "50": 3.26,
+     "100": 3.58,
+     "250": 4.37,
+     "500": 5.0
+    },
+    "rating_final": [
+     5.0
+    ],
+    "fill_first50": 0.977,
+    "fill_mid": 1.0,
+    "fill_last30": 1.0
+   },
+   "api": {
+    "non2xx": {
+     "POST /auction/bid 400 @AUCTION": 2
+    },
+    "rule_errors": {
+     "BID_TOO_LOW@tick0": 2
+    },
+    "sse": {},
+    "slow": [],
+    "contract_submits": 568,
+    "ticks_with_submits": 331,
+    "submit_latency_ms_med": 126.5,
+    "submit_latency_ms_p10": 74,
+    "submit_latency_ms_p90": 282,
+    "cancels_logged": 536,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 1,
+    "score": 3224146,
+    "balance": 3208907,
+    "revenue": 6762709,
+    "inventory_value": 4500,
+    "contract_refund_value": 10739,
+    "stores": 1,
+    "store_spend": 85459,
+    "contract_gross": 3818434,
+    "cancel_refunds": 250091,
+    "gross_margin": 3194366,
+    "identity_residual": 0,
+    "classification": null
+   },
+   "family": "andrei"
+  },
+  "Yolooo 1": {
+   "team_id": 12,
+   "display": "Yolooo 1",
+   "auction": {
+    "n_bids": 8,
+    "rounds_bid": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "n_rounds_bid": 6,
+    "bids_per_round": 1.33,
+    "store_shelf_rank_med": 12.0,
+    "store_pop_rank_med": 12.5,
+    "first_round_bid": 1,
+    "stores_bid": [
+     "Highdune Water Market",
+     "Sandfire Trade Depot",
+     "Juniper Provision House",
+     "Gazelle Spice Vault",
+     "Ginger Water Market",
+     "Mesa Salt Shop 2"
+    ],
+    "open_bids": [],
+    "open_bid_med": null,
+    "first_bid_med": 6000.0,
+    "first_bid_vs_high_med": 2.837,
+    "first_bid_t_from_start_ms_med": 5138.5,
+    "inc_mode": 4494,
+    "inc_mode_share": 0.25,
+    "inc_med": 2506.5,
+    "ratio_med": 1.448,
+    "ratio_p25": 1.166,
+    "ratio_p75": 3.984,
+    "pattern": "mixed",
+    "bid_t_end_ms_med": 5987.5,
+    "last_bid_t_end_ms_med": 4861.5,
+    "last_bid_t_end_ms_min": 3982,
+    "max_bid": 21000,
+    "max_bid_med": 6000.0,
+    "max_pct_balance": 0.21,
+    "outbid_events": 6,
+    "outbid_answered_share": 0.33,
+    "outbid_reaction_ms_med": 751.0,
+    "attempt_gap_ms_min": 935,
+    "attempt_gap_ms_med": 973.0,
+    "bids_after_max_stores": 0,
+    "errors": {},
+    "round_expired_late_ms": [],
+    "wins": [
+     {
+      "seq": 4,
+      "store": "Gazelle Spice Vault",
+      "shelf": 340,
+      "shelf_rank": 22,
+      "pop_share": 85.0,
+      "pop_rank": 22,
+      "price": 6000,
+      "pct_balance": 0.06,
+      "per_shelf_unit": 17.6
+     },
+     {
+      "seq": 6,
+      "store": "Mesa Salt Shop 2",
+      "shelf": 340,
+      "shelf_rank": 22,
+      "pop_share": 85.0,
+      "pop_rank": 22,
+      "price": 6000,
+      "pct_balance": 0.064,
+      "per_shelf_unit": 17.6
+     }
+    ]
+   },
+   "supply": {
+    "stores": [
+     "Gazelle Spice Vault",
+     "Mesa Salt Shop 2"
+    ],
+    "n_contracts": 77,
+    "status": {
+     "EXPIRED": 75,
+     "CANCELLED": 2
+    },
+    "dur_med": 50,
+    "dur_mode": 50,
+    "dur_top": [
+     [
+      50,
+      70
+     ],
+     [
+      42,
+      1
+     ],
+     [
+      37,
+      1
+     ]
+    ],
+    "dur_at_cap_share": 0.91,
+    "dur_cap": 50,
+    "qty_med": 28,
+    "qty_top": [
+     [
+      34,
+      6
+     ],
+     [
+      5,
+      6
+     ],
+     [
+      7,
+      4
+     ]
+    ],
+    "qty_per_shelf_med": 0.082,
+    "premium_med": 0,
+    "premium_top": [
+     [
+      0,
+      75
+     ],
+     [
+      1,
+      2
+     ]
+    ],
+    "premium_mean": 0.03,
+    "offer_minus_cheapest_med": 0,
+    "supplier_rank_top": [
+     [
+      1,
+      55
+     ],
+     [
+      2,
+      22
+     ]
+    ],
+    "n_suppliers_used": 2,
+    "contracts_per_store_tick": 0.077,
+    "max_contracts_one_tick": 2,
+    "queue_delay_med": 1,
+    "queue_delay_gt1_share": 0.23,
+    "never_started": 2,
+    "reup_lead_med": 40,
+    "reup_lead_p90": 48,
+    "submit_cadence_med": 6,
+    "cancels": 2,
+    "cancel_remaining_med": 31.0,
+    "cancel_last_tick_share": 0.0,
+    "gross_spend": 2112256,
+    "refunds": 37470,
+    "net_contract_spend": 2074786,
+    "first_contract_tick": 1,
+    "last_contract_tick": 482,
+    "contracts_last30": 4,
+    "paid_beyond_end": 0,
+    "sold": 102104,
+    "demanded": 105270,
+    "fill_ratio": 0.97,
+    "stockout_ticks_share": 0.103,
+    "lost_units": 3166,
+    "planned_units_per_tick": 106.0,
+    "sold_per_tick": 102.1,
+    "shelf_full_ticks_share": 0.213,
+    "overflow_units": 3607,
+    "overflow_cost": 69131,
+    "stock_rebuild_final_minus_actual": [
+     0,
+     0
+    ],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {
+    "price_changes": 2,
+    "changes_per_100_ticks_per_store": 0.2,
+    "warmup_prices_t0_5": [
+     31,
+     31
+    ],
+    "price_med": 31.0,
+    "price_p10": 31,
+    "price_p90": 31,
+    "markup_vs_cheapest": 1.722,
+    "markup_vs_avg_supplier": 1.34,
+    "price_vs_zone_peers_med": 0.925,
+    "realized_price_med": 31.0,
+    "price_last30_med": 31.0,
+    "price_prev30_med": 31.0,
+    "step_rel_med": null,
+    "up_moves": 0,
+    "down_moves": 0,
+    "up_when_stockout_share": null,
+    "down_when_half_full_share": null,
+    "corr_price_stock": null,
+    "corr_price_rating": null
+   },
+   "rating": {
+    "rating_at": {
+     "1": 2.96,
+     "10": 2.83,
+     "50": 2.98,
+     "100": 3.29,
+     "250": 4.04,
+     "500": 5.0
+    },
+    "rating_final": [
+     5.0,
+     5.0
+    ],
+    "fill_first50": 0.763,
+    "fill_mid": 0.99,
+    "fill_last30": 0.987
+   },
+   "api": {
+    "non2xx": {},
+    "rule_errors": {},
+    "sse": {},
+    "slow": [],
+    "contract_submits": 77,
+    "ticks_with_submits": 66,
+    "submit_latency_ms_med": 45,
+    "submit_latency_ms_p10": 21,
+    "submit_latency_ms_p90": 167,
+    "cancels_logged": 2,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 9,
+    "score": 1183226,
+    "balance": 1178438,
+    "revenue": 3165224,
+    "inventory_value": 4788,
+    "contract_refund_value": 0,
+    "stores": 2,
+    "store_spend": 12000,
+    "contract_gross": 2112256,
+    "cancel_refunds": 37470,
+    "gross_margin": 1090438,
+    "identity_residual": 0,
+    "classification": null
+   },
+   "family": "ours-decoy"
+  },
+  "Wildcard 1": {
+   "team_id": 13,
+   "display": "Wildcard 1",
+   "auction": {
+    "n_bids": 0,
+    "rounds_bid": [],
+    "errors": {},
+    "wins": []
+   },
+   "supply": {
+    "stores": [],
+    "n_contracts": 0,
+    "sold": 0,
+    "demanded": 0,
+    "fill_ratio": null,
+    "stockout_ticks_share": null,
+    "lost_units": 0,
+    "planned_units_per_tick": 0.0,
+    "sold_per_tick": 0.0,
+    "shelf_full_ticks_share": null,
+    "overflow_units": 0,
+    "overflow_cost": 0,
+    "stock_rebuild_final_minus_actual": [],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {},
+   "rating": {},
+   "api": {
+    "non2xx": {},
+    "rule_errors": {},
+    "sse": {
+     "sse.send_failure": 1
+    },
+    "slow": [],
+    "contract_submits": 0,
+    "ticks_with_submits": 0,
+    "submit_latency_ms_med": null,
+    "submit_latency_ms_p10": null,
+    "submit_latency_ms_p90": null,
+    "cancels_logged": 0,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 12,
+    "score": 100000,
+    "balance": 100000,
+    "revenue": 0,
+    "inventory_value": 0,
+    "contract_refund_value": 0,
+    "stores": 0,
+    "store_spend": 0,
+    "contract_gross": 0,
+    "cancel_refunds": 0,
+    "gross_margin": 0,
+    "identity_residual": 0,
+    "classification": "DNS"
+   },
+   "family": "dns"
+  },
+  "Wildcard 2": {
+   "team_id": 14,
+   "display": "Wildcard 2",
+   "auction": {
+    "n_bids": 4,
+    "rounds_bid": [
+     2,
+     10,
+     23,
+     24
+    ],
+    "n_rounds_bid": 4,
+    "bids_per_round": 1.0,
+    "store_shelf_rank_med": 4.0,
+    "store_pop_rank_med": 5.0,
+    "first_round_bid": 2,
+    "stores_bid": [
+     "Sandfire Trade Depot",
+     "Lizard Exchange",
+     "Ginger Trading Post",
+     "Malachite Caravan Market"
+    ],
+    "open_bids": [],
+    "open_bid_med": null,
+    "first_bid_med": 42062.5,
+    "first_bid_vs_high_med": 1.123,
+    "first_bid_t_from_start_ms_med": 8707.0,
+    "inc_mode": 109,
+    "inc_mode_share": 0.25,
+    "inc_med": 4389.5,
+    "ratio_med": 1.123,
+    "ratio_p25": 1.105,
+    "ratio_p75": 1.142,
+    "pattern": "mixed",
+    "bid_t_end_ms_med": 1293.0,
+    "last_bid_t_end_ms_med": 1293.0,
+    "last_bid_t_end_ms_min": 355,
+    "max_bid": 79317,
+    "max_bid_med": 42062.5,
+    "max_pct_balance": 0.881,
+    "outbid_events": 2,
+    "outbid_answered_share": 0.0,
+    "outbid_reaction_ms_med": null,
+    "attempt_gap_ms_min": null,
+    "attempt_gap_ms_med": null,
+    "bids_after_max_stores": 0,
+    "errors": {
+     "BID_TOO_LOW": 3
+    },
+    "round_expired_late_ms": [],
+    "wins": [
+     {
+      "seq": 10,
+      "store": "Lizard Exchange",
+      "shelf": 590,
+      "shelf_rank": 4,
+      "pop_share": 147.5,
+      "pop_rank": 10,
+      "price": 10004,
+      "pct_balance": 0.1,
+      "per_shelf_unit": 17.0
+     },
+     {
+      "seq": 24,
+      "store": "Malachite Caravan Market",
+      "shelf": 590,
+      "shelf_rank": 4,
+      "pop_share": 290.0,
+      "pop_rank": 4,
+      "price": 65815,
+      "pct_balance": 0.731,
+      "per_shelf_unit": 111.6
+     }
+    ]
+   },
+   "supply": {
+    "stores": [
+     "Lizard Exchange",
+     "Malachite Caravan Market"
+    ],
+    "n_contracts": 254,
+    "status": {
+     "CANCELLED": 236,
+     "EXPIRED": 18
+    },
+    "dur_med": 50.0,
+    "dur_mode": 50,
+    "dur_top": [
+     [
+      50,
+      139
+     ],
+     [
+      10,
+      17
+     ],
+     [
+      15,
+      16
+     ]
+    ],
+    "dur_at_cap_share": 0.55,
+    "dur_cap": 50,
+    "qty_med": 23.0,
+    "qty_top": [
+     [
+      18,
+      11
+     ],
+     [
+      15,
+      11
+     ],
+     [
+      19,
+      10
+     ]
+    ],
+    "qty_per_shelf_med": 0.039,
+    "premium_med": 0.0,
+    "premium_top": [
+     [
+      0,
+      248
+     ],
+     [
+      1,
+      6
+     ]
+    ],
+    "premium_mean": 0.02,
+    "offer_minus_cheapest_med": 5.0,
+    "supplier_rank_top": [
+     [
+      3,
+      135
+     ],
+     [
+      2,
+      66
+     ],
+     [
+      4,
+      33
+     ],
+     [
+      1,
+      20
+     ]
+    ],
+    "n_suppliers_used": 4,
+    "contracts_per_store_tick": 0.254,
+    "max_contracts_one_tick": 4,
+    "queue_delay_med": 1,
+    "queue_delay_gt1_share": 0.02,
+    "never_started": 1,
+    "reup_lead_med": 42.0,
+    "reup_lead_p90": 48,
+    "submit_cadence_med": 2,
+    "cancels": 236,
+    "cancel_remaining_med": 1.0,
+    "cancel_last_tick_share": 1.0,
+    "gross_spend": 4862017,
+    "refunds": 234527,
+    "net_contract_spend": 4627490,
+    "first_contract_tick": 0,
+    "last_contract_tick": 498,
+    "contracts_last30": 7,
+    "paid_beyond_end": 0,
+    "sold": 203428,
+    "demanded": 203465,
+    "fill_ratio": 1.0,
+    "stockout_ticks_share": 0.002,
+    "lost_units": 37,
+    "planned_units_per_tick": 203.6,
+    "sold_per_tick": 203.4,
+    "shelf_full_ticks_share": 0.0,
+    "overflow_units": 0,
+    "overflow_cost": 0,
+    "stock_rebuild_final_minus_actual": [
+     0,
+     0
+    ],
+    "stock_rebuild_neg_ticks": 0
+   },
+   "pricing": {
+    "price_changes": 98,
+    "changes_per_100_ticks_per_store": 9.8,
+    "warmup_prices_t0_5": [
+     210,
+     53,
+     49,
+     41,
+     38,
+     46,
+     210,
+     51,
+     47,
+     43
+    ],
+    "price_med": 35.0,
+    "price_p10": 28,
+    "price_p90": 44,
+    "markup_vs_cheapest": 1.944,
+    "markup_vs_avg_supplier": 1.512,
+    "price_vs_zone_peers_med": 0.965,
+    "realized_price_med": 34.5,
+    "price_last30_med": 44.0,
+    "price_prev30_med": 44.0,
+    "step_rel_med": 0.034,
+    "up_moves": 57,
+    "down_moves": 39,
+    "up_when_stockout_share": 0.05,
+    "down_when_half_full_share": 0.0,
+    "corr_price_stock": -0.04,
+    "corr_price_rating": 0.42
+   },
+   "rating": {
+    "rating_at": {
+     "1": 3.0,
+     "10": 3.06,
+     "50": 3.31,
+     "100": 3.61,
+     "250": 4.51,
+     "500": 5.0
+    },
+    "rating_final": [
+     5.0,
+     5.0
+    ],
+    "fill_first50": 0.998,
+    "fill_mid": 1.0,
+    "fill_last30": 1.0
+   },
+   "api": {
+    "non2xx": {
+     "POST /auction/bid 400 @AUCTION": 3,
+     "DELETE /contracts/{id} 409 @PLAYING": 1
+    },
+    "rule_errors": {
+     "BID_TOO_LOW@tick0": 3
+    },
+    "sse": {},
+    "slow": [],
+    "contract_submits": 254,
+    "ticks_with_submits": 183,
+    "submit_latency_ms_med": 250.0,
+    "submit_latency_ms_p10": 200,
+    "submit_latency_ms_p90": 387,
+    "cancels_logged": 236,
+    "playing_error_tick_gaps": null
+   },
+   "outcome": {
+    "rank": 4,
+    "score": 2363072,
+    "balance": 2359670,
+    "revenue": 6962979,
+    "inventory_value": 3402,
+    "contract_refund_value": 0,
+    "stores": 2,
+    "store_spend": 75819,
+    "contract_gross": 4862017,
+    "cancel_refunds": 234527,
+    "gross_margin": 2335489,
+    "identity_residual": 0,
+    "classification": null
+   },
+   "family": "teamA-v2"
+  }
+ },
+ "families": {
+  "andrei": {
+   "seats": [
+    "Andrei 3",
+    "Andrei 1",
+    "Andrei 2"
+   ],
+   "best": "Andrei 3",
+   "scores": {
+    "Andrei 3": 3224146,
+    "Andrei 1": 1710990,
+    "Andrei 2": 847148
+   },
+   "display": {
+    "Andrei 3": "Andrei 3",
+    "Andrei 1": "Andrei 1",
+    "Andrei 2": "Andrei 2"
+   },
+   "team_ids": {
+    "Andrei 3": 11,
+    "Andrei 1": 9,
+    "Andrei 2": 10
+   },
+   "knobs": {
+    "auction.open_bid_med": {
+     "Andrei 3": 50,
+     "Andrei 1": 4432,
+     "Andrei 2": 50.0
+    },
+    "auction.first_bid_med": {
+     "Andrei 3": 4281,
+     "Andrei 1": 3438,
+     "Andrei 2": 75.0
+    },
+    "auction.max_bid": {
+     "Andrei 3": 85459,
+     "Andrei 1": 80749,
+     "Andrei 2": 55888
+    },
+    "auction.max_pct_balance": {
+     "Andrei 3": 0.855,
+     "Andrei 1": 0.807,
+     "Andrei 2": 0.801
+    },
+    "auction.inc_mode": {
+     "Andrei 3": 50,
+     "Andrei 1": 3438,
+     "Andrei 2": 50
+    },
+    "auction.ratio_med": {
+     "Andrei 3": 1.291,
+     "Andrei 1": 1.367,
+     "Andrei 2": 1.394
+    },
+    "auction.last_bid_t_end_ms_med": {
+     "Andrei 3": 6372,
+     "Andrei 1": 3975,
+     "Andrei 2": 7875.0
+    },
+    "auction.n_rounds_bid": {
+     "Andrei 3": 3,
+     "Andrei 1": 5,
+     "Andrei 2": 4
+    },
+    "supply.dur_med": {
+     "Andrei 3": 50.0,
+     "Andrei 1": 50.0,
+     "Andrei 2": 50
+    },
+    "supply.qty_med": {
+     "Andrei 3": 14.0,
+     "Andrei 1": 15.0,
+     "Andrei 2": 9
+    },
+    "supply.qty_per_shelf_med": {
+     "Andrei 3": 0.023,
+     "Andrei 1": 0.025,
+     "Andrei 2": 0.015
+    },
+    "supply.premium_med": {
+     "Andrei 3": 0.0,
+     "Andrei 1": 0.0,
+     "Andrei 2": 0
+    },
+    "supply.reup_lead_med": {
+     "Andrei 3": 48.0,
+     "Andrei 1": 46.0,
+     "Andrei 2": 47
+    },
+    "supply.cancels": {
+     "Andrei 3": 536,
+     "Andrei 1": 173,
+     "Andrei 2": 118
+    },
+    "supply.fill_ratio": {
+     "Andrei 3": 0.998,
+     "Andrei 1": 1.0,
+     "Andrei 2": 1.0
+    },
+    "supply.overflow_units": {
+     "Andrei 3": 1287,
+     "Andrei 1": 223,
+     "Andrei 2": 0
+    },
+    "pricing.price_med": {
+     "Andrei 3": 36.0,
+     "Andrei 1": 36.0,
+     "Andrei 2": 36.0
+    },
+    "pricing.markup_vs_cheapest": {
+     "Andrei 3": 2.0,
+     "Andrei 1": 2.0,
+     "Andrei 2": 2.0
+    },
+    "pricing.changes_per_100_ticks_per_store": {
+     "Andrei 3": 7.0,
+     "Andrei 1": 5.6,
+     "Andrei 2": 5.8
+    },
+    "pricing.price_vs_zone_peers_med": {
+     "Andrei 3": 1.091,
+     "Andrei 1": 1.006,
+     "Andrei 2": 1.038
+    },
+    "pricing.warmup_prices_t0_5": {
+     "Andrei 3": [
+      73,
+      54,
+      50,
+      44,
+      48,
+      52
+     ],
+     "Andrei 1": [
+      73,
+      32,
+      34,
+      33
+     ],
+     "Andrei 2": [
+      73,
+      32,
+      34,
+      33,
+      34,
+      33
+     ]
+    }
+   },
+   "knobs_that_differ": [
+    "auction.open_bid_med",
+    "auction.first_bid_med",
+    "auction.max_bid",
+    "auction.inc_mode",
+    "auction.last_bid_t_end_ms_med",
+    "auction.n_rounds_bid",
+    "supply.qty_med",
+    "supply.qty_per_shelf_med",
+    "supply.cancels",
+    "supply.overflow_units",
+    "pricing.changes_per_100_ticks_per_store"
+   ]
+  },
+  "dns": {
+   "seats": [
+    "Wildcard 1"
+   ],
+   "best": "Wildcard 1",
+   "scores": {
+    "Wildcard 1": 100000
+   },
+   "display": {
+    "Wildcard 1": "Wildcard 1"
+   },
+   "team_ids": {
+    "Wildcard 1": 13
+   },
+   "knobs": {
+    "auction.open_bid_med": {
+     "Wildcard 1": null
+    },
+    "auction.first_bid_med": {
+     "Wildcard 1": null
+    },
+    "auction.max_bid": {
+     "Wildcard 1": null
+    },
+    "auction.max_pct_balance": {
+     "Wildcard 1": null
+    },
+    "auction.inc_mode": {
+     "Wildcard 1": null
+    },
+    "auction.ratio_med": {
+     "Wildcard 1": null
+    },
+    "auction.last_bid_t_end_ms_med": {
+     "Wildcard 1": null
+    },
+    "auction.n_rounds_bid": {
+     "Wildcard 1": null
+    },
+    "supply.dur_med": {
+     "Wildcard 1": null
+    },
+    "supply.qty_med": {
+     "Wildcard 1": null
+    },
+    "supply.qty_per_shelf_med": {
+     "Wildcard 1": null
+    },
+    "supply.premium_med": {
+     "Wildcard 1": null
+    },
+    "supply.reup_lead_med": {
+     "Wildcard 1": null
+    },
+    "supply.cancels": {
+     "Wildcard 1": null
+    },
+    "supply.fill_ratio": {
+     "Wildcard 1": null
+    },
+    "supply.overflow_units": {
+     "Wildcard 1": 0
+    },
+    "pricing.price_med": {
+     "Wildcard 1": null
+    },
+    "pricing.markup_vs_cheapest": {
+     "Wildcard 1": null
+    },
+    "pricing.changes_per_100_ticks_per_store": {
+     "Wildcard 1": null
+    },
+    "pricing.price_vs_zone_peers_med": {
+     "Wildcard 1": null
+    },
+    "pricing.warmup_prices_t0_5": {
+     "Wildcard 1": null
+    }
+   },
+   "knobs_that_differ": []
+  },
+  "moto": {
+   "seats": [
+    "Moto 2",
+    "Moto 1"
+   ],
+   "best": "Moto 2",
+   "scores": {
+    "Moto 2": 2406070,
+    "Moto 1": 1837689
+   },
+   "display": {
+    "Moto 2": "Moto 2",
+    "Moto 1": "Moto 1"
+   },
+   "team_ids": {
+    "Moto 2": 8,
+    "Moto 1": 7
+   },
+   "knobs": {
+    "auction.open_bid_med": {
+     "Moto 2": null,
+     "Moto 1": 2917
+    },
+    "auction.first_bid_med": {
+     "Moto 2": 9734.0,
+     "Moto 1": 33634.0
+    },
+    "auction.max_bid": {
+     "Moto 2": 81795,
+     "Moto 1": 64351
+    },
+    "auction.max_pct_balance": {
+     "Moto 2": 0.818,
+     "Moto 1": 0.644
+    },
+    "auction.inc_mode": {
+     "Moto 2": 800,
+     "Moto 1": 46041
+    },
+    "auction.ratio_med": {
+     "Moto 2": 1.046,
+     "Moto 1": 3.515
+    },
+    "auction.last_bid_t_end_ms_med": {
+     "Moto 2": 3072.0,
+     "Moto 1": 1094.0
+    },
+    "auction.n_rounds_bid": {
+     "Moto 2": 6,
+     "Moto 1": 2
+    },
+    "supply.dur_med": {
+     "Moto 2": 20,
+     "Moto 1": 6
+    },
+    "supply.qty_med": {
+     "Moto 2": 8,
+     "Moto 1": 21
+    },
+    "supply.qty_per_shelf_med": {
+     "Moto 2": 0.014,
+     "Moto 1": 0.043
+    },
+    "supply.premium_med": {
+     "Moto 2": 3,
+     "Moto 1": 0
+    },
+    "supply.reup_lead_med": {
+     "Moto 2": 19,
+     "Moto 1": 37
+    },
+    "supply.cancels": {
+     "Moto 2": 0,
+     "Moto 1": 22
+    },
+    "supply.fill_ratio": {
+     "Moto 2": 0.995,
+     "Moto 1": 1.0
+    },
+    "supply.overflow_units": {
+     "Moto 2": 12612,
+     "Moto 1": 0
+    },
+    "pricing.price_med": {
+     "Moto 2": 38.0,
+     "Moto 1": 38.0
+    },
+    "pricing.markup_vs_cheapest": {
+     "Moto 2": 2.111,
+     "Moto 1": 2.111
+    },
+    "pricing.changes_per_100_ticks_per_store": {
+     "Moto 2": 23.9,
+     "Moto 1": 35.3
+    },
+    "pricing.price_vs_zone_peers_med": {
+     "Moto 2": 1.165,
+     "Moto 1": 1.083
+    },
+    "pricing.warmup_prices_t0_5": {
+     "Moto 2": [
+      39,
+      42,
+      51,
+      46,
+      44,
+      39,
+      42,
+      43,
+      61,
+      54
+     ],
+     "Moto 1": [
+      66,
+      70,
+      47,
+      46,
+      42,
+      66,
+      70,
+      43,
+      40
+     ]
+    }
+   },
+   "knobs_that_differ": [
+    "auction.first_bid_med",
+    "auction.max_bid",
+    "auction.max_pct_balance",
+    "auction.inc_mode",
+    "auction.ratio_med",
+    "auction.last_bid_t_end_ms_med",
+    "auction.n_rounds_bid",
+    "supply.dur_med",
+    "supply.qty_med",
+    "supply.qty_per_shelf_med",
+    "supply.premium_med",
+    "supply.reup_lead_med",
+    "supply.cancels",
+    "supply.overflow_units",
+    "pricing.changes_per_100_ticks_per_store"
+   ]
+  },
+  "ours-decoy": {
+   "seats": [
+    "Yolooo 1"
+   ],
+   "best": "Yolooo 1",
+   "scores": {
+    "Yolooo 1": 1183226
+   },
+   "display": {
+    "Yolooo 1": "Yolooo 1"
+   },
+   "team_ids": {
+    "Yolooo 1": 12
+   },
+   "knobs": {
+    "auction.open_bid_med": {
+     "Yolooo 1": null
+    },
+    "auction.first_bid_med": {
+     "Yolooo 1": 6000.0
+    },
+    "auction.max_bid": {
+     "Yolooo 1": 21000
+    },
+    "auction.max_pct_balance": {
+     "Yolooo 1": 0.21
+    },
+    "auction.inc_mode": {
+     "Yolooo 1": 4494
+    },
+    "auction.ratio_med": {
+     "Yolooo 1": 1.448
+    },
+    "auction.last_bid_t_end_ms_med": {
+     "Yolooo 1": 4861.5
+    },
+    "auction.n_rounds_bid": {
+     "Yolooo 1": 6
+    },
+    "supply.dur_med": {
+     "Yolooo 1": 50
+    },
+    "supply.qty_med": {
+     "Yolooo 1": 28
+    },
+    "supply.qty_per_shelf_med": {
+     "Yolooo 1": 0.082
+    },
+    "supply.premium_med": {
+     "Yolooo 1": 0
+    },
+    "supply.reup_lead_med": {
+     "Yolooo 1": 40
+    },
+    "supply.cancels": {
+     "Yolooo 1": 2
+    },
+    "supply.fill_ratio": {
+     "Yolooo 1": 0.97
+    },
+    "supply.overflow_units": {
+     "Yolooo 1": 3607
+    },
+    "pricing.price_med": {
+     "Yolooo 1": 31.0
+    },
+    "pricing.markup_vs_cheapest": {
+     "Yolooo 1": 1.722
+    },
+    "pricing.changes_per_100_ticks_per_store": {
+     "Yolooo 1": 0.2
+    },
+    "pricing.price_vs_zone_peers_med": {
+     "Yolooo 1": 0.925
+    },
+    "pricing.warmup_prices_t0_5": {
+     "Yolooo 1": [
+      31,
+      31
+     ]
+    }
+   },
+   "knobs_that_differ": []
+  },
+  "ph0en1x-decoy": {
+   "seats": [
+    "EduardNita 1"
+   ],
+   "best": "EduardNita 1",
+   "scores": {
+    "EduardNita 1": 200404
+   },
+   "display": {
+    "EduardNita 1": "ph0en1x"
+   },
+   "team_ids": {
+    "EduardNita 1": 6
+   },
+   "knobs": {
+    "auction.open_bid_med": {
+     "EduardNita 1": 4163.5
+    },
+    "auction.first_bid_med": {
+     "EduardNita 1": 4163.5
+    },
+    "auction.max_bid": {
+     "EduardNita 1": 8762
+    },
+    "auction.max_pct_balance": {
+     "EduardNita 1": 0.088
+    },
+    "auction.inc_mode": {
+     "EduardNita 1": 1460
+    },
+    "auction.ratio_med": {
+     "EduardNita 1": 1.2
+    },
+    "auction.last_bid_t_end_ms_med": {
+     "EduardNita 1": 7119.0
+    },
+    "auction.n_rounds_bid": {
+     "EduardNita 1": 4
+    },
+    "supply.dur_med": {
+     "EduardNita 1": 15.0
+    },
+    "supply.qty_med": {
+     "EduardNita 1": 8.0
+    },
+    "supply.qty_per_shelf_med": {
+     "EduardNita 1": 0.022
+    },
+    "supply.premium_med": {
+     "EduardNita 1": 0.0
+    },
+    "supply.reup_lead_med": {
+     "EduardNita 1": 0.0
+    },
+    "supply.cancels": {
+     "EduardNita 1": 0
+    },
+    "supply.fill_ratio": {
+     "EduardNita 1": 0.43
+    },
+    "supply.overflow_units": {
+     "EduardNita 1": 0
+    },
+    "pricing.price_med": {
+     "EduardNita 1": 28.0
+    },
+    "pricing.markup_vs_cheapest": {
+     "EduardNita 1": 1.556
+    },
+    "pricing.changes_per_100_ticks_per_store": {
+     "EduardNita 1": 0.2
+    },
+    "pricing.price_vs_zone_peers_med": {
+     "EduardNita 1": 0.816
+    },
+    "pricing.warmup_prices_t0_5": {
+     "EduardNita 1": [
+      28,
+      28
+     ]
+    }
+   },
+   "knobs_that_differ": []
+  },
+  "teamA-v2": {
+   "seats": [
+    "Diana 1",
+    "Wildcard 2",
+    "Diana 2"
+   ],
+   "best": "Diana 1",
+   "scores": {
+    "Diana 1": 3070902,
+    "Wildcard 2": 2363072,
+    "Diana 2": 1727770
+   },
+   "display": {
+    "Diana 1": "Diana 1",
+    "Wildcard 2": "Wildcard 2",
+    "Diana 2": "Diana 2"
+   },
+   "team_ids": {
+    "Diana 1": 1,
+    "Wildcard 2": 14,
+    "Diana 2": 2
+   },
+   "knobs": {
+    "auction.open_bid_med": {
+     "Diana 1": null,
+     "Wildcard 2": null,
+     "Diana 2": null
+    },
+    "auction.first_bid_med": {
+     "Diana 1": 18201,
+     "Wildcard 2": 42062.5,
+     "Diana 2": 12527.0
+    },
+    "auction.max_bid": {
+     "Diana 1": 66343,
+     "Wildcard 2": 79317,
+     "Diana 2": 71007
+    },
+    "auction.max_pct_balance": {
+     "Diana 1": 0.663,
+     "Wildcard 2": 0.881,
+     "Diana 2": 0.777
+    },
+    "auction.inc_mode": {
+     "Diana 1": 1927,
+     "Wildcard 2": 109,
+     "Diana 2": 474
+    },
+    "auction.ratio_med": {
+     "Diana 1": 1.118,
+     "Wildcard 2": 1.123,
+     "Diana 2": 1.03
+    },
+    "auction.last_bid_t_end_ms_med": {
+     "Diana 1": 1462,
+     "Wildcard 2": 1293.0,
+     "Diana 2": 1758.5
+    },
+    "auction.n_rounds_bid": {
+     "Diana 1": 3,
+     "Wildcard 2": 4,
+     "Diana 2": 6
+    },
+    "supply.dur_med": {
+     "Diana 1": 50.0,
+     "Wildcard 2": 50.0,
+     "Diana 2": 50.0
+    },
+    "supply.qty_med": {
+     "Diana 1": 28.0,
+     "Wildcard 2": 23.0,
+     "Diana 2": 11.5
+    },
+    "supply.qty_per_shelf_med": {
+     "Diana 1": 0.049,
+     "Wildcard 2": 0.039,
+     "Diana 2": 0.024
+    },
+    "supply.premium_med": {
+     "Diana 1": 0.0,
+     "Wildcard 2": 0.0,
+     "Diana 2": 0.0
+    },
+    "supply.reup_lead_med": {
+     "Diana 1": 40.0,
+     "Wildcard 2": 42.0,
+     "Diana 2": 46.0
+    },
+    "supply.cancels": {
+     "Diana 1": 241,
+     "Wildcard 2": 236,
+     "Diana 2": 163
+    },
+    "supply.fill_ratio": {
+     "Diana 1": 1.0,
+     "Wildcard 2": 1.0,
+     "Diana 2": 1.0
+    },
+    "supply.overflow_units": {
+     "Diana 1": 208,
+     "Wildcard 2": 0,
+     "Diana 2": 310
+    },
+    "pricing.price_med": {
+     "Diana 1": 36.0,
+     "Wildcard 2": 35.0,
+     "Diana 2": 36.0
+    },
+    "pricing.markup_vs_cheapest": {
+     "Diana 1": 2.0,
+     "Wildcard 2": 1.944,
+     "Diana 2": 2.0
+    },
+    "pricing.changes_per_100_ticks_per_store": {
+     "Diana 1": 11.4,
+     "Wildcard 2": 9.8,
+     "Diana 2": 35.0
+    },
+    "pricing.price_vs_zone_peers_med": {
+     "Diana 1": 0.994,
+     "Wildcard 2": 0.965,
+     "Diana 2": 1.0
+    },
+    "pricing.warmup_prices_t0_5": {
+     "Diana 1": [
+      210,
+      56,
+      53,
+      47,
+      43,
+      50,
+      210,
+      57,
+      55,
+      46
+     ],
+     "Wildcard 2": [
+      210,
+      53,
+      49,
+      41,
+      38,
+      46,
+      210,
+      51,
+      47,
+      43
+     ],
+     "Diana 2": [
+      210,
+      47,
+      40,
+      38,
+      37,
+      36,
+      210,
+      48,
+      40,
+      38
+     ]
+    }
+   },
+   "knobs_that_differ": [
+    "auction.first_bid_med",
+    "auction.max_bid",
+    "auction.max_pct_balance",
+    "auction.inc_mode",
+    "auction.last_bid_t_end_ms_med",
+    "auction.n_rounds_bid",
+    "supply.qty_med",
+    "supply.qty_per_shelf_med",
+    "supply.reup_lead_med",
+    "supply.cancels",
+    "supply.overflow_units",
+    "pricing.changes_per_100_ticks_per_store"
+   ]
+  },
+  "teamD": {
+   "seats": [
+    "ioan 1"
+   ],
+   "best": "ioan 1",
+   "scores": {
+    "ioan 1": 1362655
+   },
+   "display": {
+    "ioan 1": "ioan 1"
+   },
+   "team_ids": {
+    "ioan 1": 5
+   },
+   "knobs": {
+    "auction.open_bid_med": {
+     "ioan 1": 3523.5
+    },
+    "auction.first_bid_med": {
+     "ioan 1": 3936
+    },
+    "auction.max_bid": {
+     "ioan 1": 44403
+    },
+    "auction.max_pct_balance": {
+     "ioan 1": 0.444
+    },
+    "auction.inc_mode": {
+     "ioan 1": 19122
+    },
+    "auction.ratio_med": {
+     "ioan 1": 1.756
+    },
+    "auction.last_bid_t_end_ms_med": {
+     "ioan 1": 4662
+    },
+    "auction.n_rounds_bid": {
+     "ioan 1": 13
+    },
+    "supply.dur_med": {
+     "ioan 1": 50.0
+    },
+    "supply.qty_med": {
+     "ioan 1": 7.0
+    },
+    "supply.qty_per_shelf_med": {
+     "ioan 1": 0.013
+    },
+    "supply.premium_med": {
+     "ioan 1": 0.0
+    },
+    "supply.reup_lead_med": {
+     "ioan 1": 46.0
+    },
+    "supply.cancels": {
+     "ioan 1": 123
+    },
+    "supply.fill_ratio": {
+     "ioan 1": 0.93
+    },
+    "supply.overflow_units": {
+     "ioan 1": 0
+    },
+    "pricing.price_med": {
+     "ioan 1": 38.0
+    },
+    "pricing.markup_vs_cheapest": {
+     "ioan 1": 2.111
+    },
+    "pricing.changes_per_100_ticks_per_store": {
+     "ioan 1": 33.2
+    },
+    "pricing.price_vs_zone_peers_med": {
+     "ioan 1": 1.051
+    },
+    "pricing.warmup_prices_t0_5": {
+     "ioan 1": [
+      1000000,
+      1000000,
+      72,
+      63,
+      72,
+      49
+     ]
+    }
+   },
+   "knobs_that_differ": []
+  }
+ }
+}
