@@ -62,6 +62,9 @@ func finalsRooms() []*Room {
 		{"selfplay", "spice:19", 0.5},
 		// rival team GTA67's public bot (card #76): penny openings, +23% steps in the last second, a 1.31x last shot
 		{"gta67", "gta67:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
+		// GTA67 v2 (card #88): auction v2 (20 ms poll, RTT-aware final shot, market and rival-cash caps), with and
+		// without branch clod's supply flags
+		{"gta67v2", "gta67-v2-auc:1+gta67-v2:1+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
 	}
 	pres := []struct {
 		name string
