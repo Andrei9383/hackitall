@@ -144,6 +144,24 @@ type Params struct {
 	// games bid 283-1,300 ms before the end, the same moment for all six (the lead is drawn per round).
 	BidLeadLoMs float64 `json:"BidLeadLoMs"`
 	BidLeadHiMs float64 `json:"BidLeadHiMs"` // > 0: replaces SnipeMarginMs for the first bid of a round
+	// Scrim imitation (card #143, off by default; ra7van-scrim): the tick-0 ladder's shortest tranche (0 = theirs,
+	// max(LadderMinDuration, X/3)); the scrim S2 houses signed 6-11-tick opening contracts (trial: 14-21).
+	OpeningDFloor int `json:"OpeningDFloor"`
+
+	// v3 (card #144, file v3.go): their main 4fa67f4 and branch fix-meci15 62ad816. Every field keeps the v2
+	// behaviour at its zero value; the ra7van-v3 / ra7van-v3-fix presets set theirs.
+	ClockSyncV2              bool    `json:"ClockSyncV2"`              // server offset = lower envelope of a short linear fit (timing.py)
+	ClockDriftV3             bool    `json:"ClockDriftV3"`             // fix: only an upward jump restarts the fit; send earlier by the drift uncertainty
+	AdaptiveMargin           bool    `json:"AdaptiveMargin"`           // send lead = srtt + k x rttvar + reserve (RFC 6298 style, k = 1)
+	BargainBids              bool    `json:"BargainBids"`              // with no store held, a store patience skips gets a small cap
+	BargainFrac              float64 `json:"BargainFrac"`              // bargain cap = this x the normal cash cap x min(1, ratio)
+	BargainMinRatio          float64 `json:"BargainMinRatio"`          // never below this value ratio
+	OpeningCashFloorDuration int     `json:"OpeningCashFloorDuration"` // > 0: floor of the cash-limited opening's contract length
+	PriceHoldTicks           float64 `json:"PriceHoldTicks"`           // > 0: hold the price if the MPC gain < this x one tick's profit
+	ReserveV2                bool    `json:"ReserveV2"`                // fix: reserve = 6 ticks of realistic demand, at most 20 % of b0
+	BigStoreBudget           bool    `json:"BigStoreBudget"`           // fix: keep money for a top store (2+ zones or crowd percentile >= 0.8)
+	AmountV2                 bool    `json:"AmountV2"`                 // fix: snipe amount = visible high x (1 + learned late-raise markup)
+	RatingContest            bool    `json:"RatingContest"`            // fix: early undercut in crowded zones, never above avg while rated lower
 
 	RTTMs         float64 `json:"RTTMs"`         // their RTT quantiles (fallback 50 ms p90 / 60 ms p95)
 	MpcUsBase     float64 `json:"MpcUsBase"`     // CPython cost of one simulated tick, fixed part (µs)
@@ -203,6 +221,20 @@ const (
 	// (team/reports/trial/zoo.md): first bids 283-1,300 ms before the end, shared by the six seats. The caps
 	// (0.55 x 65,000 = 35,750 on store 1) and the late start (no bid before ~round 15) are v2's own.
 	presetTrial = `{"BidLeadLoMs": 283, "BidLeadHiMs": 1300}`
+	// ra7van-v3 (card #144): their main 4fa67f4 (2026-12-05 20:45Z) with its default config (configs/safe_new.json
+	// = {}): v2 + clock_sync_v2, adaptive_margin, bargain_bids, opening_cash_floor_duration 6, price_hold_ticks 0.5.
+	// Their adaptive_budget, two_shot, rating_floor and multizone_priority are off by default (their 6 Dec test:
+	// adaptive budget spent 84-88k for a lower score, the rating floor priced 29-34 instead of ~43): not ported.
+	presetV3 = `{"ClockSyncV2": true, "AdaptiveMargin": true, "BargainBids": true, "BargainFrac": 0.35,
+		"BargainMinRatio": 0.4, "OpeningCashFloorDuration": 6, "PriceHoldTicks": 0.5}`
+	// ra7van-v3-fix: + branch fix-meci15 62ad816 with configs/fix_all.json (their game-15 fixes; sse_refresh has no
+	// effect in the sim, friendly_teams is for their own practice games and empty in competition).
+	presetV3Fix = `{"ClockDriftV3": true, "AmountV2": true, "ReserveV2": true, "BigStoreBudget": true, "RatingContest": true}`
+	// ra7van-scrim (card #143): Razvan Nord / Sud of the scrimmage "Scouting #2" (card #136, scout2.md 2.4): the
+	// same code with a newer auction setup: bidding from r6 / r9 of 26 (trial: after ~40 %), bids 1.0-1.4 s before
+	// the end, a tick-0 ladder of 6-11 ticks. Its caps (37,172 on store 1 = 0.57 x the 65,000 free; 55,816 = all
+	// of the free cash on store 2) are v2's own budget once it bids early enough to still have that cash.
+	presetScrim = `{"BidLeadLoMs": 1000, "BidLeadHiMs": 1400, "PatienceBonus": 0.15, "OpeningDFloor": 6}`
 )
 
 func init() {
@@ -216,6 +248,9 @@ func init() {
 	register("ra7van-v2", presetV2)
 	register("ra7van-v2-cur", presetV2, presetV2Cur)
 	register("ra7van-trial", presetV2, presetTrial)
+	register("ra7van-v3", presetV2, presetV3)
+	register("ra7van-v3-fix", presetV2, presetV3, presetV3Fix)
+	register("ra7van-scrim", presetV2, presetScrim)
 }
 
 func register(name string, presets ...string) {

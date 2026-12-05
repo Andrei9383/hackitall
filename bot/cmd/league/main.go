@@ -36,6 +36,11 @@
 //
 // Every --out line carries "replay": the league command that plays that one game again (--only <i>), for the
 // worst games of a leak report (arena/report.py).
+//
+// --tick0-window models the race for tick 0 (sim.Options.Tick0Window, card #104): the first tick comes 50 ms to
+// one tick interval after PLAYING starts and a house's tick-0 contracts may miss it; --tick0-fast us|all gives
+// the houses of the first entry (or every house) the opening-book driver (sim.House.Tick0Fast). It adds one line
+// per entry after the table: the share of its houses that signed at tick 0, and their mean tick-0 signs.
 package main
 
 import (
@@ -102,6 +107,10 @@ func main() {
 	out := flag.String("out", "", "write one JSON line per game to this file")
 	only := flag.Int("only", -1, "play only game i of the run (seed+i, its map and seating): replays one game of a report")
 	listStrategies := flag.Bool("list-strategies", false, "print every registered strategy name, one per line, and exit")
+	tick0Window := flag.Bool("tick0-window", false, "model the race for tick 0: the first tick comes 50 ms..one tick interval after PLAYING "+
+		"starts, and tick-0 calls need REST round trips (sim.Options.Tick0Window); default: every house makes tick 0")
+	tick0Fast := flag.String("tick0-fast", "", "with --tick0-window, the houses whose driver uses the opening book (signs one round trip "+
+		"after the last round closes): us = the first lineup entry's, all = every house; default none (the classic driver)")
 	room := flag.String("room", "", "diverse-finals40 | diverse-likely: a Sunday-like field drawn per game; trialfield-g2 | trialfield-g2-bench | "+
 		"trialfield-g3 | trialfield-g3-bench | trialfield-sunday[-trial|-finals40|-triallike]: a fixed field of trial-server imitations "+
 		"with its maps and settings (the lineup is only us)")
@@ -133,6 +142,15 @@ func main() {
 		*hideTicks = true
 	default:
 		fatal(fmt.Errorf("--preset %q: want arena or finals", *preset))
+	}
+
+	switch *tick0Fast {
+	case "", "us", "all":
+	default:
+		fatal(fmt.Errorf("--tick0-fast %q: want us or all", *tick0Fast))
+	}
+	if *tick0Fast != "" && !*tick0Window {
+		fatal(fmt.Errorf("--tick0-fast needs --tick0-window (without it every house makes tick 0 anyway)"))
 	}
 
 	entries, err := parseLineup(*lineup)
@@ -327,7 +345,7 @@ func main() {
 						continue
 					}
 				}
-				for _, en := range entries {
+				for ei, en := range entries {
 					if *room != "" {
 						break
 					}
@@ -345,8 +363,14 @@ func main() {
 						if *skew > 0 {
 							h.ClockSkewMs = rng.Int63n(2**skew+1) - *skew
 						}
+						h.Tick0Fast = *tick0Fast == "all" || (*tick0Fast == "us" && ei == 0)
 						houses = append(houses, h)
 						labels = append(labels, en.label)
+					}
+				}
+				if *room != "" { // --tick0-fast in a room (diverse or trialfield): our seat is labelled like the first entry
+					for k := range houses {
+						houses[k].Tick0Fast = *tick0Fast == "all" || (*tick0Fast == "us" && labels[k] == entries[0].label)
 					}
 				}
 				// --fingerprint: a recorder around every strategy (it passes everything through: the same game).
@@ -362,7 +386,7 @@ func main() {
 				})
 				curves := gi < *gameLines && *curvePoints > 0
 				r, e := sim.Run(m, cfg, houses, sim.Options{Seed: gseed, MapVisible: *mapVisible, HideTicks: *hideTicks, JitterMs: *jitter,
-					BidLog: *bidLog || fpOn, Trace: *trace || curves || fpOn})
+					BidLog: *bidLog || fpOn, Trace: *trace || curves || fpOn, Tick0Window: *tick0Window})
 				if e != nil {
 					mu.Lock()
 					firstErr = e
@@ -436,6 +460,8 @@ func main() {
 		score, rank, rel, stores, spend, rating []float64
 		wins, dnq, n                            int
 		perGame                                 []float64 // mean score of the strategy's houses, per game
+		t0hit                                   int       // houses that signed at least one contract at tick 0
+		t0signs                                 int64
 	}
 	stats := map[string]*agg{}
 	order := []string{}
@@ -488,6 +514,10 @@ func main() {
 			if h.Class != "" {
 				a.dnq++
 			}
+			if h.Tel.Tick0Signs > 0 {
+				a.t0hit++
+			}
+			a.t0signs += h.Tel.Tick0Signs
 			sum[h.Strategy] += float64(h.Score)
 			cnt[h.Strategy]++
 		}
@@ -519,6 +549,15 @@ func main() {
 		m, ci := meanCI(a.perGame)
 		fmt.Printf("%-28s %6d %10.0f %8.0f %6.2f %6.1f %6.1f %7.2f %8.0f %7.2f %7.2f\n", k, a.n, m, ci, mean(a.rank),
 			100*float64(a.wins)/float64(a.n), 100*float64(a.dnq)/float64(a.n), mean(a.stores), mean(a.spend), mean(a.rating), mean(a.rel))
+	}
+	if *tick0Window {
+		fast := map[string]string{"": "none", "us": order[0], "all": "every house"}[*tick0Fast]
+		fmt.Printf("\ntick-0 window (opening-book driver: %s): hit%% = share of the houses that signed a contract at tick 0\n", fast)
+		fmt.Printf("%-28s %6s %6s %7s\n", "strategy", "n", "hit%", "signs")
+		for _, k := range order {
+			a := stats[k]
+			fmt.Printf("%-28s %6d %6.1f %7.2f\n", k, a.n, 100*float64(a.t0hit)/float64(max(1, a.n)), float64(a.t0signs)/float64(max(1, a.n)))
+		}
 	}
 	us := stats[order[0]]
 	m, ci := meanCI(us.perGame)

@@ -83,9 +83,6 @@ func TestCashDropInference(t *testing.T) {
 			t.Errorf("spend %d: %+v, want %+v", i, a.Spends[i], w)
 		}
 	}
-	if m := a.Spends[0].Matches; len(m) != 1 || !strings.Contains(m[0], "Drill: 100/tick x 10 ticks at 18") {
-		t.Errorf("matches %v", m)
-	}
 	if len(r.Teams["us"].Spends) != 0 {
 		t.Errorf("flat team has spends: %+v", r.Teams["us"].Spends)
 	}
@@ -121,9 +118,16 @@ func TestAuctionProfile(t *testing.T) {
 		t.Errorf("A buys %+v refunds %+v", a.Buys, a.Refunds)
 	}
 	md := r.Render()
-	for _, s := range []string{"Oasis 1/1 30.0k (30%)", "t3 18.0k [Drill: 100/tick x 10 ticks at 18]", "1 refund(s)"} {
+	for _, s := range []string{"Oasis 1/1 30.0k (30%)", "Buy ticks (net): t3 18.0k.", "1 buy ticks (ticks with a net cash drop; not contracts)",
+		"1 net refund tick(s) worth 5.0k (a lower bound", "Net contract spend 13.0k (exact"} {
 		if !strings.Contains(md, s) {
 			t.Errorf("report lacks %q", s)
+		}
+	}
+	// drill "matches" are gone (87 % wrong against host truth, card #140)
+	for _, s := range []string{"[Drill:", "/tick x 10 ticks"} {
+		if strings.Contains(md, s) {
+			t.Errorf("report still has a drill match %q", s)
 		}
 	}
 	if testing.Verbose() {

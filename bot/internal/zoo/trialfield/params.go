@@ -13,8 +13,8 @@
 // Registered names (team/reports/trial/zoo.md has the fidelity table):
 //   - trial-ph-bench    ph0en1x id 8 "benchmark_ph0en1x" (2nd G2, 1st G3): one bid of 0.8 x (balance - 12,000) =
 //     70,400 on THE top-population store ~190-270 ms before the end, a cheap second store in the last 3 rounds;
-//     3-4-tick contracts to tick ~100, then 32-tick, never trimmed at the end; ceil(R) at tick 0, then ~1.8 x
-//     cheapest rising to ~2.3 x.
+//     32-tick contracts cut to what the cash pays for (the measured 3-4-tick start, 32 ticks from ~t80), never
+//     trimmed at the end; ceil(R) at tick 0, then ~1.8 x cheapest rising to ~2.3 x.
 //   - trial-ph-sniper   ph0en1x id 7 (1st G2): a pop-rank 4-7 store sniped at 0.55 x balance 23-28 ms before the end.
 //   - trial-ph-ladder   ph0en1x id 11: no bid before 40 % of the auction, then a top-10 store; qty-6 30-tick
 //     contracts at list + 3, about one per tick; ceil(R) + 1 at tick 0 walked down 1 per tick.
@@ -25,7 +25,7 @@
 //     renewed on expiry: starved (stockouts on ~88 % of ticks), 17th / 18th.
 //   - trial-diana       Team A 1/2: 1,000,000 at tick 0; first store 0.38-0.485 x balance 1-2.6 s before the end,
 //     second store = balance - 12,000; 40- and 8-tick contracts cancelled at EndTick-1, last ones end at T+1.
-//   - trial-regular     Team A 5/6: tick-0 price 9 x round(average list price); small bids in most rounds 2-3 s
+//   - trial-regular     Team A 5/6: tick-0 price ceil(3R)+1; small bids in most rounds 2-3 s
 //     before the end, answers half of the outbids (x1.03), jumps to a value cap ~1 s before the end; 50-tick
 //     contracts cancelled at EndTick-1, trimmed to end at T.
 //   - trial-apex        Team A 3/4: 5,000 at round open, +500 per outbid; full-shelf 5-tick contracts it can
@@ -34,6 +34,15 @@
 //     nothing at tick 0; 50-tick contracts cancelled at EndTick-1, trimmed to T; 1,000,000 until stocked.
 //   - trial-teame       Team E 1 (15th): high x 1.06 then a jump to its cap; bids 2 on a round nobody bid on;
 //     30-tick contracts on the 2nd-cheapest drill; price held near 0.525 R, rising late.
+//   - trial-andrei / trial-moto2 / trial-moto1: the new families of the rival-hosted scrimmage "Scouting #1"
+//     (card #134, profiles-scout1.json): Andrei's open ladder from round open on 2-zone stores only (answers to
+//     ~0.82 x cash, 50-tick qty 9-15 ladder at list); Moto 2's late bids + a +1.3 % snipe ~70 ms before the end
+//     (20-tick +3 contracts, never cancels); Moto 1's single 0.64 x cash jump (6- and 50-tick contracts).
+//     Diana of that game runs Regular's code (tick-0 ceil(3R)+1, trimmed to T): seat it as trial-regular.
+//   - trial-regular-s2 / trial-andrei-s2 / trial-moto2-s2 / trial-wildcard1: the newest versions seen in the
+//     scrimmage "Scouting #2" (card #136, profiles-scout2.json; card #143): Team A's late single bids (200-260 ms,
+//     from 60 % of the sale, never answered), Andrei 2's one sealed bid per round (330-920 ms), Moto 2's single
+//     "visible high + 800" shot 40-90 ms before the end, Wildcard 1's all-in rounds 1-2 (+3..+9 answers).
 //
 // Approximations: the bots act on the simulator's Obs (no wall clock): "ms before the end" is aimed at with a
 // timer at deadline - lead - RTT/2 (RTT measured from our own actions); randomness comes from the seed.
@@ -85,26 +94,29 @@ type Params struct {
 	OpenLeadHiMs   float64 `json:"OpenLeadHiMs"`
 	MidLeadLoMs    float64 `json:"MidLeadLoMs"` // weak: the middle step
 	MidLeadHiMs    float64 `json:"MidLeadHiMs"`
-	OpenProb       float64 `json:"OpenProb"`     // chance of an opening bid in a round it targets
-	OpenFrac       float64 `json:"OpenFrac"`     // opening bid as a share of the round's cap
-	OpenFracLo     float64 `json:"OpenFracLo"`   // mid, second store: opening bid share of the balance, uniform
-	OpenFracHi     float64 `json:"OpenFracHi"`   //
-	RaiseMult      float64 `json:"RaiseMult"`    // answer to an outbid: high x RaiseMult (capped; 0 = the cap itself)
-	RaiseMult2     float64 `json:"RaiseMult2"`   // mid: the same for the second store
-	RaiseAdd       int64   `json:"RaiseAdd"`     // ... or high + RaiseAdd (apex)
-	AnswerProb     float64 `json:"AnswerProb"`   // chance it answers an outbid
-	AnswerLoMs     float64 `json:"AnswerLoMs"`   // delay of the answer after it sees the outbid
-	AnswerHiMs     float64 `json:"AnswerHiMs"`   //
+	OpenProb       float64 `json:"OpenProb"`      // chance of an opening bid in a round it targets
+	OpenFrac       float64 `json:"OpenFrac"`      // opening bid as a share of the round's cap
+	OpenFracLo     float64 `json:"OpenFracLo"`    // mid, second store: opening bid share of the balance, uniform
+	OpenFracHi     float64 `json:"OpenFracHi"`    //
+	RaiseMult      float64 `json:"RaiseMult"`     // answer to an outbid: high x RaiseMult (capped; 0 = the cap itself)
+	RaiseMult2     float64 `json:"RaiseMult2"`    // mid: the same for the second store
+	RaiseAdd       int64   `json:"RaiseAdd"`      // ... or high + RaiseAdd (apex)
+	AnswerProb     float64 `json:"AnswerProb"`    // chance it answers an outbid
+	AnswerLoMs     float64 `json:"AnswerLoMs"`    // delay of the answer after it sees the outbid
+	AnswerHiMs     float64 `json:"AnswerHiMs"`    //
 	AnswerMinLeft  float64 `json:"AnswerMinLeft"` // no answer with fewer ms left than this
-	MinShelfFrac   float64 `json:"MinShelfFrac"` // diana: only stores with shelf >= this x the largest shelf
-	ValueMin       float64 `json:"ValueMin"`     // regular / teamd / teame: "good" store = pop share / max pop share >= this
-	CapHi          float64 `json:"CapHi"`        // regular: cap = balance x CapHi x (1 - CapDecay x progress) x (CapBase + (1-CapBase) x value)
+	MinShelfFrac   float64 `json:"MinShelfFrac"`  // diana: only stores with shelf >= this x the largest shelf
+	ValueMin       float64 `json:"ValueMin"`      // regular / teamd / teame: "good" store = pop share / max pop share >= this
+	CapHi          float64 `json:"CapHi"`         // regular: cap = balance x CapHi x (1 - CapDecay x progress) x (CapBase + (1-CapBase) x value)
 	CapDecay       float64 `json:"CapDecay"`
 	CapBase        float64 `json:"CapBase"`
-	KeepCash       int64   `json:"KeepCash"`    // diana: second store bid = balance - KeepCash
-	OpenFixed      int64   `json:"OpenFixed"`   // apex: opening bid
+	KeepCash       int64   `json:"KeepCash"`      // diana: second store bid = balance - KeepCash
+	OpenFixed      int64   `json:"OpenFixed"`     // apex: opening bid
 	OpenDelayLoMs  float64 `json:"OpenDelayLoMs"` // apex: opening bid this long after the round opened
 	OpenDelayHiMs  float64 `json:"OpenDelayHiMs"`
+	SnipeMult      float64 `json:"SnipeMult"`    // > 0: the "final" step bids high x this when not leading (moto2: 1.013)
+	SnipeAdd       int64   `json:"SnipeAdd"`     // > 0: the "final" step bids high + this when not leading (moto2-s2: 800)
+	RaiseAddHi     int64   `json:"RaiseAddHi"`   // > RaiseAdd: answers add uniform [RaiseAdd, RaiseAddHi] (wildcard1: +3..+9)
 	TokenBid       int64   `json:"TokenBid"`     // teame: bid this on a round nobody bid on (0 = never)
 	TokenLeadMs    float64 `json:"TokenLeadMs"`  // ... this many ms before the deadline
 	TokenFrac      float64 `json:"TokenFrac"`    // teamd: token bid share of the balance on weak stores
@@ -113,10 +125,11 @@ type Params struct {
 	WeakFrac       float64 `json:"WeakFrac"`     // teamd: bid on weak stores with <= LastRounds left (share of the start cash)
 
 	// ---- pricing ----
-	Tick0Mode   string    `json:"Tick0Mode"`   // ceilR | ceilR1 | shield | avg9 | fracR | cheapestAdd | curve
-	Tick0Value  float64   `json:"Tick0Value"`  // shield price, fracR fraction, cheapestAdd addend, avg9 multiplier
-	Curve       []float64 `json:"Curve"`       // price / cheapest list price per tenth of the game (realised prices, G2/G3 mean)
-	RatingGain  float64   `json:"RatingGain"`  // + this many price units per rating point above RatingKnee
+	Tick0Mode   string    `json:"Tick0Mode"`  // ceilR | ceilR1 | ceilkR1 | ceilRx | shield | avg9 | fracR | cheapestAdd | curve
+	Tick0Value  float64   `json:"Tick0Value"` // shield price, fracR fraction, cheapestAdd addend, avg9 multiplier
+	Curve       []float64 `json:"Curve"`      // price / cheapest list price per tenth of the game (realised prices, G2/G3 mean)
+	CurveRefR   float64   `json:"CurveRefR"`  // > 0: Curve is read on R / CurveRefR, not on the cheapest list price (card #143, below)
+	RatingGain  float64   `json:"RatingGain"` // + this many price units per rating point above RatingKnee
 	RatingKnee  float64   `json:"RatingKnee"`
 	OscProb     float64   `json:"OscProb"`     // chance per tick of a move off the curve
 	OscAmp      int64     `json:"OscAmp"`      // ... by +-this
@@ -137,26 +150,26 @@ type Params struct {
 	Tick0OneStore bool    `json:"Tick0OneStore"` // teame: the long tick-0 contract only on the first store
 	EarlyUntil    int     `json:"EarlyUntil"`    // ticks < EarlyUntil sign EarlyDur
 	EarlyDur      int     `json:"EarlyDur"`
-	Durs          []int   `json:"Durs"`          // later contracts cycle through these (0 = the duration cap)
-	Lead          int     `json:"Lead"`          // sign when the projected stock goes short within this many ticks
-	Buffer        float64 `json:"Buffer"`        // need = expected sales x (1 + Buffer)
-	QtyFixed      int     `json:"QtyFixed"`      // every contract this qty (ladder, weak); 0 = the flow deficit
+	Durs          []int   `json:"Durs"`     // later contracts cycle through these (0 = the duration cap)
+	Lead          int     `json:"Lead"`     // sign when the projected stock goes short within this many ticks
+	Buffer        float64 `json:"Buffer"`   // need = expected sales x (1 + Buffer)
+	QtyFixed      int     `json:"QtyFixed"` // every contract this qty (ladder, weak); 0 = the flow deficit
 	QtyMin        int     `json:"QtyMin"`
-	QtyMax        int     `json:"QtyMax"` // 0 = shelf
+	QtyMax        int     `json:"QtyMax"`        // 0 = shelf
 	MaxSignsTick  int     `json:"MaxSignsTick"`  // per tick, house-wide (0 = no limit)
 	MaxSignsStore int     `json:"MaxSignsStore"` // per tick and store
 	OnePerStore   bool    `json:"OnePerStore"`   // weak: a store gets a new contract only when it has none live
 	Premium       int64   `json:"Premium"`
-	DrillRank     int     `json:"DrillRank"`       // 0 = cheapest drill with room, 1 = second cheapest...
-	FreeMargin    float64 `json:"FreeMargin"`      // a drill counts as having room only past this share of its capacity (Used lags same-tick signings)
-	Spread0       int     `json:"Spread0"`         // tick 0 (every drill looks empty): a random drill among this many from DrillRank
-	CancelStuck   bool    `json:"CancelStuck"`     // a contract still queued a tick after signing is cancelled (80 % back), its drill avoided 3 ticks
-	CancelLast    float64 `json:"CancelLast"`      // share of contracts cancelled at tick EndTick-1
-	TrimEnd       int     `json:"TrimEnd"`         // -1 = never trim; else contracts end by T + TrimEnd (T = 10 x duration cap)
-	KeepSupply    int64   `json:"KeepSupply"`      // cash never spent on contracts
-	MinDur        int     `json:"MinDur"`          // short of cash, durations shrink to this before quantities do (a D-tick contract delivers D-1 times)
-	OneStoreUntil int     `json:"OneStoreUntil"`   // teamd: only the first store is supplied before this tick
-	ApexEveryLo   int     `json:"ApexEveryLo"`     // apex: a full-shelf contract attempt every Lo..Hi ticks
+	DrillRank     int     `json:"DrillRank"`     // 0 = cheapest drill with room, 1 = second cheapest...
+	FreeMargin    float64 `json:"FreeMargin"`    // a drill counts as having room only past this share of its capacity (Used lags same-tick signings)
+	Spread0       int     `json:"Spread0"`       // tick 0 (every drill looks empty): a random drill among this many from DrillRank
+	CancelStuck   bool    `json:"CancelStuck"`   // a contract still queued a tick after signing is cancelled (80 % back), its drill avoided 3 ticks
+	CancelLast    float64 `json:"CancelLast"`    // share of contracts cancelled at tick EndTick-1
+	TrimEnd       int     `json:"TrimEnd"`       // -1 = never trim; else contracts end by T + TrimEnd (T = 10 x duration cap)
+	KeepSupply    int64   `json:"KeepSupply"`    // cash never spent on contracts
+	MinDur        int     `json:"MinDur"`        // short of cash, durations shrink to this before quantities do (a D-tick contract delivers D-1 times)
+	OneStoreUntil int     `json:"OneStoreUntil"` // teamd: only the first store is supplied before this tick
+	ApexEveryLo   int     `json:"ApexEveryLo"`   // apex: a full-shelf contract attempt every Lo..Hi ticks
 	ApexEveryHi   int     `json:"ApexEveryHi"`
 	ApexDur       int     `json:"ApexDur"`
 }
@@ -174,6 +187,16 @@ var (
 	curveRegular = []float64{1.90, 1.85, 1.85, 1.85, 1.86, 1.89, 2.08, 2.17, 2.23, 2.26}
 	curveTeamD   = []float64{2.12, 2.00, 2.00, 2.00, 2.02, 2.03, 2.01, 2.12, 2.17, 2.23}
 	curveTeamE   = []float64{1.86, 1.86, 1.88, 1.89, 1.92, 1.94, 1.97, 2.03, 2.14, 2.25}
+	curveAndrei  = []float64{1.89, 1.92, 1.94, 1.97, 2.00, 2.03, 2.06, 2.08, 2.11, 2.17} // 34 from t25, +1 per ~93 ticks
+	curveMoto    = []float64{2.11, 2.11, 2.11, 2.11, 2.11, 2.11, 2.11, 2.11, 2.11, 2.11} // 38 on cheapest 18
+)
+
+// R / cheapest list price of the maps the curves were measured on (card #143): the trial maps t40a / t40c (3.476 /
+// 3.609) and the scrim map t24 (3.857, Andrei and Moto). The real houses priced ~36 on all four maps and on t26
+// (3.386): with the curve on the cheapest drill the imitations priced 38-42 on t26; on R / ref, 34-37.
+const (
+	refTrial = 3.54
+	refT24   = 3.857
 )
 
 // base: what most families share (overridden per family below).
@@ -307,7 +330,7 @@ func preset(family string) (Params, error) {
 		p.OpenLeadLoMs, p.OpenLeadHiMs = 1880, 2800
 		p.LeadLoMs, p.LeadHiMs = 730, 1500
 		p.RaiseMult, p.AnswerProb, p.AnswerLoMs, p.AnswerHiMs = 1.03, 0.5, 183, 398
-		p.Tick0Mode, p.Tick0Value = "avg9", 9
+		p.Tick0Mode, p.Tick0Value = "ceilkR1", 3 // ceil(3R)+1: 198 / 189 / 207 / 210 / 205 in all five exports (card #136; 3 x ceil(R) gave 204 in S2)
 		p.Curve = curveRegular
 		p.OscProb, p.OscAmp = 0.10, 1
 		p.Tick0Dur, p.Tick0QtyMult = 30, 1
@@ -332,7 +355,7 @@ func preset(family string) (Params, error) {
 		p.ValueMin = 0.35
 		p.FirstFracLo, p.FirstFracHi = 0.31, 0.44 // 30,859 ; 37,525-44,258
 		p.TokenFrac = 0.02
-		p.WeakFrac, p.LastRounds = 0.13, 6 // 13,000
+		p.WeakFrac, p.LastRounds = 0.13, 6         // 13,000
 		p.BargainBelow, p.BargainMult = 0.02, 1.14 // 1,808 over 1,584
 		p.LeadLoMs, p.LeadHiMs = 134, 1297
 		p.Tick0Mode, p.Tick0Value = "shield", 1_000_000
@@ -347,8 +370,17 @@ func preset(family string) (Params, error) {
 		p.Lead = 2
 		p.CancelLast = 0.95
 		p.TrimEnd = 0
+	case "teamd-s1": // ioan 1 (scrim S1 8th, 1.36M): Team D's code bidding from r2, 4.1-5.8 s before the end, small amounts
+		p, _ = preset("teamd")
+		p.Family = "teamd"
+		p.StartProgress = 0.05
+		p.FirstFracLo, p.FirstFracHi = 0.06, 0.08 // stores at 7,068 and 3,930; repeated 1,506 bids
+		p.TokenFrac = 0.015
+		p.WeakFrac = 0.04
+		p.LeadLoMs, p.LeadHiMs = 4100, 5800
+		p.CurveRefR = refTrial
 	case "teame": // Team E 1: 15th / 15th
-		p.FirstFracLo, p.FirstFracHi = 0.25, 0.54 // caps 25,000 / 53,710
+		p.FirstFracLo, p.FirstFracHi = 0.25, 0.54   // caps 25,000 / 53,710
 		p.SecondFracLo, p.SecondFracHi = 0.36, 0.40 // 28,817 of 75,000
 		p.ValueMin = 0.45
 		p.RaiseMult = 1.06
@@ -364,6 +396,109 @@ func preset(family string) (Params, error) {
 		p.DrillRank = 1
 		p.Lead = 3
 		p.TrimEnd = 0
+	// ---- scrimmage "Scouting #1" (rival-hosted, map T Twenty-Four, 12 houses; card #134 profiles-scout1.json) ----
+	case "andrei": // Andrei 1/2/3: 1st (3.22M), 7th, 10th
+		p.ValueMin = 0.85                         // only the 2-zone stores (customers at equal share >= ~250)
+		p.FirstFracLo, p.FirstFracHi = 0.80, 0.86 // caps 80,749 / 85,459 / 55,600 of 69,268
+		p.OpenFixed = 50                          // 50 at round open (+50-650 ms), then x1.3-1.5 per answer
+		p.OpenDelayLoMs, p.OpenDelayHiMs = 50, 650
+		p.RaiseMult = 1.4
+		p.AnswerProb, p.AnswerLoMs, p.AnswerHiMs, p.AnswerMinLeft = 0.8, 80, 570, 20
+		p.Tick0Mode, p.Tick0Value = "fracR", 1.05 // 73 = ceil(1.05 R)
+		p.Curve = curveAndrei
+		p.CurveRefR = refT24 // card #143: its path 34 -> 39 is the same on t24 and t26 (R-based, = the old curve on t24)
+		p.OscProb, p.OscAmp = 0.06, 1
+		p.OneStoreUntil = 1 // tick 0: six equal contracts on one store, the duration the cash allows
+		p.Spread0 = 1
+		p.Durs = []int{0} // then 50-tick (cap) qty 9-15 at list on the cheapest drill, ~1 a tick a store
+		p.QtyMin, p.QtyMax = 9, 15
+		p.MaxSignsStore = 1
+		p.CancelLast = 0.97
+		p.TrimEnd = 1
+	case "moto2": // Moto 2: 3rd (2.41M)
+		p.ValueMin = 0.85
+		p.FirstFracLo, p.FirstFracHi = 0.80, 0.84 // cap 0.82 x cash
+		p.OpenLeadLoMs, p.OpenLeadHiMs = 2000, 3100
+		p.RaiseMult = 1.05
+		p.AnswerProb, p.AnswerLoMs, p.AnswerHiMs = 1, 150, 400
+		p.LeadLoMs, p.LeadHiMs = 60, 80 // the snipe: 81,795 at -69 ms over 80,749
+		p.SnipeMult = 1.013
+		p.SecondProg, p.SecondFracLo, p.SecondFracHi = 0.6, 0.19, 0.21 // second store 3,658 of 18,205 (card #143: was 0.03-0.045 of the balance, never won)
+		p.SecondLeadLoMs, p.SecondLeadHiMs = 300, 1500
+		p.Tick0Mode, p.Tick0Value = "fracR", 0.56 // 39 at tick 0, 38 median (1.17 x its zone)
+		p.Curve = curveMoto
+		p.CurveRefR = refT24 // card #143: R-based (= the old curve on t24; 36 on t26 as measured)
+		p.OscProb, p.OscAmp = 0.24, 1
+		p.Durs = []int{20} // 20-tick only, qty ~8, ~2 a tick, +3 on the cheapest drills, never cancels
+		p.QtyMin, p.QtyMax = 6, 10
+		p.Premium = 3
+		p.CancelStuck = false
+	case "moto1": // Moto 1: 5th (1.84M)
+		p.ValueMin = 0.85
+		p.FirstFracLo, p.FirstFracHi = 0.62, 0.66
+		p.RaiseMult, p.OpenFrac = 3.95, 0.64 // one jump: 64,351 = 3.95 x the high = 0.64 x cash
+		p.LeadLoMs, p.LeadHiMs = 800, 1400
+		p.SecondProg, p.SecondFracLo, p.SecondFracHi = 0.6, 0.075, 0.09 // 2,917 of 35,649 on an uncontested leftover (card #143: was 0.025-0.035)
+		p.SecondLeadLoMs, p.SecondLeadHiMs = 700, 900
+		p.Tick0Mode, p.Tick0Value = "fracR", 0.98 // 66 / 70
+		p.Curve = curveMoto
+		p.CurveRefR = refT24
+		p.OscProb, p.OscAmp = 0.35, 1
+		p.Durs = []int{6, 6, 6, 6, 6, 50} // 273 six-tick + 52 fifty-tick
+		p.DrillRank = 1
+	// ---- scrimmage "Scouting #2" (map T Twenty-Six, 13 houses; card #136 profiles-scout2.json, card #143) ----
+	case "regular-s2": // Diana 1 / Wildcard 2 (S2 1st / 4th): Regular's supply and price, one late single bid per round
+		p, _ = preset("regular")
+		p.Family = family
+		p.StartProgress = 0.6                       // first bid r16-17 of 26, with 70-100k
+		p.ValueMin = 0.35                           // Regular's "good store"
+		p.FirstFracLo, p.FirstFracHi = 0.60, 0.70   // 56,142 / 56,201 on a 2z store (r17), 62,875 (r19); caps 0.63-0.71
+		p.CapBase = 0.5                             // a 1z store gets ~0.75 of that: 37,696 (r20)
+		p.SecondFracLo, p.SecondFracHi = 0.68, 0.72 // 44,469 of 62,304 (r23)
+		p.LeadLoMs, p.LeadHiMs = 200, 260           // 202-256 ms before the end
+		p.AnswerProb = 0                            // never answers
+		p.CurveRefR = refTrial
+	case "regular-s1": // Diana 1 / Wildcard 2 (S1 2nd / 4th, "diana_v2"): the same, one bid 1.0-1.6 s before the end
+		p, _ = preset("regular-s2")
+		p.Family = "regular-s2"
+		p.StartProgress = 0.3                     // Diana 1's 2z store 66,343; Wildcard 2's 65,815 in r24 of 24
+		p.FirstFracLo, p.FirstFracHi = 0.62, 0.70 // 66k of 100k on a 2z store
+		p.LeadLoMs, p.LeadHiMs = 1000, 1600
+	case "andrei-s2": // Andrei 2 (S2 2nd): Andrei's supply and price, one sealed bid per round 330-920 ms before the end
+		p, _ = preset("andrei")
+		p.Family = family
+		p.FirstFracLo, p.FirstFracHi = 0.76, 0.80 // 78,424 on a 2z store (r4)
+		p.SecondProg = 0.5
+		p.SecondFracLo, p.SecondFracHi = 0.565, 0.565 // the repeated 12,204 of ~21,600 (won r25 unopposed)
+		p.LeadLoMs, p.LeadHiMs = 330, 920
+		p.SecondLeadLoMs, p.SecondLeadHiMs = 330, 920
+		p.AnswerProb = 0
+	case "moto2-s2": // Moto 2 (S2 6th): Moto 2's supply and price; no early bid, one shot at the visible high + 800
+		p, _ = preset("moto2")
+		p.Family = family
+		p.SnipeMult, p.SnipeAdd = 0, 800 // 58,572 = 57,772 + 800 at 48 ms (r16); 19,484 = 18,684 + 800 at 541 ms (r21)
+		p.LeadLoMs, p.LeadHiMs = 40, 90  //
+		p.SecondProg = 0.6               // second store from r16 of 26
+		p.SecondFracLo, p.SecondFracHi = 0.45, 0.5
+		p.SecondLeadLoMs, p.SecondLeadHiMs = 300, 600
+		p.AnswerProb = 0
+	case "allin": // Wildcard 1 (S2 8th): all its cash in rounds 1-2, answering every raise with +3..+9
+		p.OpenFrac = 0.2
+		p.OpenLeadLoMs, p.OpenLeadHiMs = 2500, 4500
+		p.FirstFracLo, p.FirstFracHi = 0.5, 0.6       // won r1 at 33,937 after Diana 2's ladder
+		p.SecondFracLo, p.SecondFracHi = 0.994, 0.996 // r2: 65,679 of 66,063 (99,616 of 100,000 spent)
+		p.RaiseAdd, p.RaiseAddHi = 3, 9
+		p.AnswerProb, p.AnswerLoMs, p.AnswerHiMs, p.AnswerMinLeft = 1, 60, 220, 20
+		p.Tick0Mode = "ceilR1" // 69 = ceil(R)+1
+		p.Curve = curveRegular // median 37 = 1.85 x cheapest, 2.2 x late (rationed ~65 in ticks 1-10)
+		p.CurveRefR = refTrial
+		p.OscProb, p.OscAmp = 0.2, 1
+		p.EarlyUntil, p.EarlyDur = 15, 3 // 3-tick bootstrap contracts on 24 coins
+		p.Durs = []int{0}
+		p.Lead = 3
+		p.CancelLast = 0.9
+		p.TrimEnd = 1
+		p.KeepSupply = 0
 	default:
 		return p, fmt.Errorf("trialfield: unknown family %q", family)
 	}
@@ -376,17 +511,31 @@ func init() {
 		{"trial-ph-ladder43", "ladder43"}, {"trial-ph-mid", "mid"}, {"trial-ph-weak", "weak"},
 		{"trial-diana", "diana"}, {"trial-regular", "regular"}, {"trial-apex", "apex"},
 		{"trial-teamd", "teamd"}, {"trial-teame", "teame"},
+		{"trial-andrei", "andrei"}, {"trial-moto2", "moto2"}, {"trial-moto1", "moto1"},
+		{"trial-regular-s2", "regular-s2"}, {"trial-andrei-s2", "andrei-s2"}, {"trial-moto2-s2", "moto2-s2"},
+		{"trial-wildcard1", "allin"}, {"trial-regular-s1", "regular-s1"}, {"trial-teamd-s1", "teamd-s1"},
 	} {
 		name, family := n.name, n.family
-		core.Register(name, func(raw json.RawMessage, seed int64) (core.Strategy, error) {
-			p, err := preset(family)
-			if err != nil {
-				return nil, err
-			}
-			if err := kit.Decode(raw, &p); err != nil {
-				return nil, fmt.Errorf("%s: %w", name, err)
-			}
-			return newBot(name, p, seed), nil
-		})
+		register(name, family, 0)
+		if p, _ := preset(family); p.CurveRefR == 0 && p.Curve != nil {
+			// card #143: "<name>-r" = the same house with its price curve on R / refTrial (the scrim and Sunday v2 rooms)
+			register(name+"-r", family, refTrial)
+		}
 	}
+}
+
+func register(name, family string, ref float64) {
+	core.Register(name, func(raw json.RawMessage, seed int64) (core.Strategy, error) {
+		p, err := preset(family)
+		if err != nil {
+			return nil, err
+		}
+		if ref > 0 {
+			p.CurveRefR = ref
+		}
+		if err := kit.Decode(raw, &p); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		return newBot(name, p, seed), nil
+	})
 }

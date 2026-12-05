@@ -45,7 +45,10 @@ func untilBid(t *testing.T, s core.Strategy, mk func() *core.Obs) (core.Action, 
 
 func TestEveryFamilyRegistered(t *testing.T) {
 	for _, n := range []string{"trial-ph-bench", "trial-ph-sniper", "trial-ph-ladder", "trial-ph-ladder43", "trial-ph-mid",
-		"trial-ph-weak", "trial-diana", "trial-regular", "trial-apex", "trial-teamd", "trial-teame"} {
+		"trial-ph-weak", "trial-diana", "trial-regular", "trial-apex", "trial-teamd", "trial-teame",
+		"trial-andrei", "trial-moto2", "trial-moto1",
+		"trial-regular-s2", "trial-regular-s1", "trial-andrei-s2", "trial-moto2-s2", "trial-wildcard1",
+		"trial-regular-r", "trial-ph-bench-r", "trial-ph-sniper-r", "trial-ph-ladder-r", "trial-teamd-r", "trial-teame-r"} {
 		newT(t, n, "")
 	}
 }
@@ -108,15 +111,92 @@ func find(acts []core.Action, k core.Kind) []core.Action {
 	return out
 }
 
-// regular opens at 9 x the rounded average list price (zootest drills: 18, 20, 25 -> 21 -> 189).
+// regular opens at ceil(3R)+1 (card #136: all five exports; zootest drills 18, 20, 25 -> R 63 -> 190).
 func TestRegularTick0Price(t *testing.T) {
 	s := newT(t, "trial-regular", "")
 	o := zootest.Playing(true)
 	o.Set.MaxContractDur = 50
 	acts := playing(t, s, o)
 	ps := find(acts, core.SetPrice)
-	if len(ps) != 1 || ps[0].Price != 189 {
-		t.Fatalf("regular tick-0 prices %+v, want 189", ps)
+	if len(ps) != 1 || ps[0].Price != 190 {
+		t.Fatalf("regular tick-0 prices %+v, want 190", ps)
+	}
+	// t26's drills (20, 20, 23, 23, 23, 24, 25: R 67.71): 205 as measured (3 x ceil(R) gave 204)
+	o = zootest.Playing(true)
+	o.Set.MaxContractDur = 50
+	o.Suppliers = nil
+	for i, p := range []int64{20, 20, 23, 23, 23, 24, 25} {
+		o.Suppliers = append(o.Suppliers, core.Supplier{ID: int64(i + 1), Price: p, Capacity: 900, Queued: -1})
+	}
+	s = newT(t, "trial-regular-s2", "")
+	if ps := find(playing(t, s, o), core.SetPrice); len(ps) != 1 || ps[0].Price != 205 {
+		t.Fatalf("regular-s2 tick-0 prices on t26 %+v, want 205", ps)
+	}
+}
+
+// Card #143, scrim S2 Moto 2: no early bid, one shot at the visible high + 800 ~40-90 ms (+ RTT/2) before the end.
+func TestMoto2S2HighPlus800Late(t *testing.T) {
+	s := newT(t, "trial-moto2-s2", "")
+	a, lead := untilBid(t, s, func() *core.Obs {
+		o := zootest.Auction(8000)
+		o.Open[0].HighBid = 40_000
+		return o
+	})
+	if a.Amount != 40_800 || lead > 200 {
+		t.Fatalf("moto2-s2 bid %+v %d ms before the end, want 40,800 within ~40-120 ms", a, lead)
+	}
+}
+
+// Card #143, scrim S2 Andrei 2: one sealed bid of 0.76-0.80 x cash 330-920 ms before the end on a 2-zone store.
+func TestAndreiS2SealedBid(t *testing.T) {
+	s := newT(t, "trial-andrei-s2", "")
+	a, lead := untilBid(t, s, func() *core.Obs { return zootest.Auction(8000) })
+	if a.Amount < 76_000 || a.Amount > 80_000 || lead < 330 || lead > 1100 {
+		t.Fatalf("andrei-s2 bid %+v %d ms before the end", a, lead)
+	}
+}
+
+// Card #143, scrim S2 Team A: no bid before 60 % of the sale; then one bid 200-260 ms (+ RTT/2) before the end.
+func TestRegularS2LateSingleBid(t *testing.T) {
+	s := newT(t, "trial-regular-s2", "")
+	if a, _ := untilBid(t, s, func() *core.Obs { return zootest.Auction(8000) }); a.Amount != 0 {
+		t.Fatalf("regular-s2 bid %+v at 5 %% of the sale", a)
+	}
+	s = newT(t, "trial-regular-s2", `{"StartProgress": 0.2}`) // 1 of 4 rounds closed below
+	a, lead := untilBid(t, s, func() *core.Obs {
+		o := zootest.Auction(8000)
+		o.Stores = o.Stores[:4]
+		return o
+	})
+	if a.Amount < 50_000 || a.Amount > 70_000 || lead < 200 || lead > 400 {
+		t.Fatalf("regular-s2 late bid %+v %d ms before the end", a, lead)
+	}
+}
+
+// Card #143, scrim S2 Wildcard 1: an outbid is answered at once with +3..+9.
+func TestWildcard1AnswersPlus3to9(t *testing.T) {
+	s := newT(t, "trial-wildcard1", "")
+	o := zootest.Auction(8000)
+	o.Open[0].HighBid, o.Open[0].Leader = 20_000, "me"
+	s.Act(o)
+	o = zootest.Auction(7000)
+	o.Open[0].HighBid, o.Open[0].Leader = 25_000, "rival"
+	var got core.Action
+	for i := 0; i < 20 && got.Amount == 0; i++ {
+		acts, wake := s.Act(o)
+		for _, a := range acts {
+			if a.Kind == core.Bid {
+				got = a
+			}
+		}
+		if wake > o.NowMs {
+			o.NowMs = wake
+		} else {
+			o.NowMs += 50
+		}
+	}
+	if got.Amount < 25_003 || got.Amount > 25_009 {
+		t.Fatalf("wildcard1 answer %+v, want 25,003-25,009", got)
 	}
 }
 
@@ -208,5 +288,14 @@ func TestDianaCancelsAtEndTickMinus1(t *testing.T) {
 	acts := playing(t, s, o)
 	if c := find(acts, core.Cancel); len(c) != 1 || c[0].Contract != 9 {
 		t.Fatalf("diana cancels %+v, want contract 9", c)
+	}
+}
+
+// Andrei opens at round open on a 2-zone store: max(50, high x 1.4).
+func TestAndreiOpensLadder(t *testing.T) {
+	s := newT(t, "trial-andrei", "")
+	a, lead := untilBid(t, s, func() *core.Obs { return zootest.Auction(8000) })
+	if a.Amount != 140 || lead < 7000 {
+		t.Fatalf("andrei open %+v %d ms before the end, want 140 right away", a, lead)
 	}
 }

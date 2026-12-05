@@ -1,0 +1,421 @@
+{
+ "_about": "Per-family behaviour measured on 'Scouting #1' = game 12 'Game 4 - Standard 24' (competitionLabel 'Trial run 2'), a RIVAL-HOSTED server (another team's), map 'T Twenty-Four' (24 stores, 8 zones, 7 drills 18-26), 12 houses (11 active), 500 ticks x 2 s, 10 s rounds, max 2 stores, start 100,000. Source: the host's admin export (arena/trial/profile.py --family-file team/reports/trial/families-scout1.json; per-house data team/reports/trial/scout1-profile.json). Same schema as profiles.json (card #127). R = 3 x average list price = 69.43, cheapest = 18. 'ms_before_end' = END_TIME - bid TIMESTAMP on the host's wall clock, which stepped back ~1.4 s about every 31 s (engine.server_clock): in one round of three the real time left at a bid is up to ~1.4 s LONGER than its stamp says. One game only: treat every number as a single draw; teams were probably sandbagging (we were). Fields marked 'guess' are inferences.",
+ "engine": {
+  "server_clock": "the host's wall clock ran ~4.5 % FAST (tick spacing 2,000 ms on its clock = 1,911 ms on ours) and was stepped back ~1.4 s every ~30 s (32 steps in 500 ticks): server - real offset is a sawtooth 0..1.4 s. Per-round offset at round openings: 70 -> 520 -> 990 -> 70 ms (period 3 rounds). The organizers' trial server log shows the same signature (doubled ticks every ~31 s, later tick logged first).",
+  "bid_timestamps": "db TIMESTAMP order != acceptance (ID) order for 2/99 bids (59, 120 ms); in ID order amounts always rise. Order by ID.",
+  "auction": {
+   "round_ms": 10000,
+   "gap_between_rounds_ms": 249,
+   "order": "arbitrary (corr with store id -0.08, shelf -0.05)",
+   "latest_accepted_bid_ms_before_end": 69,
+   "latest_note": "wall-clock figure: in that round (r8) the clock stepped back ~1.3 s after Andrei 1's bid at -175 ms, so Moto 2's -69 ms bid came ~1.4 s of real time after it",
+   "unsold_stores": "5/24 (all 1-zone, rounds 17-22, incl. a 610-shelf store)"
+  },
+  "ticks": {
+   "doubled_ticks": 32,
+   "note": "same root cause as server_clock"
+  },
+  "zones_storeIds_in_game_state": true,
+  "map_geometry_in_game_map": true,
+  "demand_model": "econ_demand.py closed loop: ITEMS_DEMANDED exact on 12,499 / 12,500 rows (same engine, default parameters)"
+ },
+ "families": {
+  "andrei": {
+   "identity": "'Andrei 1/2/3' (team ids 9-11 on the host), no display name. NOT spice (no tick-0 penalty probe, open ladder from round open instead of one sealed late bid) and not a zoo bot we know (rusher, vanilla-*, gta67, covaliu, ra7van compared). Our teammate andrei was asked (lab msg #393); no lab activity of his during the game. guess: an unknown team.",
+   "results": {
+    "S1": {
+     "Andrei 3": [
+      1,
+      3224146
+     ],
+     "Andrei 1": [
+      7,
+      1710990
+     ],
+     "Andrei 2": [
+      10,
+      847148
+     ]
+    }
+   },
+   "shared": {
+    "auction": {
+     "targets": "stores with customers-at-equal-share qA >= ~250 (all five such stores: r3, r8, r11, r23, r24, all 2-zone), plus round 1 for seats 2/3 (qA 148). Never bids on cheap 1-zone stores: Andrei 3 held 0 stores until round 23 of 24 (DNQ risk) and let 5 stores go unsold.",
+     "timing": "first bid at round open (+50-650 ms), then answers every outbid in 80-570 ms (median 185-350) until its cap; last raise usually 4-8 s before the end, but answers late outbids too (A1 at -175 ms in r8 = ~150 ms after Diana 2's raise; A3 at -1,381 ms in r23; wall-clock stamps)",
+     "siblings": "no sibling coordination: its seats outbid EACH OTHER (r1 A2/A3 50 -> 55,888 within 3.3 s; r23 A1/A2/A3 to 71,780; r24 A1/A2 to 26,863)",
+     "cap_pct_cash": [
+      0.55,
+      0.86
+     ],
+     "cap_note": "~0.80-0.86 x cash on qA >= 290 stores (A1 80,749 r8; A1 55,600 of 69,268 r23; A2 35,339 of 44,112 r23; A3 85,459 r23), ~0.55 on qA 148 (r1), A1 stopped at 61,522 on r3",
+     "answers_outbid": "0.77-0.83 of outbids, median 185-350 ms"
+    },
+    "supply": {
+     "tick0": "SIX equal contracts on the cheapest drill at list, one store, duration chosen by cash (A3 5 ticks, A1 11, A2 14), ~2/3 of the cash left after the auction (0.65-0.70)",
+     "steady": "50-tick (cap) contracts at list on the cheapest drill (74-90 % of units; drill 18 was 97 % used), qty 9-15 (0.015-0.025 x shelf), ~1 new contract per tick per store (A3: 568 contracts), cancel at EndTick-1 (0.96-1.00): a rolling ladder of ~45-50 small overlapping contracts that keeps a slice of the cheap drill",
+     "end": "last contracts end at T+1 (23-32 live at the end, refund value 2.5-10.7k)",
+     "cost_per_sold_unit": {
+      "Andrei 2": 18.74,
+      "Andrei 3": 19.17,
+      "Andrei 1": 19.67
+     },
+     "fill_ratio": [
+      0.998,
+      1.0
+     ]
+    },
+    "pricing": {
+     "tick0": "73 = ceil(1.05 R) on every seat",
+     "steady": "a schedule shared by all seats (same price path on different stores in different zones): 34 (1.9 x cheapest) from tick ~25, +1 every ~90-95 ticks with a one-tick probe back at each step (35 at ~100, 36 at ~200, 37 at ~290, 38 at ~385, 39 at ~475); short spikes to 43-57 in the first 60 ticks (low stock)",
+     "changes_per_100_ticks_per_store": [
+      5.6,
+      7.0
+     ],
+     "vs_zone_peers": [
+      1.01,
+      1.09
+     ],
+     "endgame": "39, no dump, no raise"
+    },
+    "api": {
+     "submit_latency_ms_after_tick": [
+      102,
+      127
+     ],
+     "errors": "BID_TOO_LOW 2+2 (seats fire in the same ms at round open), one 429 cooldown"
+    }
+   },
+   "variants": {
+    "a_seats_2_3": {
+     "seats": [
+      "Andrei 2",
+      "Andrei 3"
+     ],
+     "auction": "open 50 at round open, +50 while the high is tiny, then x1.5 (1.496-1.500) per raise, x1.30-1.40 in the middle, x1.01-1.10 near the cap"
+    },
+    "b_seat_1": {
+     "seats": [
+      "Andrei 1"
+     ],
+     "auction": "opens at X = 3,219-4,717 (one per round, ~1-1.5 % of the store's value?) in the first 100 ms, raises by max(X, 0.1-0.45 x high): increments 3,438 / 4,717 repeat exactly"
+    }
+   },
+   "imitation": {
+    "auction": {
+     "target_min_qA_rel": "qA >= 0.85 x the best qA on the map (or the top 5 by qA)",
+     "open": "50 (a) or 0.04 x cap (b) at round open",
+     "raise_ratio": [
+      1.3,
+      1.5
+     ],
+     "react_ms": [
+      80,
+      570
+     ],
+     "cap_frac_cash_top": 0.82,
+     "cap_frac_cash_other": 0.55,
+     "sibling_aware": false,
+     "late_answer": true
+    },
+    "supply": {
+     "drill": "cheapest, at list",
+     "duration": "cap",
+     "qty_per_contract_frac_shelf": 0.02,
+     "contracts_per_tick_per_store": 1,
+     "cancel": "EndTick-1",
+     "tick0": {
+      "n": 6,
+      "cash_frac": 0.67,
+      "duration": "5-14"
+     }
+    },
+    "pricing": {
+     "tick0": "ceil(1.05 R)",
+     "base": "1.9 x cheapest",
+     "step": "+1 per 93 ticks",
+     "spike_on_low_stock": "+25-60 %"
+    }
+   },
+   "exploits": [
+    "Its seats bid each other up from round open: never enter an Andrei round early; the ladder stops 4-8 s before the end, then only outbids are answered.",
+    "It answers outbids in 80-570 ms up to ~0.8 x cash: only a bid it cannot see in time beats it (spice's hidden window), or one above ~0.8 x its cash.",
+    "It ignores qA < 250 stores even with 0 stores: leftovers near the end of the sale go cheap or free.",
+    "Its 50-tick ladder squats the cheapest drill at list: offers of +1 jump its queue (the queue sorts by offer)."
+   ]
+  },
+  "teamA-v2": {
+   "identity": "'Diana 1', 'Diana 2' (host ids 1-2) and 'Wildcard 2' (id 14); 'Wildcard 1' (id 13) DNS. All three seats carry the trial 'Regular' signature (tick-0 price 3 x ceil(R) = 210 here; trial 198/189/207 = 3 x ceil(R) too), contracts trimmed to end at T, cancel at EndTick-1, ~250 ms submit latency. The trial 'Diana' signature (1,000,000 at tick 0, contracts to T+1, second store = balance - 12,000, 107-175 ms latency) is GONE: Diana now runs Regular's code (trial Team A = Diana + apex + Regular, one team). Wildcard 2 = the same bot as Diana 1 (same tick-0/tick-1 contract structure, 133 vs 135 contracts on drill #3, 241 vs 236 cancels, same price path). guess: Team A on a second account.",
+   "results": {
+    "S1": {
+     "Diana 1": [
+      2,
+      3070902
+     ],
+     "Wildcard 2": [
+      4,
+      2363072
+     ],
+     "Diana 2": [
+      6,
+      1727770
+     ],
+     "Wildcard 1": [
+      12,
+      100000,
+      "DNS"
+     ]
+    },
+    "trial_for_comparison": {
+     "Diana G1-G3": "6th-12th (0.46-1.97M)",
+     "Regular G1-G3": "5th-16th (0.44-2.08M)"
+    }
+   },
+   "shared": {
+    "pricing": {
+     "tick0": "3 x ceil(R) (210)",
+     "warmup": "tick 1: 47-57, falls to ~40 by tick 10",
+     "steady": "deep undercut to 28-29 (1.55 x cheapest) from tick ~20 to ~150, then a steady ramp to 44 (2.44 x cheapest) by tick ~400-420, held to the end (last tick 53 on two stores: no effect)",
+     "changes_per_100_ticks_per_store": [
+      9.8,
+      35.0
+     ],
+     "rating_5_at_tick": [
+      273,
+      416
+     ]
+    },
+    "supply": {
+     "steady": "half 50-tick (cap) contracts, the rest 6-15 ticks; premium 0; cancel at EndTick-1 (0.99-1.00)",
+     "drill": "rank 3 (23) most (D1 133, W2 135, D2 75 contracts), then rank 2: avoids the full cheap drills, cost per sold unit 21.8-22.95",
+     "end": "trimmed to end exactly at T",
+     "fill_ratio": 1.0
+    },
+    "api": {
+     "submit_latency_ms_after_tick": [
+      250,
+      252
+     ]
+    }
+   },
+   "variants": {
+    "diana_v2": {
+     "seats": [
+      "Diana 1",
+      "Wildcard 2"
+     ],
+     "auction": "one bid per round, 1.0-1.6 s before the end, at 1.0-1.4 x the current high (often ~1.1x), caps 66 % (D1 r3 66,343) to 88 % of cash (W2 r23 79,317 of 89,996); never answers an outbid; W2 waited for the last two 2-zone stores (r23, r24) with 90k",
+     "supply_tick0": "two 6-tick contracts on drills #1-#2 (q53+q119 / q140+q55, ~0.9 x cash), tick 1: two 3-tick contracts on dearer drills (#3-#4)",
+     "qty_med": [
+      23,
+      28
+     ]
+    },
+    "regular_v2": {
+     "seats": [
+      "Diana 2"
+     ],
+     "auction": "Regular's x1.03 raises (1.018-1.030 over the high), 0.3-2.5 s before the end, answers 1/3 of outbids (median 464 ms), 6 rounds; bought two cheap 1-zone stores (8,556 + 2,824)",
+     "supply_tick0": "two long contracts (30 and 25 ticks, q75 / q67, 0.89 x cash), tick 1: two 8-tick",
+     "qty_med": 11.5
+    }
+   },
+   "imitation": {
+    "auction": {
+     "bid_ms_before_end": [
+      1000,
+      1600
+     ],
+     "first_bid_vs_high": [
+      1.0,
+      1.4
+     ],
+     "cap_frac_cash": [
+      0.66,
+      0.88
+     ],
+     "answers_outbid": 0.0,
+     "regular_v2": {
+      "raise_ratio": 1.03,
+      "answers_outbid": 0.33,
+      "react_ms": 464
+     }
+    },
+    "pricing": {
+     "tick0": "3*ceil(R)",
+     "undercut_floor": "1.55 x cheapest until tick ~150",
+     "ramp_to": "2.44 x cheapest by tick 0.8 T"
+    },
+    "supply": {
+     "drill": "first drill with free capacity (rank 3 here)",
+     "duration": "cap for half, 6-15 otherwise",
+     "cancel": "EndTick-1",
+     "trim_to_T": true
+    }
+   },
+   "exploits": [
+    "Visible single bids 1.0-1.6 s before the end at ~1.1 x the high, never re-raised: a late +1 wins (diana_v2).",
+    "Its undercut to 1.55 x cheapest in ticks 20-150 sets a low zone average early: a rating race there is expensive; its ramp after tick 150 leaves room under 44.",
+    "It buys at the 23 drill: no competition for the cheap drills from this family."
+   ]
+  },
+  "moto": {
+   "identity": "'Moto 1/2' (host ids 7-8). Two different bots under one name; no match with trial families (Team E's x1.06 opening resembles Moto 2's x1.05 but Team E held prices for 35-60 ticks, Moto 2 changes 24/100). Moto 1 probed GET /admin/supplier-links (403).",
+   "results": {
+    "S1": {
+     "Moto 2": [
+      3,
+      2406070
+     ],
+     "Moto 1": [
+      5,
+      1837689
+     ]
+    }
+   },
+   "variants": {
+    "moto2_late_raiser": {
+     "seats": [
+      "Moto 2"
+     ],
+     "auction": "first bid 2.1-3.1 s before the end (+6.9-7.9 s), small raises over the high (+800 / +160 / x1.05), then answers a late outbid with +1.3 %: r8 81,795 over Andrei 1's 80,749. The stamps say -175 / -69 ms (106 ms apart), but our recording got Andrei 1's bid 1,447 ms (our clock) before endsAt and the round closed 1,622 ms later on our clock against 419 ms on the server's: the server clock stepped back ~1.2-1.4 s between the two bids, so Moto 2 answered ~1.4 s (real) after Andrei 1. Cap 0.82 x cash on the qA-296 store, second store 3,658",
+     "supply": "20-tick contracts only (916/961), qty ~8 each, ~2 per tick, premium +2/+3 on the two cheapest drills (always activated next tick), NEVER cancels: overflow 12,612 units (6.2 %), cost per sold unit 24.55 (worst)",
+     "pricing": "tick 0 39, 38 median = 1.17 x zone peers: its 2-zone store stayed at rating ~3 (2.86-3.42) and lost the duopoly zone to Andrei 3 (166 vs 251 units/tick)",
+     "api": {
+      "submit_latency_ms_after_tick": 409
+     }
+    },
+    "moto1_jumper": {
+     "seats": [
+      "Moto 1"
+     ],
+     "auction": "one jump bid per round: r2 64,351 at -1,371 ms = 3.95 x the high (= 0.64 x cash) on the first 2-zone store; r18 2,917 at -817 ms on an uncontested 1-zone store",
+     "supply": "6-tick contracts (273) + 50-tick (52), drill #2 (20) 62 %, premium 0/+1 (101 at +1), 22 cancels at end-5",
+     "pricing": "tick 0 66/70, steady 38 = 1.08 x peers, 35 changes/100; ratings 2.4-3.6",
+     "api": {
+      "submit_latency_ms_after_tick": 95
+     }
+    }
+   },
+   "imitation": {
+    "moto2": {
+     "auction": {
+      "first_bid_ms_before_end": [
+       2000,
+       3100
+      ],
+      "raise": "x1.05 or +800",
+      "answers_outbid_ms": 1400,
+      "answer_raise": 1.013,
+      "cap_frac_cash": 0.82
+     },
+     "supply": {
+      "duration": 20,
+      "premium": 3,
+      "cancel": "never"
+     },
+     "pricing": {
+      "vs_zone": 1.17
+     }
+    },
+    "moto1": {
+     "auction": {
+      "bid_ms_before_end": [
+       800,
+       1400
+      ],
+      "amount": "jump to 0.64 x cash"
+     },
+     "supply": {
+      "duration": [
+       6,
+       50
+      ],
+      "drill": "rank 2"
+     }
+    }
+   },
+   "exploits": [
+    "Moto 2 answers a visible outbid ~1.4 s later with +1.3 %, up to 0.82 x cash: a bid it cannot see in time (hidden window) beats it. Its '-69 ms snipe' is a clock-step artifact.",
+    "Moto 2 prices 17 % over its zone: in a shared zone a store priced at the zone average takes most of the customers.",
+    "Moto 2's +3 premium on the cheapest drill pre-empts list-price queues there (queue sorts by offer)."
+   ]
+  },
+  "teamD": {
+   "identity": "'ioan 1' (host id 5). Same signatures as trial Team D (id 19): 1,000,000 shield until stocked, no action at tick 0, at tick 1 a 50-tick + a 6-tick qty-5 contract both on ONE store, 50-tick contracts cancelled at EndTick-1, trimmed to T, value-based repeated bid amounts (1,506 twice on the two identical 340-shelf stores). guess: Team D = ioan (gta67 variant per #127).",
+   "results": {
+    "S1": {
+     "ioan 1": [
+      8,
+      1362655
+     ]
+    },
+    "trial": {
+     "Team D 1": "4th 2.05M (G2), 5th 2.22M (G3)"
+    }
+   },
+   "auction": {
+    "rule": "one bid per round at a fixed ~5.3 s after the round opens (4.1-5.2 s before the end in 10 s rounds), on 13 rounds from r2, never re-bids (11 outbids, 0 answered); amounts value-based, declining as the sale goes on (qA ~300: 44,403 r3, 34,121 r8; qA 148: 3,936-7,302)",
+    "cap_pct_cash": 0.44,
+    "store_spend": [
+     7068,
+     3930
+    ],
+    "difference_vs_trial": "trial Team D bid 134-1,297 ms before the end in 4-7 rounds; here ~4.7 s before the end in 13 rounds"
+   },
+   "supply": {
+    "tick0": "nothing",
+    "tick1": "s253: 50-tick q96 + 6-tick q5",
+    "steady": "50-tick, qty ~7, list, drill #2 (20) 88 %, cancel EndTick-1 (0.98)",
+    "end": "trimmed to T",
+    "weakness": "second store starved: 1,000,000 until tick ~20, stockouts on 51 % of ticks, ratings 1.8-2.5"
+   },
+   "pricing": {
+    "empty": 1000000,
+    "warmup": "72-63 then down to ~2.1 x cheapest",
+    "steady": "38 median, 33 changes/100",
+    "endgame": "42-44"
+   },
+   "api": {
+    "submit_latency_ms_after_tick": 72.5
+   },
+   "imitation": "gta67-v3 with: bid once at round_start + 0.53 x round length, amount = value x decay, 1,000,000 shield, one-store-first supply at tick 1",
+   "exploits": [
+    "Its bid lands at a fixed ~5 s into a 10 s round and is never raised: any later +1 wins.",
+    "Its second store starts starved: its zone neighbours gain customers early."
+   ]
+  },
+  "ph0en1x-decoy": {
+   "identity": "'EduardNita 1' with display name 'ph0en1x' (the trial winner's display name). Nothing in it matches the trial ph0en1x bot: guess: a deliberate decoy/sandbag seat of the ph0en1x team (fixed rules that never adapt).",
+   "results": {
+    "S1": {
+     "EduardNita 1": [
+      11,
+      200404
+     ]
+    }
+   },
+   "auction": "bids ~4-4.5k at round open (+113-203 ms) on small 1-zone stores (shelf 370-590), raises x1.2 once when outbid, cap ~9 % of cash; 1 STORE_LIMIT_REACHED (bid with 2 stores) + 1 BID_TOO_LOW",
+   "supply": "every 15 ticks exactly 4 contracts (2 per store, drills #1 and #2 at list, qty 8, 15 ticks) = 16 units/tick/store against ~60-90 demanded: stockouts on 100 % of ticks",
+   "pricing": "28 (1.56 x cheapest) all game, never changed",
+   "outcome": "fill 0.43, rating 3.0 -> 0.6-0.8; its two stores sold 15 units/tick each",
+   "trial_comparison": "trial ph0en1x: ceil(R) at tick 0, ~2.0 x cheapest, 12-47 changes/100, fill >= 0.98, 70,400 on the top store ~200 ms before the end. None of it here.",
+   "effect_on_field": "its zone (Mirage Dunes, 370 people) gave its share to the other two owners: Andrei 3's store served 1.32 x its equal share",
+   "imitation": "faulty-noserve-like: price fixed 1.56 x cheapest, supply 0.2 x demand, bids 4-9 % of cash on small stores"
+  },
+  "ours-decoy": {
+   "identity": "'Yolooo 1' = our decoy (bot/internal/zoo/decoy), NOT spice.",
+   "results": {
+    "S1": {
+     "Yolooo 1": [
+      9,
+      1183226
+     ]
+    }
+   },
+   "note": "price 31 constant (1.72 x cheapest) all game, two 340-shelf stores in the same zone for 6,000 each, 50-tick contracts, rating 5 by tick ~420, cost per sold unit 20.32"
+  },
+  "dns": {
+   "identity": "'Wildcard 1' (host id 13): never connected (sse send_failure), 100,000, DNS."
+  }
+ }
+}
