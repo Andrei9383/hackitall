@@ -48,14 +48,9 @@ func (s *Strategy) chooseOptimalPrices(o *core.Obs, cancelled map[int64]bool, al
 		remAfterNext = 0
 	}
 
-	storeByID := make(map[int64]core.Store, len(o.Stores))
-	for _, st := range o.Stores {
-		storeByID[st.ID] = st
-	}
-	zoneByID := make(map[int64]core.Zone, len(o.Zones))
-	for _, z := range o.Zones {
-		zoneByID[z.ID] = z
-	}
+	wi := s.worldIdx(o)
+	storeByID := wi.storeByID
+	zoneByID := wi.zoneByID
 
 	steadyFrac := math.Max(0.0, 1.0-pSteady/resPrice)
 	piCust := s.estD * steadyFrac * math.Max(1.0, pSteady-effCost)

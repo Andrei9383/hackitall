@@ -182,16 +182,39 @@ func auctionBuyProb(o *core.Obs) float64 {
 	return 1.0
 }
 
-// estimateCustomersByZone estimates per-zone customers for storeID.
-func (s *Strategy) estimateCustomersByZone(o *core.Obs, storeID int64, assumeAllOwned bool) (custs []int, zids []int64, hasRivals bool) {
+type worldIndex struct {
+	storeByID         map[int64]core.Store
+	zoneByID          map[int64]core.Zone
+	ownedZones        map[int64]int
+	closedUnsold      map[int64]bool
+	closedBuilt       bool
+	revealedStores    int
+	totalKnownZones   int
+	totalPop          int
+	mapFull           bool
+	buyProb           float64
+	mapAvgCust        float64
+	avgZonesPerStore  float64
+	avgZonePop        float64
+	estTotalZoneSlots float64
+}
+
+func (s *Strategy) worldIdx(o *core.Obs) *worldIndex {
+	if s.inAct && s.curWorld != nil {
+		return s.curWorld
+	}
 	storeByID := make(map[int64]core.Store, len(o.Stores))
 	revealedStores := 0
 	totalKnownZones := 0
+	mapFull := len(o.Stores) > 0
 	for _, st := range o.Stores {
 		storeByID[st.ID] = st
 		if st.ZonesKnown || len(st.Zones) > 0 {
 			revealedStores++
 			totalKnownZones += len(st.Zones)
+		}
+		if !st.ZonesKnown {
+			mapFull = false
 		}
 	}
 	zoneByID := make(map[int64]core.Zone, len(o.Zones))
@@ -200,19 +223,78 @@ func (s *Strategy) estimateCustomersByZone(o *core.Obs, storeID int64, assumeAll
 		zoneByID[z.ID] = z
 		totalPop += z.Population
 	}
-
-	closedUnsold := make(map[int64]bool)
-	buyProb := 1.0
-	if assumeAllOwned {
-		for _, cr := range o.Closed {
-			if cr.Winner == "" {
-				closedUnsold[cr.StoreID] = true
+	mapAvgCust := 100.0
+	if totalPop > 0 && len(o.Stores) > 0 {
+		mapAvgCust = float64(totalPop) / float64(len(o.Stores))
+	}
+	avgZonesPerStore := 1.20
+	if revealedStores >= 4 {
+		obsAvg := float64(totalKnownZones) / float64(revealedStores)
+		w := math.Min(1.0, float64(revealedStores)/12.0)
+		avgZonesPerStore = w*obsAvg + (1.0-w)*1.20
+	}
+	avgZonePop := 1.0
+	if len(o.Zones) > 0 && totalPop > 0 {
+		avgZonePop = float64(totalPop) / float64(len(o.Zones))
+	}
+	wi := &worldIndex{
+		storeByID:         storeByID,
+		zoneByID:          zoneByID,
+		revealedStores:    revealedStores,
+		totalKnownZones:   totalKnownZones,
+		totalPop:          totalPop,
+		mapFull:           mapFull,
+		mapAvgCust:        mapAvgCust,
+		avgZonesPerStore:  avgZonesPerStore,
+		avgZonePop:        avgZonePop,
+		estTotalZoneSlots: float64(len(o.Stores)) * avgZonesPerStore,
+	}
+	if len(o.Mine) > 0 {
+		wi.ownedZones = make(map[int64]int, len(o.Mine)*2)
+		for _, ms := range o.Mine {
+			if st, ok := storeByID[ms.ID]; ok {
+				for _, zid := range st.Zones {
+					wi.ownedZones[zid]++
+				}
 			}
 		}
-		buyProb = auctionBuyProb(o)
+	}
+	if s.inAct {
+		s.curWorld = wi
+	}
+	return wi
+}
+
+func (wi *worldIndex) ensureAuction(o *core.Obs) {
+	if wi.closedBuilt {
+		return
+	}
+	wi.closedBuilt = true
+	for _, cr := range o.Closed {
+		if cr.Winner == "" {
+			if wi.closedUnsold == nil {
+				wi.closedUnsold = make(map[int64]bool)
+			}
+			wi.closedUnsold[cr.StoreID] = true
+		}
+	}
+	wi.buyProb = auctionBuyProb(o)
+}
+
+// estimateCustomersByZone estimates per-zone customers for storeID.
+func (s *Strategy) estimateCustomersByZone(o *core.Obs, storeID int64, assumeAllOwned bool) (custs []int, zids []int64, hasRivals bool) {
+	wi := s.worldIdx(o)
+	return s.estimateCustomersWithIdx(o, storeID, assumeAllOwned, wi, nil, nil)
+}
+
+func (s *Strategy) estimateCustomersWithIdx(o *core.Obs, storeID int64, assumeAllOwned bool, wi *worldIndex, custs []int, zids []int64) ([]int, []int64, bool) {
+	buyProb := 1.0
+	if assumeAllOwned {
+		wi.ensureAuction(o)
+		buyProb = wi.buyProb
 	}
 
-	st, ok := storeByID[storeID]
+	st, ok := wi.storeByID[storeID]
 	myRating := core.DefInitialRating
 	if ok && st.Rating > 0 {
 		myRating = st.Rating
@@ -225,32 +307,40 @@ func (s *Strategy) estimateCustomersByZone(o *core.Obs, storeID int64, assumeAll
 	}
 
 	if !ok || len(st.Zones) == 0 {
-		avgC := int(math.Round(mapAvgCustomers(o)))
+		avgC := int(math.Round(wi.mapAvgCust))
 		if avgC < 1 {
 			avgC = 1
 		}
-		return []int{avgC}, []int64{0}, len(o.Stores) > 1
+		return append(custs[:0], avgC), append(zids[:0], 0), len(o.Stores) > 1
 	}
 
-	mapFull := allZonesKnown(o)
-	avgZonesPerStore := 1.20
-	if revealedStores >= 4 {
-		obsAvg := float64(totalKnownZones) / float64(revealedStores)
-		w := math.Min(1.0, float64(revealedStores)/12.0)
-		avgZonesPerStore = w*obsAvg + (1.0-w)*1.20
+	var zbuf [4]int64
+	var sortedZones []int64
+	switch len(st.Zones) {
+	case 1:
+		sortedZones = st.Zones
+	case 2:
+		if st.Zones[0] <= st.Zones[1] {
+			zbuf[0], zbuf[1] = st.Zones[0], st.Zones[1]
+		} else {
+			zbuf[0], zbuf[1] = st.Zones[1], st.Zones[0]
+		}
+		sortedZones = zbuf[:2]
+	default:
+		if len(st.Zones) <= len(zbuf) {
+			sortedZones = zbuf[:len(st.Zones)]
+		} else {
+			sortedZones = make([]int64, len(st.Zones))
+		}
+		copy(sortedZones, st.Zones)
+		sort.Slice(sortedZones, func(i, j int) bool { return sortedZones[i] < sortedZones[j] })
 	}
-	avgZonePop := 1.0
-	if len(o.Zones) > 0 && totalPop > 0 {
-		avgZonePop = float64(totalPop) / float64(len(o.Zones))
-	}
-	estTotalZoneSlots := float64(len(o.Stores)) * avgZonesPerStore
 
-	sortedZones := make([]int64, len(st.Zones))
-	copy(sortedZones, st.Zones)
-	sort.Slice(sortedZones, func(i, j int) bool { return sortedZones[i] < sortedZones[j] })
-
+	custs = custs[:0]
+	zids = zids[:0]
+	hasRivals := false
 	for _, zid := range sortedZones {
-		z, zok := zoneByID[zid]
+		z, zok := wi.zoneByID[zid]
 		if !zok || z.Population <= 0 {
 			continue
 		}
@@ -259,7 +349,7 @@ func (s *Strategy) estimateCustomersByZone(o *core.Obs, storeID int64, assumeAll
 		expectedOwners := 0.0
 		seenSelf := false
 		for _, memberID := range z.Stores {
-			mst, mok := storeByID[memberID]
+			mst, mok := wi.storeByID[memberID]
 			if !mok {
 				continue
 			}
@@ -277,7 +367,7 @@ func (s *Strategy) estimateCustomersByZone(o *core.Obs, storeID int64, assumeAll
 			if mst.Owner != "" {
 				ratingSum += r
 				expectedOwners += 1.0
-			} else if assumeAllOwned && !closedUnsold[memberID] {
+			} else if assumeAllOwned && !wi.closedUnsold[memberID] {
 				ratingSum += buyProb * r
 				expectedOwners += buyProb
 			}
@@ -288,9 +378,9 @@ func (s *Strategy) estimateCustomersByZone(o *core.Obs, storeID int64, assumeAll
 			expectedOwners += 1.0
 		}
 
-		if assumeAllOwned && !mapFull && len(o.Zones) > 0 {
-			popWeight := 0.5 + 0.5*(float64(z.Population)/avgZonePop)
-			estZoneStores := estTotalZoneSlots / float64(len(o.Zones)) * popWeight
+		if assumeAllOwned && !wi.mapFull && len(o.Zones) > 0 {
+			popWeight := 0.5 + 0.5*(float64(z.Population)/wi.avgZonePop)
+			estZoneStores := wi.estTotalZoneSlots / float64(len(o.Zones)) * popWeight
 			if estZoneStores < 2.0 && len(o.Stores) > len(o.Zones) {
 				estZoneStores = 2.0
 			}
@@ -502,10 +592,7 @@ func (s *Strategy) updateCalibrationFromTick(o *core.Obs) {
 		}
 
 		// Direct PublicPrice read whenever publicStoreVisibility is enabled.
-		storeByID := make(map[int64]core.Store, len(o.Stores))
-		for _, st := range o.Stores {
-			storeByID[st.ID] = st
-		}
+		storeByID := s.worldIdx(o).storeByID
 		for _, z := range o.Zones {
 			var pSum float64
 			cnt := 0
