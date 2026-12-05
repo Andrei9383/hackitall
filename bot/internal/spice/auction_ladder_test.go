@@ -18,7 +18,7 @@ func TestLadderDefaultsOff(t *testing.T) {
 	if off := parseFile(t, "../../params/ladder-off.json"); off != p {
 		t.Fatal("ladder-off.json is not the defaults")
 	}
-	for _, bad := range []string{`{"ladderPrice": 3}`, `{"ladderPrice": -1}`, `{"rivalCond": 7}`, `{"ladderOrders": -1}`} {
+	for _, bad := range []string{`{"ladderPrice": 3}`, `{"ladderPrice": -1}`, `{"rivalCond": 8}`, `{"ladderOrders": -1}`} {
 		if _, err := ParseParams([]byte(bad)); err == nil {
 			t.Errorf("%s must be refused", bad)
 		}
@@ -203,5 +203,22 @@ func TestRivalCondOwnCashShare(t *testing.T) {
 	r3 := &core.Team{Name: "r3", Stores: 0, Balance: 100_000}
 	if _, _, ok := s.ladderRivalBid(r3, nil, 70, 100); ok {
 		t.Fatal("no win yet: auction v2's bid")
+	}
+}
+
+// RivalCond 7: the cash-share model only for rivals seen bidding; an idle rival keeps auction v2's bid.
+func TestRivalCondActiveOnly(t *testing.T) {
+	s := mustNew(t, `{"rivalCond": 7}`)
+	ld := s.ladderState()
+	ld.wins = []ladderWin{{name: "r1", stores: 0, price: 30_000, q: 300, cash: 100_000},
+		{name: "r2", stores: 0, price: 20_000, q: 200, cash: 100_000}}
+	ld.act["r1"] = true
+	r1 := &core.Team{Name: "r1", Stores: 0, Balance: 100_000}
+	if bid, _, ok := s.ladderRivalBid(r1, nil, 70, 100); !ok || math.Abs(bid-25_000) > 1e-6 {
+		t.Fatalf("an active rival: median share 0.25 x cash: %.0f ok %v", bid, ok)
+	}
+	idle := &core.Team{Name: "idle", Stores: 0, Balance: 100_000}
+	if _, _, ok := s.ladderRivalBid(idle, nil, 70, 100); ok {
+		t.Fatal("a rival never seen bidding keeps auction v2's bid")
 	}
 }

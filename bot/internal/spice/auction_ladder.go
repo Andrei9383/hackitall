@@ -36,6 +36,8 @@ import (
 //   cash-before times the cash it holds now (in the ladder walk, the cash left after each win); a rival with no
 //   win yet keeps auction v2's bid. Learned from the closed rounds only (a sealed sniper that bids a fixed share
 //   of its balance shows it on its first win).
+//   7 = 3 for the rivals seen leading or winning a round; auction v2's bid for the others (a rival that never
+//   bid, e.g. crashed or idle, is not priced as share x its untouched cash).
 //
 // LadderProbe (offline evaluation only, bot/cmd/auctioneval): nil in play.
 
@@ -54,6 +56,7 @@ type ladder struct {
 	st       *ladderStats             // what the wins say (stats)
 	cache    map[int64]float64        // store -> ladder price, for cacheKey
 	cacheKey [4]int64
+	act      map[string]bool // rivals seen leading a round or winning one (RivalCond 7)
 }
 
 type tst struct {
@@ -127,12 +130,13 @@ var ladderModels = []struct {
 	{"SP", ladderModel{rival: 5, walk: 2}},
 	{"M6", ladderModel{rival: 6}},
 	{"S6", ladderModel{rival: 6, walk: 2}},
+	{"S7", ladderModel{rival: 7, walk: 2}},
 }
 
 func (s *Spice) ladderState() *ladder {
 	if s.ld == nil {
 		s.ld = &ladder{teamAt: map[int64]map[string]tst{}, roomAt: map[int64][3]float64{}, seen: map[int64]bool{},
-			done: map[int64]bool{}, high: map[int64]int64{}, ids: map[string]int64{}}
+			done: map[int64]bool{}, high: map[int64]int64{}, ids: map[string]int64{}, act: map[string]bool{}}
 	}
 	return s.ld
 }
@@ -190,6 +194,9 @@ func (s *Spice) ladderObserve(o *core.Obs, ix *index, v *auctionView) {
 		if r.Leader != "" && r.Leader != o.Me && r.HighBid > ld.high[r.StoreID] {
 			ld.high[r.StoreID] = r.HighBid
 		}
+		if r.Leader != "" && r.Leader != o.Me {
+			ld.act[r.Leader] = true
+		}
 	}
 	w := s.v2State()
 	for i := range o.Closed {
@@ -200,6 +207,12 @@ func (s *Spice) ladderObserve(o *core.Obs, ix *index, v *auctionView) {
 		ld.done[r.ID] = true
 		if r.Leader != "" && r.Leader != o.Me && r.HighBid > ld.high[r.StoreID] {
 			ld.high[r.StoreID] = r.HighBid
+		}
+		if r.Leader != "" && r.Leader != o.Me {
+			ld.act[r.Leader] = true
+		}
+		if r.Winner != "" && r.Winner != o.Me {
+			ld.act[r.Winner] = true
 		}
 		name, bid := r.Winner, r.PricePaid
 		if bid <= 0 && r.Winner != "" && r.Winner == r.Leader {
@@ -430,6 +443,11 @@ func (s *Spice) rivalBidModel(model int, name string, stores int, cash, ownMed, 
 		if st.phOK {
 			return math.Exp(st.phA + st.phB*math.Log(q) + st.phC*ld.phaseNow), true
 		}
+	case 7:
+		if !ld.act[name] {
+			return 0, false // never seen leading or winning a round (idle, crashed, or not bidding): auction v2's bid
+		}
+		return s.rivalBidModel(3, name, stores, cash, ownMed, room, q)
 	case 6:
 		if sh, ok := st.ownShare[name]; ok && cash > 0 && !math.IsInf(cash, 1) {
 			return sh * cash, true
