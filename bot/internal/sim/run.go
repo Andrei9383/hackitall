@@ -90,6 +90,13 @@ type RoundResult struct {
 	Winner string `json:"winner,omitempty"`
 	Price  int64  `json:"price"`
 	Bids   int    `json:"bids"`
+	// For the overpay analysis (card #81): the highest bid by a house other than the winner (0: none), how many
+	// distinct houses bid, and, at the close, how many other houses still had a free slot and at least the
+	// minimum bid in cash (Able) and the most cash any of them had (AbleCash): what the winner could know.
+	Second   int64 `json:"second,omitempty"`
+	Bidders  int   `json:"bidders,omitempty"`
+	Able     int   `json:"able"`
+	AbleCash int64 `json:"ableCash,omitempty"`
 }
 
 // TickTrace is the state after one tick (houses and stores in input / map order).
@@ -658,6 +665,14 @@ func (rn *runner) result(m core.MapDef) *Result {
 			if r.winner >= 0 {
 				rr.Winner = g.houses[r.winner].name
 			}
+			seen := map[int]bool{}
+			for _, b := range r.bids {
+				seen[b.house] = true
+				if b.house != r.winner && b.amount > rr.Second {
+					rr.Second = b.amount
+				}
+			}
+			rr.Bidders, rr.Able, rr.AbleCash = len(seen), r.able, r.ableCash
 			res.Rounds = append(res.Rounds, rr)
 		}
 	}
