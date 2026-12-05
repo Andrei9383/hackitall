@@ -37,6 +37,7 @@ import (
 
 type options struct {
 	url, key, admin, logPath, params string
+	display, fallbacks               string
 	spectator, noAct, keep           bool
 	maxRPS                           float64
 	pollMs                           int64
@@ -49,7 +50,7 @@ func main() {
 	flag.StringVar(&o.url, "url", "http://localhost:8080", "server base URL")
 	flag.StringVar(&o.key, "key", os.Getenv("SCOUT_KEY"), "API key (default $SCOUT_KEY)")
 	flag.StringVar(&o.admin, "admin-secret", "", "recorder only, as the host: read with X-Admin-Secret instead of a key")
-	flag.StringVar(&o.logPath, "log", "", "JSONL log file (default scout-logs/scout-<time>.jsonl; raw server data: keep it out of git)")
+	flag.StringVar(&o.logPath, "log", "", "JSONL log file (default house-logs/house-<time>.jsonl; raw server data: keep it out of git)")
 	flag.BoolVar(&o.spectator, "spectator", false, "recorder only (the key is the Spectator team's): never acts, also polls every owned store and the supplier links")
 	flag.BoolVar(&o.noAct, "no-act", false, "connect and record but never bid, sign or price (pure observation)")
 	flag.BoolVar(&o.keep, "keep", false, "keep running after FINISHED and record the next game too")
@@ -58,6 +59,8 @@ func main() {
 	flag.IntVar(&o.storePoll, "store-poll", 80, "spectator/admin: GET /stores/{id} for at most this many owned stores per snapshot (0 = none)")
 	flag.StringVar(&o.params, "decoy", "", "decoy params as JSON (bot/internal/zoo/decoy Params), e.g. '{\"ceiling\":0.2}'")
 	flag.IntVar(&o.ticks, "ticks", 0, "game length if announced (the decoy then never signs past the end); 0 = unknown")
+	flag.StringVar(&o.display, "display-name", "", "in LOBBY only: PUT /teams/me with this display name (ASCII, at most 40 characters); never fails the run")
+	flag.StringVar(&o.fallbacks, "display-fallbacks", "II,v2,X", "comma-separated suffixes tried as 'NAME SUFFIX', in order, when the name is taken")
 	flag.Parse()
 	if o.key == "" && o.admin == "" {
 		fatal("need --key (or $SCOUT_KEY) or --admin-secret")
@@ -70,9 +73,14 @@ func main() {
 		fatal(err.Error())
 	}
 	o.url = base
+	if o.display != "" {
+		if _, err := validName(o.display); err != nil {
+			fatal(err.Error()) // a typo or a give-away word: refuse before anything is sent
+		}
+	}
 	if o.logPath == "" {
-		// scout-logs/ is gitignored at any depth: the raw log holds whatever the host sent.
-		o.logPath = filepath.Join("scout-logs", "scout-"+time.Now().Format("20060102-150405")+".jsonl")
+		// house-logs/ is gitignored at any depth: the raw log holds whatever the host sent.
+		o.logPath = filepath.Join("house-logs", "house-"+time.Now().Format("20060102-150405")+".jsonl")
 	}
 	if err := os.MkdirAll(filepath.Dir(o.logPath), 0o700); err != nil {
 		fatal(err.Error())
@@ -90,11 +98,11 @@ func main() {
 	}
 	err = s.run(ctx)
 	rec.Write(scoutlog.Record{Kind: "meta", Event: "stop", Note: errString(err)})
-	fmt.Fprintf(os.Stderr, "scout: %d records in %s\n", rec.Lines(), o.logPath)
+	fmt.Fprintf(os.Stderr, "house: %d records in %s\n", rec.Lines(), o.logPath)
 }
 
 func fatal(msg string) {
-	fmt.Fprintln(os.Stderr, "scout:", msg)
+	fmt.Fprintln(os.Stderr, "house:", msg)
 	os.Exit(2)
 }
 
@@ -132,6 +140,9 @@ type scout struct {
 
 	pollReq chan int
 	replies chan reply
+
+	nameTried bool   // the display name was handled for this game (set, refused, or too late)
+	shownAs   string // the display name the server took ("" = none)
 }
 
 func newScout(o options, rec *scoutlog.Writer) (*scout, error) {
@@ -168,6 +179,20 @@ func (s *scout) newStrategy() error {
 	}
 	s.strat = st
 	return nil
+}
+
+// maybeName sets the display name once, at the first snapshot: in LOBBY it tries the candidates; later it only
+// logs that the lobby was missed (the engine refuses a name outside LOBBY).
+func (s *scout) maybeName(ctx context.Context) {
+	if s.nameTried || s.o.display == "" || s.privileged() {
+		return
+	}
+	s.nameTried = true
+	if s.w.phase != core.Lobby {
+		s.rec.Write(scoutlog.Record{Kind: "meta", Event: "display-name", Note: "skipped: joined in " + string(s.w.phase) + ", names change only in LOBBY"})
+		return
+	}
+	s.shownAs = s.setDisplayName(ctx)
 }
 
 func (s *scout) privileged() bool { return s.o.spectator || s.o.admin != "" }
@@ -329,6 +354,9 @@ func (s *scout) run(ctx context.Context) error {
 				continue
 			}
 			s.onReply(r)
+			if r.path == "/game/state" && r.status/100 == 2 {
+				s.maybeName(ctx)
+			}
 			if r.path == "/game/state" && !allStoresDone && len(s.w.stores) > 0 {
 				s.request(pAllStores)
 			}
