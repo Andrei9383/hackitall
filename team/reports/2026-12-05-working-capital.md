@@ -105,18 +105,45 @@ gain there. At T >= 200 the tail games at R <= 2k are the shield deadlock above 
 At the cash spice really keeps, the operating gain is within 0.3-2.5 % of what 40k would give: that is the most a
 bigger reserve could recover, and it would have to be paid for with cheaper / worse stores (3c).
 
-### 3c. Is the reserve level right? (`WorkingCapitalTicks` 2 / 4 / 5 vs 3)
+### 3c. Is the reserve level right? (`WorkingCapitalTicks` 4 / 5 vs 3)
 
 The only constant in the reserve is `WorkingCapitalTicks` = 3, and it binds in almost every game, so the honest
-version of "reserve floor = first contract cycle" is to move it. Same build, params only (`bot/params/wc{2,4,5}.json`),
-gauntlet `--baseline spice`, rooms allin, whale, kamikaze, sniper, mirror + control, 32 games, seeds 80000-80031,
-T = 50/200/500, finals40 and likely.
+version of "reserve floor = first contract cycle" is to move it. Same build, params only (`bot/params/wc{4,5}.json`; wc2.json is committed but was not run),
+gauntlet `--baseline spice`, rooms allin, whale, kamikaze, sniper, mirror + control, 64 games, seeds 80000-80063,
+T = 50/200/500, finals40 and likely (commit ce54b70, after #85).
 
-LAB_RESULTS_WC
+Total-score change (us - baseline) / baseline, pooled over the 6 rooms per game, with its 95 % interval; games below
+-25 % (us / base, against the baseline's control); DNQ 0 in every cell.
+
+| run | variant | suite | T=50 | T=200 | T=500 |
+|---|---|---|---|---|---|
+| #5480/82/84 | wc4 | finals40 | +0.2 % [-1.2, +1.5], tails 24/22 | **-1.7 % [-3.3, -0.1]**, 41/37 | **-1.8 % [-3.6, -0.1]**, 47/42 |
+| #5481/83/85 | wc4 | likely | +0.9 % [-0.1, +1.8], 35/32 | -0.8 % [-1.8, +0.2], 53/44 | **-1.1 % [-2.2, -0.1]**, 63/53 |
+| #5495/97/99 | wc5 | finals40 | -0.3 % [-2.1, +1.4], 37/22 | **-4.2 % [-6.4, -1.9]**, 58/37 | **-4.4 % [-6.7, -2.0]**, 65/42 |
+| #5496/98/500 | wc5 | likely | +1.1 % [-0.2, +2.3], 36/32 | **-1.9 % [-3.3, -0.5]**, 57/44 | **-2.5 % [-4.0, -1.0]**, 68/53 |
+
+(An earlier 32-game wc4 run on the pre-#85 build, #5323/#5324, agrees at T=50: +1.3 % [-0.7, +3.2] finals40.)
+
+A bigger reserve buys a little at T=50 (within the interval) and loses 1-4 % at T>=200, with more tail games
+everywhere: the cash it keeps is worth less than the store quality it gives up. This matches 3b: at the cash spice
+keeps, the operating gain is already within 0.3-2.5 % of its 40k level.
 
 ## 4. Conclusions
 
-LAB_CONCLUSIONS
+1. The covaliu cliff is their pricing, not their contract budget (their own diagnosis), and its 3-5k threshold
+   does not transfer: spice degrades smoothly through 3-5k.
+2. Spice has its own, lower cliff: below ~2k of cash with two stores at T>=200, the price search can hold a few
+   units at the shield price forever when no contract is affordable (cash < CashReserve + one 5-tick unit):
+   a deadlock (9-17 of 96 games at R = 1k, T >= 200). No auction path reaches it: the panic keeps
+   min(wc, free/2) (>= ~4k with 100k start), every other path keeps >= 2 x wc, measured min 8.4k over 192 games.
+   Pinned by `TestAuctionPathsLeaveWorkingCapital`.
+3. The reserve is already map-derived (wc = flow x price x WorkingCapitalTicks) and it binds in most games. Raising
+   it loses (-1.7 % / -4.2 % at T=200 with 4 / 5 ticks). No change to spice is recommended.
+4. Follow-ups, not done here: (a) `WorkingCapitalTicks` 2 (the trend 5 < 4 < 3 at T >= 200 says it may gain at long
+   games and lose at T=50; `bot/params/wc2.json` is ready); (b) a shield-deadlock guard in pricing (sell held
+   stock when nothing is due and no contract is affordable) would only matter with a much smaller starting balance
+   or an unforeseen cash crunch; (c) at startingBalance 10k (2-game smoke only) spice bought one store for 1 credit
+   and kept 9,999 because 2 x wc exceeded its cash: worth a look if the organizers announce a small balance.
 
 ## Reproduce
 
