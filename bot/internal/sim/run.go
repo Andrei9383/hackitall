@@ -100,7 +100,7 @@ type TickTrace struct {
 	Rating  []float64 `json:"rating"`
 	Stock   []int     `json:"stock"`
 	// Per store (card #77): owner (house index, -1 none), price in force, units sold, willing demand and the
-	// price term of its rating change at this tick's shopping; per zone: the units-weighted average price
+	// price term of its rating change at this tick's shopping (price -1 = never set); per zone: the units-weighted average price
 	// (0 = fewer than two sellers, no price term).
 	Owner      []int     `json:"owner,omitempty"`
 	Price      []int64   `json:"price,omitempty"`
