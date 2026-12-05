@@ -315,6 +315,25 @@ type Params struct {
 	// other owned store's rating change says it sold nothing); use with ScaleCalibrate (learn.go).
 	RewardCalibrate bool `json:"rewardCalibrate"`
 
+	// ---- whale flag (card #96, whaleflag.go): an offense switch for between rounds, OFF by default ----
+
+	// Show a visible bid of WhaleFlagFrac x the starting balance at once on a target round in the first half of
+	// the sale (stores to come >= max(10, stores/2)): some LLM bots walk away from a round whose early high is
+	// >= 22 % of the starting balance ("let the whale overpay", tuned against the reference bot's 30 % bid). If
+	// the flag is outbid before our snipe time, the normal hidden snipe still fires. 0 = off.
+	WhaleFlagFrac float64 `json:"whaleFlagFrac"`
+	// Only on a round whose bid cap is >= this x the flag.
+	WhaleFlagCapMult float64 `json:"whaleFlagCapMult"`
+	// Only when the sealed snipe we would send (the card #60 optimizer, without its jitter) is at most this x
+	// the flag (0 = no check): a held flag makes us the leader, the leader cannot raise, and a late sniper takes
+	// the store at flag + its jump where our hidden snipe would have won; this keeps that window narrow.
+	WhaleFlagMaxSnipe float64 `json:"whaleFlagMaxSnipe"`
+	// Only when that sealed snipe is at least this x the flag (0 = no check): below, the flag overpays a store
+	// the optimizer expects to win for less.
+	WhaleFlagMinSnipe float64 `json:"whaleFlagMinSnipe"`
+	// Stop flagging for the rest of the sale once a flagged round is lost (a rival that answers flags is here).
+	WhaleFlagStopOnLoss bool `json:"whaleFlagStopOnLoss"`
+
 	// ---- card #78: price of the stores still for sale (auction_ladder.go) ----
 
 	// LadderPrice: 0 = auction v2 (every alternative at its top predicted bid now); 1 = depletion ladder in value
@@ -515,7 +534,10 @@ func DefaultParams() Params {
 		RankAwarePart:    true,
 
 		ScaleCalibrate: false,
-		LadderOrders:   48,
+
+		WhaleFlagFrac:    0,
+		WhaleFlagCapMult: 1.5,
+		LadderOrders:     48,
 
 		CostPremium:  1,
 		PremEvidence: false,
@@ -562,6 +584,7 @@ func (p Params) validate() error {
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
 		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
 		p.RewardScalePrior < 0, p.NoSaleDescentAfter < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0,
+		p.WhaleFlagFrac < 0, p.WhaleFlagFrac >= 1, p.WhaleFlagCapMult < 0, p.WhaleFlagMaxSnipe < 0, p.WhaleFlagMinSnipe < 0,
 		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7,
 		p.LadderFitFloor < 0, p.LadderFitFloor >= 1, math.IsNaN(p.LadderFitFloor), p.LadderFitScope < 0, p.LadderFitScope > 2,
 		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
