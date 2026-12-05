@@ -288,6 +288,8 @@ func (s *Spice) account(o *core.Obs, ix *index) {
 	}
 	s.rep["dpc"] = s.m.dpc
 	s.rep["reservation"] = s.m.reservation(ix)
+	s.rep["avg_listed_price"] = ix.avgPrice // card #83: the true reservation is k x this
+	s.m.diag.report(s.rep)
 	if s.m.calibrated {
 		s.rep["calibrated"] = 1
 	}

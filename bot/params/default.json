@@ -105,6 +105,16 @@
   "slot1BudgetGuard": true,
   "rankAwarePart": true,
 
+  "scaleCalibrate": false,
+  "rewardScalePrior": 0,
+  "penScalePrior": 0,
+  "deltaScalePrior": 0,
+  "elasticityKPrior": 0,
+  "demandPerCustPrior": 0,
+  "noSaleDescent": false,
+  "noSaleDescentAfter": 0,
+  "noSaleBoundCap": false,
+  "rewardCalibrate": false,
   "ladderPrice": 0,
   "ladderOrders": 48,
   "rivalCond": 0

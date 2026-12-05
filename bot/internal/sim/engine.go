@@ -47,6 +47,7 @@ type zone struct {
 	name   string
 	pop    int
 	stores []int
+	avg    float64 // last shopping's units-weighted average price (0 = no price term), trace only
 }
 
 type supplier struct {
@@ -346,6 +347,7 @@ func (g *game) shop() {
 	// Price term: per zone, against the units-weighted average price, only when at least two stores sold there.
 	for zi := range g.zones {
 		z := &g.zones[zi]
+		z.avg = 0
 		sellers, units, value := 0, 0, 0.0
 		for _, si := range z.stores {
 			s := &g.stores[si]
@@ -362,6 +364,7 @@ func (g *game) shop() {
 			continue
 		}
 		avg := value / float64(units)
+		z.avg = avg
 		if avg == 0 {
 			continue
 		}
