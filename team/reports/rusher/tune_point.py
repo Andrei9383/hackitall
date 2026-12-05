@@ -50,7 +50,9 @@ def main() -> int:
         cmd = [sys.executable, str(REPO / "arena/gorun.py"), "league", "--lineup", f"rusher@{pf}:1+{FIELD}",
                "--preset", "finals", "--map-visible", "--suite", suite, "--ticks", str(a.ticks),
                "--games", str(a.games), "--seed", str(a.seed), "--out", str(jl)]
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        # gorun.py turns every LAB_PARAM_* (the lab grid) into a league flag: these are ours, not the league's
+        env = {k: v for k, v in os.environ.items() if not k.startswith("LAB_PARAM_")}
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env)
         if r.returncode:
             print(r.stdout[-3000:], r.stderr[-3000:])
             return r.returncode
