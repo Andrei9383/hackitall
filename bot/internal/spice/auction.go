@@ -416,6 +416,9 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		return nil, 0
 	}
 	v := s.auctionView(o, ix)
+	if s.p.DrainBids {
+		s.drainObserve(o) // card #79
+	}
 	s.guardObserve(o, ix, &v) // card #49 rule 3
 	if s.p.AuctionOptV2 {
 		s.v2Observe(o, ix, &v) // card #60
@@ -479,6 +482,13 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 	}
 	lastStore := v.toCome+len(o.Open)-1 <= 0
 	sent := false
+	if s.p.DrainBids { // card #79: an early floor on a store a visible bidder will win
+		a, w, ok := s.drainAct(o, ix, &v, now, cool)
+		setWake(w)
+		if ok {
+			acts, sent = append(acts, a), true
+		}
+	}
 	for i, c := range cands {
 		r, b := c.r, s.bid(c.r.ID)
 		if b.pending {
@@ -573,6 +583,9 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 
 // bidResult digests the server's answer to one of our bids.
 func (s *Spice) bidResult(o *core.Obs, r core.Result) {
+	if s.p.DrainBids {
+		defer s.drainResult(r) // card #79
+	}
 	b := s.bid(r.Action.Round)
 	b.pending = false
 	if b.sentAtMs > 0 && o.NowMs >= b.sentAtMs {

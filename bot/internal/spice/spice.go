@@ -30,6 +30,8 @@ type Spice struct {
 	snipeMisses int     // consecutive late snipe misses (ROUND_EXPIRED / unrecoverable BID_TOO_LOW)
 	gd          *guard  // auction_guard.go (card #49); nil until first used
 
+	dr *drainState // auction_drain.go (card #79); nil until first used
+
 	// pricing
 	assume     map[int64]int64 // the price each of our stores is expected to charge at the next shopping (this call)
 	pendPrice  map[int64]int64 // SetPrice sent, result not seen
