@@ -34,8 +34,22 @@ func TestStuckQueueGuard(t *testing.T) {
 	if s.rep["stuck_queue_ticks"] != 1 || s.rep["stuck_queue_units"] != 550 {
 		t.Fatalf("report %v", s.rep)
 	}
-	if off := s.offer(o, &o.Suppliers[0], 18); off >= 18+s.p.BusyPremium {
-		t.Fatalf("a stuck queue still asks the busy premium: %d", off)
+	// The queued premium (only with a busyPremium > 0; #95 made the default 0, so by default the guard no longer
+	// changes the offer, only the drill's "contested" order and its free capacity).
+	for _, params := range []string{`{"busyPremium": 2}`, `{"busyPremium": 2, "stuckQueueGuard": true}`} {
+		sb := mustNew(t, params)
+		sb.sx.init()
+		sb.stuckDrills(stuckWorld(20, 400, 550))
+		ob := stuckWorld(21, 400, 550)
+		sb.stuckDrills(ob)
+		off := sb.offer(ob, &ob.Suppliers[0], 18)
+		if want := int64(18 + 2); sb.p.StuckQueueGuard {
+			if off >= want {
+				t.Fatalf("%s: a stuck queue still asks the busy premium: %d", params, off)
+			}
+		} else if off < want {
+			t.Fatalf("%s: a queue without the guard gets the busy premium: %d, want >= %d", params, off, want)
+		}
 	}
 	// Something activated (Used grew): the queue moves, it is not stuck.
 	o = stuckWorld(22, 450, 550)
