@@ -181,3 +181,57 @@ def test_main_without_baseline_has_no_ab(tmp_path, monkeypatch, capsys):
     g.main(["--rooms", "whale", "--games", "1", "--workers", "1", "--league-bin", "/x/league", "--out", str(tmp_path)])
     out = capsys.readouterr().out
     assert "LAB_METRIC gauntlet_mean_min=0.0000" in out and "A/B" not in out and "ab_" not in out
+
+
+def test_total_change_and_interval():
+    base = {0: {"score": 1000}, 1: {"score": 3000}, 2: {"score": 5}}
+    us = {0: {"score": 1100}, 1: {"score": 2700}}  # game 2 only in base
+    assert g.total_change(base, us) == pytest.approx((3800 - 4000) / 4000)
+    tot, lo, hi = g.total_interval([(1100, 1000), (2700, 3000)])
+    assert tot == pytest.approx(-100 / 2000)  # mean diff -100 over mean base 2000
+    h = g.t95(1) * (((100 + 100) ** 2 + (-300 + 100) ** 2) / 1 / 2) ** 0.5 / 2000
+    assert lo == pytest.approx(tot - h) and hi == pytest.approx(tot + h)
+    assert g.total_interval([]) == (0.0, None, None)
+    assert g.total_interval([(10, 8)])[1] is None
+
+
+def test_pooled_pairs_sum_rooms_per_game():
+    r = lambda s: {"score": s}
+    us = {(500, "control"): {0: r(10), 1: r(20)}, (500, "whale"): {0: r(5), 1: r(1), 2: r(9)}, (50, "control"): {0: r(1)}}
+    base = {(500, "control"): {0: r(8), 1: r(20)}, (500, "whale"): {0: r(5), 1: r(4)}, (50, "control"): {0: r(2)}}
+    assert g.pooled_pairs(us, base, [(500, "control"), (500, "whale")]) == [(15, 13), (21, 24)]
+    assert g.pooled_pairs(us, base, sorted(us)) == [(16, 15), (21, 24)]
+    assert g.pooled_pairs(us, base, [(200, "control")]) == []
+
+
+def test_ab_report_total_columns_and_metrics(tmp_path):
+    r = lambda s: {"score": s, "rank": 2, "dnq": False, "map": "m", "stores": [], "replay": ""}
+    us = {(500, "control"): {0: r(1100), 1: r(900), 2: r(1000)}, (500, "whale"): {0: r(500), 1: r(660), 2: r(1000)}}
+    base = {(500, "control"): {0: r(1000), 1: r(1000), 2: r(1000)}, (500, "whale"): {0: r(1000), 1: r(600), 2: r(900)}}
+    row = g.ab_row(us[(500, "whale")], base[(500, "whale")], base[(500, "control")])
+    assert row["tot"] == pytest.approx((2160 - 2500) / 2500)
+    out = "\n".join(g.ab_report(us, base, [500], ["whale"]))
+    allrow = [line for line in out.splitlines() if line.startswith("all rooms")][0]
+    assert f"{100 * (5160 - 5500) / 5500:+.1f}%" in allrow
+    m = g.ab_metrics(us, base)
+    assert m["ab_total"] == pytest.approx((5160 - 5500) / 5500) and m["ab_total_t500"] == pytest.approx(m["ab_total"])
+    assert m["ab_total_lo"] < m["ab_total"] < m["ab_total_hi"]
+    assert "LAB_METRIC ab_total=" in out and "LAB_METRIC ab_total_lo=" in out
+
+
+def test_network_flags_reach_league(tmp_path, monkeypatch):
+    seen = []
+
+    class P:
+        returncode, stdout, stderr = 0, "", ""
+
+    monkeypatch.setattr(g.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or P())
+    a = g.argparse.Namespace(us="spice", suite="finals40", preset="finals", games=2, seed=1, map_hidden=False,
+                             jitter="150", clock_skew="100")
+    g.run_room(Path("/x/league"), "control", 50, a, tmp_path, 1)
+    cmd = seen[0]
+    assert cmd[cmd.index("--jitter") + 1] == "150" and cmd[cmd.index("--clock-skew") + 1] == "100"
+    seen.clear()
+    a.jitter, a.clock_skew = None, None
+    g.run_room(Path("/x/league"), "control", 50, a, tmp_path, 1)
+    assert "--jitter" not in seen[0] and "--clock-skew" not in seen[0]
