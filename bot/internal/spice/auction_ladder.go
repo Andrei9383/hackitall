@@ -515,7 +515,7 @@ func (s *Spice) ladderPrices(o *core.Obs, ix *index, v *auctionView, m ladderMod
 	}
 	// The ladder: each rival's slots, cash and store count, consumed store by store; its bid follows its state.
 	w := s.v2State()
-	room := median(w.room)
+	room := s.v2RoomMedian(o, v, w)
 	prior := 0.35 * H
 	priorCap := math.Inf(1)
 	if sb := o.Set.StartingBalance; sb > 0 {

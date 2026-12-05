@@ -474,6 +474,7 @@ type v2room struct {
 	leaders     map[int64]map[string]int64 // round -> rival -> highest bid it was seen leading at
 	ppc         map[string][]float64       // rival -> price paid (or final high bid) per expected customer
 	room        []float64                  // the same over every rival, whale blowouts left out
+	roomBy      []string                   // the winner of each room entry (card #100 RoomLiveOnly)
 	omega       float64                    // our win rate on contested rounds we bid on (EWMA)
 	lossRun     int                        // contested rounds lost in a row
 }
@@ -591,6 +592,7 @@ func (s *Spice) v2Observe(o *core.Obs, ix *index, v *auctionView) {
 			}
 		}
 		w.room = append(w.room, ppc)
+		w.roomBy = append(w.roomBy, name)
 	}
 }
 
@@ -630,7 +632,7 @@ type rivalBid struct {
 func (s *Spice) v2Rivals(o *core.Obs, ix *index, v *auctionView, st *core.Store, H, pi float64) []rivalBid {
 	w := s.v2State()
 	q := s.m.expectedCustomers(ix, st, v.closed)
-	room := median(w.room)
+	room := s.v2RoomMedian(o, v, w)
 	prior := 0.35 * H * pi
 	if sb := o.Set.StartingBalance; sb > 0 {
 		prior = math.Min(prior, 0.45*float64(sb))
@@ -727,7 +729,7 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 	var room float64
 	if len(alts) > g {
 		w := s.v2State()
-		room = median(w.room)
+		room = s.v2RoomMedian(o, v, w)
 		maxS := maxStores(o)
 		minBidI := maxInt64(o.Set.MinBid, 1)
 		rivalMeds = make([]rivalMed, 0, len(o.Teams))
@@ -863,6 +865,27 @@ func (s *Spice) v2Amount(o *core.Obs, ix *index, v *auctionView, r *core.Round, 
 	if st == nil || v.desperate || (v.ri.known && v.ri.slots == 0) || cap < base {
 		return legacy
 	}
+	best := s.v2Best(o, ix, v, r, st, base, cap)
+	if b != nil && b.lowHits > 0 && legacy > best {
+		best = legacy // after BID_TOO_LOW the rival is above our guess: step up toward the cap
+	}
+	if best < cap-20 {
+		best += 1 + int64(s.rng.Intn(19)) // never tie a copy of ourselves
+	}
+	if best > cap {
+		best = cap
+	}
+	if best < base {
+		best = base
+	}
+	s.rep["av2_bids"]++
+	return best
+}
+
+// v2Best is v2Amount's sealed-bid optimizer (card #60 N4) without the BID_TOO_LOW step-up, the anti-tie jitter and
+// the clamps: the amount maximising (worth - bid + bonus) x P(win). Pure (no random draw, no report): card #96
+// also asks it at round open what the snipe would be.
+func (s *Spice) v2Best(o *core.Obs, ix *index, v *auctionView, r *core.Round, st *core.Store, base, cap int64) int64 {
 	H := s.v2Horizon(o)
 	worth, _ := s.v2Worth(o, ix, v, st)
 	worth = math.Max(worth, float64(cap))
@@ -926,18 +949,5 @@ func (s *Spice) v2Amount(o *core.Obs, ix *index, v *auctionView, r *core.Round, 
 			best, bestV = c, val
 		}
 	}
-	if b != nil && b.lowHits > 0 && legacy > best {
-		best = legacy // after BID_TOO_LOW the rival is above our guess: step up toward the cap
-	}
-	if best < cap-20 {
-		best += 1 + int64(s.rng.Intn(19)) // never tie a copy of ourselves
-	}
-	if best > cap {
-		best = cap
-	}
-	if best < base {
-		best = base
-	}
-	s.rep["av2_bids"]++
 	return best
 }

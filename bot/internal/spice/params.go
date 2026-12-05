@@ -315,6 +315,25 @@ type Params struct {
 	// other owned store's rating change says it sold nothing); use with ScaleCalibrate (learn.go).
 	RewardCalibrate bool `json:"rewardCalibrate"`
 
+	// ---- whale flag (card #96, whaleflag.go): an offense switch for between rounds, OFF by default ----
+
+	// Show a visible bid of WhaleFlagFrac x the starting balance at once on a target round in the first half of
+	// the sale (stores to come >= max(10, stores/2)): some LLM bots walk away from a round whose early high is
+	// >= 22 % of the starting balance ("let the whale overpay", tuned against the reference bot's 30 % bid). If
+	// the flag is outbid before our snipe time, the normal hidden snipe still fires. 0 = off.
+	WhaleFlagFrac float64 `json:"whaleFlagFrac"`
+	// Only on a round whose bid cap is >= this x the flag.
+	WhaleFlagCapMult float64 `json:"whaleFlagCapMult"`
+	// Only when the sealed snipe we would send (the card #60 optimizer, without its jitter) is at most this x
+	// the flag (0 = no check): a held flag makes us the leader, the leader cannot raise, and a late sniper takes
+	// the store at flag + its jump where our hidden snipe would have won; this keeps that window narrow.
+	WhaleFlagMaxSnipe float64 `json:"whaleFlagMaxSnipe"`
+	// Only when that sealed snipe is at least this x the flag (0 = no check): below, the flag overpays a store
+	// the optimizer expects to win for less.
+	WhaleFlagMinSnipe float64 `json:"whaleFlagMinSnipe"`
+	// Stop flagging for the rest of the sale once a flagged round is lost (a rival that answers flags is here).
+	WhaleFlagStopOnLoss bool `json:"whaleFlagStopOnLoss"`
+
 	// ---- card #78: price of the stores still for sale (auction_ladder.go) ----
 
 	// LadderPrice: 0 = auction v2 (every alternative at its top predicted bid now); 1 = depletion ladder in value
@@ -342,6 +361,51 @@ type Params struct {
 	// that would not fit beside the demand that got ahead of us at that miss (free capacity at its signing
 	// minus our quantity, plus one): a smaller one goes at the premium-free offer. Tick0Premium is separate.
 	PremEvidence bool `json:"premEvidence"`
+
+	// ---- card #100: an early store rush (auction_rush.go); every switch off = main's auction ----
+
+	// RoomLiveOnly: the room's price per customer (v2Rivals, v2Worth, the ladder) is the median over the wins of
+	// rivals that can still bid (a free slot and the minimum bid in cash), not over every win (lead 1b).
+	RoomLiveOnly bool `json:"roomLiveOnly"`
+	// EndgameKeep: with no store at the end of the sale (the DNQSafetyRounds+2 rounds before the desperate
+	// window), a store worse than one still to come no longer gets "at least the standing high": its cap stays
+	// within the first-store budget, so one weak store cannot take the cash of the second slot (lead 2).
+	EndgameKeep bool `json:"endgameKeep"`
+	// SealFloorMu > 0: with no store, after two contested rounds lost in a row, the decisive bid on a wanted
+	// store is at least (1 + SealFloorMu) x the standing high, within the cap (lead 3).
+	SealFloorMu float64 `json:"sealFloorMu"`
+	// TopLiftFrac > 0: with no store, when a rival already stands at or above our cap on a wanted store, the cap
+	// may rise to (1 + GuardMu) x that bid, within TopLiftFrac x the cash for two stores and the store's worth
+	// (the first-store budget is what stops us otherwise).
+	TopLiftFrac float64 `json:"topLiftFrac"`
+
+	// ---- premium only where priority pays (card #101) ----
+
+	// PremSwitch: a map-level switch read at the first supply call: on a map where supply is the binding
+	// constraint, the Scarce* premiums replace OfferPremium, BusyPremium and MaxPremium for the whole game.
+	// Scarce = the drills' total capacity is below what the served population buys at the monopoly price over
+	// the clearing drill's cost ((R + pc) / 2); or the cheap capacity is a sliver whose loss costs more than the
+	// margin left: the clearing drill is further above the cheapest drill than below the reservation price
+	// (pc - min > R - pc). Scarce* defaults: the premiums before card #95 (bot/params/c95-pre.json, tick 0 apart).
+	// On by default since card #101 (fires on starved and avg-trap-low only among the 84 suite maps; finals40,
+	// likely and the 21 gauntlet rooms play exactly as without it): team/reports/2026-12-05-101-premium-switch.md.
+	PremSwitch         bool  `json:"premSwitch"`
+	ScarceOfferPremium int64 `json:"scarceOfferPremium"`
+	ScarceBusyPremium  int64 `json:"scarceBusyPremium"`
+	ScarceMaxPremium   int64 `json:"scarceMaxPremium"`
+
+	// ---- conditional engine settings (card #97); both inert unless the game turns the setting on ----
+
+	// PhantomPriceGuard (publicStoreVisibility): a rival's posted price counts in the zone average only as far
+	// as its house actually sold last tick. The engine averages over SALES, but UsePublicPrice weights a
+	// posted price by its willing demand whether or not the store has stock: each rival house's weight is
+	// scaled by min(1, its revenue change / the revenue its posted prices would have made).
+	PhantomPriceGuard bool `json:"phantomPriceGuard"`
+	// StuckQueueGuard (exposeQueuedDemand): units queued at a drill that stayed queued through the last tick
+	// although capacity was free (same queued total, no activation, free capacity > 0 then and no more now)
+	// are contracts too big for the free capacity (a contract activates whole or not at all); the queue
+	// skips them, so they are neither queued ahead of us nor a sign of a busy drill.
+	StuckQueueGuard bool `json:"stuckQueueGuard"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -461,10 +525,18 @@ func DefaultParams() Params {
 		RankAwarePart:    true,
 
 		ScaleCalibrate: false,
-		LadderOrders:   48,
+
+		WhaleFlagFrac:    0,
+		WhaleFlagCapMult: 1.5,
+		LadderOrders:     48,
 
 		CostPremium:  1,
 		PremEvidence: false,
+
+		PremSwitch:         true,
+		ScarceOfferPremium: 1,
+		ScarceBusyPremium:  2,
+		ScarceMaxPremium:   6,
 	}
 }
 
@@ -489,7 +561,8 @@ func (p Params) validate() error {
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
 		p.FirstStoreBudgetFrac > 1, p.RivalVolFactor < 0, p.RepHorizonGame < 0, p.NoSaleRescue < 0, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
-		p.UncontestedPremium < 0, p.MaxPremium < 0, p.CostPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
+		p.UncontestedPremium < 0, p.MaxPremium < 0, p.CostPremium < 0, p.PremDecayTicks < 1,
+		p.ScarceOfferPremium < 0, p.ScarceBusyPremium < 0, p.ScarceMaxPremium < 0, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
 		p.FreeCancelPct < 0, p.FreeCancelPct > 100,
 		p.AuctionRefTicks < 0, p.OverlapDiscount < 0, p.OverlapDiscount > 1.5,
@@ -502,7 +575,10 @@ func (p Params) validate() error {
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
 		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
 		p.RewardScalePrior < 0, p.NoSaleDescentAfter < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0,
-		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7:
+		p.WhaleFlagFrac < 0, p.WhaleFlagFrac >= 1, p.WhaleFlagCapMult < 0, p.WhaleFlagMaxSnipe < 0, p.WhaleFlagMinSnipe < 0,
+		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7,
+		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
+		math.IsNaN(p.TopLiftFrac):
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

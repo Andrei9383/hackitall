@@ -124,6 +124,11 @@ type GameState struct {
 	AuctionSettings *AuctionSettings `json:"auctionSettings"`
 	Stores          []StateStore     `json:"stores"`
 	Zones           []StateZone      `json:"zones"`
+
+	// Visibility flags of the game for this viewer (card #97 logs them at game start; nil = not sent).
+	StoreRevenueVisible         *bool `json:"storeRevenueVisible"`
+	StoreRevenueSummaryVisible  *bool `json:"storeRevenueSummaryVisible"`
+	SupplierAssociationsVisible *bool `json:"supplierAssociationsVisible"`
 }
 
 type StateStore struct {

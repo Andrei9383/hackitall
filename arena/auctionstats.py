@@ -24,7 +24,11 @@ Last, LAB_METRIC lines (names prefixed as_ so they never collide with the gauntl
 reads instead our bot's own event log from an arena.py / rehearse.py --out DIR (real engine) and prints our bid
 results by code, the rounds we won and what we paid, and for each refusal or win how long before the deadline the
 answer reached us (endsAtEpochMs - log time: at localhost that is the landing time; through a proxy add the
-one-way delay back).
+one-way delay back). Logs of card #97 drivers also carry each bid's round trip and how long before the deadline
+it went out (server clock): the script prints round-trip percentiles, the late bids (sent <= 500 ms before the
+deadline), their estimated landing margin (lead - (round trip - one-way)) and the decision rule for the snipe
+lead (raise hiddenTargetMs by the margin missing to 25 ms, see bot/internal/live/bidstats.go). --all adds the
+same over every house's log in DIR (an arena run logs every zoo bot too).
 """
 from __future__ import annotations
 
@@ -207,51 +211,136 @@ def print_row(label: str, r: dict, logged: bool):
     print(line)
 
 
-def live_stats(d: Path, us: str) -> int:
-    """Real-engine bid results of our house from its JSONL event log (card #79)."""
-    files = sorted(p for p in d.rglob("*.jsonl") if p.name.endswith(f"_{us}.jsonl"))
+LATE_LEAD_MS = 500  # bids sent at most this long before the deadline are snipes (card #97)
+GUARD_MS = 25       # landing margin the decision rule keeps (bot/internal/live/bidstats.go)
+
+
+def pctl(xs: list[float], p: float) -> float:
+    """Nearest-rank percentile (same as the driver's bidstats.go); 0 for none."""
+    if not xs:
+        return 0
+    c = sorted(xs)
+    k = max(0, min(len(c) - 1, -(-int(p * len(c)) // 100) - 1 if p else 0))
+    return c[k]
+
+
+def read_live_log(f: Path) -> dict:
+    """One house's bids and closed rounds from its JSONL event log."""
+    ends: dict[int, int] = {}
+    closed: dict[int, tuple[str, int, str]] = {}
+    last_open: dict[int, int] = {}  # round -> local time of the last OPEN event received
+    bids = []
+    for line in f.open():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if r.get("kind") == "event" and r.get("name") == "auction":
+            a = r.get("data") or {}
+            rid = a.get("roundId")
+            if a.get("endsAtEpochMs"):
+                ends[rid] = a["endsAtEpochMs"]
+            if str(a.get("status", "")).upper() == "CLOSED":
+                closed[rid] = (a.get("currentLeader") or "", a.get("currentHighBid") or 0, a.get("winOutcome") or "")
+            elif rid is not None:
+                last_open[rid] = r.get("t", 0)
+        elif r.get("kind") == "action" and r.get("name") == "bid":
+            x = r.get("data") or {}
+            act = x.get("Action") or {}
+            code = x.get("Code") or ("OK" if x.get("OK") else "?")
+            tm = x.get("timing")  # card #97 drivers: send time, round trip, lead (server clock)
+            bids.append({"t": r.get("t", 0), "round": act.get("Round"), "code": code,
+                         "rtt": tm.get("rttMs") if tm else None,
+                         "lead": tm.get("leadMs") if tm and tm.get("endsAtMs") else None,
+                         "left": tm.get("leftMs") if tm and tm.get("endsAtMs") else None})
+    for b in bids:  # older logs: no timing; answer ms before the deadline from the log time (localhost only)
+        if b["left"] is None and b["round"] in ends:
+            b["left_log"] = ends[b["round"]] - b["t"]
+    # The last broadcast of each closed round: how long before the deadline it reached us (local clock; at
+    # localhost ~ the server's open delay d: a rival this fast could still answer a bid shown in it).
+    lastcast = [ends[rid] - t for rid, t in last_open.items() if rid in closed and rid in ends and 0 <= ends[rid] - t <= 2000]
+    return {"ends": ends, "closed": closed, "bids": bids, "lastcast": lastcast}
+
+
+def bid_summary(bids: list[dict]) -> dict:
+    """Round trips, late (snipe) bids, landing margin and the decision rule (bidstats.go summarizeBids)."""
+    rtt = [b["rtt"] for b in bids if b["rtt"] is not None]
+    s = {"bids": len(bids), "timed": len(rtt), "rtt_p50": pctl(rtt, 50), "rtt_p95": pctl(rtt, 95),
+         "rtt_max": max(rtt) if rtt else 0, "one_way": pctl(rtt, 10) // 2,
+         "expired": sum(1 for b in bids if b["code"] == "ROUND_EXPIRED"),
+         "too_low": sum(1 for b in bids if b["code"] == "BID_TOO_LOW")}
+    late = [b for b in bids if b["rtt"] is not None and b["lead"] is not None and -LATE_LEAD_MS <= b["lead"] <= LATE_LEAD_MS]
+    lr = [b["rtt"] for b in late]
+    margins = [b["lead"] - (b["rtt"] - s["one_way"]) for b in late]
+    s.update({"late": len(late), "late_p50": pctl(lr, 50), "late_p95": pctl(lr, 95), "late_max": max(lr) if lr else 0,
+              "lead_p50": pctl([b["lead"] for b in late], 50), "margin_p5": pctl(margins, 5),
+              "min_left": min((b["left"] for b in late), default=0),
+              "late_expired": sum(1 for b in late if b["code"] == "ROUND_EXPIRED")})
+    need = GUARD_MS - s["margin_p5"] if late else 0
+    s["shift"] = -(-need // 5) * 5 if need > 0 else 0
+    return s
+
+
+def print_bid_summary(label: str, s: dict) -> None:
+    print(f"  {label}: {s['bids']} bids ({s['timed']} timed), rtt p50 {s['rtt_p50']} p95 {s['rtt_p95']} max {s['rtt_max']} ms,"
+          f" one-way ~{s['one_way']} ms; late (sent <= {LATE_LEAD_MS} ms before the deadline) {s['late']}: rtt p50"
+          f" {s['late_p50']} p95 {s['late_p95']} max {s['late_max']}, lead p50 {s['lead_p50']}, landing margin p5"
+          f" {s['margin_p5']}, least time left at the answer {s['min_left']}; ROUND_EXPIRED {s['expired']}"
+          f" (late {s['late_expired']}), BID_TOO_LOW {s['too_low']}")
+
+
+def live_files(d: Path, us: str) -> list[Path]:
+    """Our house's logs (us), or every house's (us = '*', e.g. the zoo bots of an arena run)."""
+    if us == "*":
+        return sorted(p for p in d.rglob("*.jsonl"))
+    return sorted(p for p in d.rglob("*.jsonl") if p.name.endswith(f"_{us}.jsonl"))
+
+
+def live_stats(d: Path, us: str, all_houses: bool = False) -> int:
+    """Real-engine bid results of our house from its JSONL event log (card #79), bid timing (card #97)."""
+    files = live_files(d, us)
     if not files:
         print(f"auctionstats: no *_{us}.jsonl under {d}", file=sys.stderr)
         return 1
     codes: dict[str, int] = defaultdict(int)
     late: dict[str, list[int]] = defaultdict(list)  # code -> ms before the deadline the answer arrived (last 1.5 s)
     wins, paid, rounds = 0, 0, 0
+    ours = []
     for f in files:
-        ends: dict[int, int] = {}
-        closed: dict[int, tuple[str, int, str]] = {}
-        bids = []
-        for line in f.open():
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue
-            if r.get("kind") == "event" and r.get("name") == "auction":
-                a = r.get("data") or {}
-                rid = a.get("roundId")
-                if a.get("endsAtEpochMs"):
-                    ends[rid] = a["endsAtEpochMs"]
-                if str(a.get("status", "")).upper() == "CLOSED":
-                    closed[rid] = (a.get("currentLeader") or "", a.get("currentHighBid") or 0, a.get("winOutcome") or "")
-            elif r.get("kind") == "action" and r.get("name") == "bid":
-                x = r.get("data") or {}
-                act = x.get("Action") or {}
-                bids.append((r.get("t", 0), act.get("Round"), x.get("Code") or ("OK" if x.get("OK") else "?")))
-        rounds += len(closed)
-        for rid, (leader, high, outcome) in closed.items():
+        lg = read_live_log(f)
+        rounds += len(lg["closed"])
+        for rid, (leader, high, outcome) in lg["closed"].items():
             if leader == us and outcome == "HIGH_BIDDER":
                 wins, paid = wins + 1, paid + high
-        for t, rid, code in bids:
-            codes[code] += 1
-            if rid in ends and 0 <= ends[rid] - t <= 1500:
-                late[code].append(ends[rid] - t)
+        for b in lg["bids"]:
+            codes[b["code"]] += 1
+            left = b["left"] if b["left"] is not None else b.get("left_log")
+            if left is not None and 0 <= left <= 1500:
+                late[b["code"]].append(left)
+        ours += lg["bids"]
     print(f"live {d}: {len(files)} log(s), {rounds} closed rounds, won {wins} (paid {paid})")
     for code, n in sorted(codes.items()):
         xs = late.get(code, [])
         print(f"  {code:16s} {n:4d}   in the last 1.5 s: {len(xs):3d}, answer ms before deadline median {median(xs):.0f}"
               f" min {min(xs) if xs else 0}" if xs else f"  {code:16s} {n:4d}")
+    s = bid_summary(ours)
+    print_bid_summary(us, s)
+    print(f"  decision rule: raise hiddenTargetMs by {s['shift']} ms" if s["shift"] else
+          "  decision rule: keep hiddenTargetMs (late bids land with margin)" if s["late"] else
+          "  decision rule: no timed late bids in the log")
     for code in ("OK", "BID_TOO_LOW", "ROUND_EXPIRED", "ROUND_CLOSED"):
         print(f"LAB_METRIC as_live_{code.lower()}={codes.get(code, 0)}")
     print(f"LAB_METRIC as_live_wins={wins}")
+    for k in ("rtt_p50", "rtt_p95", "late", "late_p95", "margin_p5", "shift"):
+        print(f"LAB_METRIC as_live_{k}={s[k]}")
+    if all_houses:
+        every = []
+        for f in live_files(d, "*"):
+            every += read_live_log(f)["bids"]
+        a = bid_summary(every)
+        print_bid_summary("every house", a)
+        for k in ("rtt_p50", "rtt_p95", "late", "late_p95", "late_max", "margin_p5", "expired", "late_expired"):
+            print(f"LAB_METRIC as_all_{k}={a[k]}")
     return 0
 
 
@@ -260,10 +349,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("dir")
     ap.add_argument("--us", default="", help="our house name (default spice-1, with --live us-1)")
     ap.add_argument("--live", action="store_true", help="DIR is an arena.py / rehearse.py --out: our bot's own log")
+    ap.add_argument("--all", action="store_true", help="with --live: also the bid timing of every house's log")
     a = ap.parse_args(argv)
     d = Path(a.dir)
     if a.live:
-        return live_stats(d, a.us or "us-1")
+        return live_stats(d, a.us or "us-1", a.all)
     a.us = a.us or "spice-1"
     cells: dict[tuple[int, str], Acc] = {}
     pooled, per_t = Acc(), defaultdict(Acc)

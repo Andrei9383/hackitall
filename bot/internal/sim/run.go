@@ -16,6 +16,9 @@ type House struct {
 	// ClockSkewMs: the house's estimate of the server clock (Obs.NowMs, its timers) minus the real one. The
 	// live driver estimates the server clock from 1 s HTTP Date headers: tens of ms off, differently per house.
 	ClockSkewMs int64
+	// JitterMs: this house's message jitter (see Options.JitterMs); 0 = Options.JitterMs. Diverse rooms (#105)
+	// give each house a network class: a slow house's messages also vary more.
+	JitterMs int64
 }
 
 // Award presets an auction result (skips the auction): used to replay a recorded game.
@@ -219,7 +222,7 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 		if lat < 1 {
 			lat = 1
 		}
-		hs[i] = &house{idx: i, name: h.Name, strat: h.Strategy, lat: lat, skew: h.ClockSkewMs, bidSent: -1e9}
+		hs[i] = &house{idx: i, name: h.Name, strat: h.Strategy, lat: lat, skew: h.ClockSkewMs, jit: h.JitterMs, bidSent: -1e9}
 	}
 	g := newGame(m, cfg, hs)
 	rn := &runner{g: g, opt: opt}
@@ -298,7 +301,7 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 			for i, a := range e.acts {
 				ress[i] = g.apply(h, a, rn.now, rn.au)
 			}
-			rn.push(event{at: rn.deliver(&h.resAt, rn.now+h.lat), kind: evResult, h: e.h, ress: ress})
+			rn.push(event{at: rn.deliver(h, &h.resAt, rn.now+h.lat), kind: evResult, h: e.h, ress: ress})
 		case evResult:
 			h := hs[e.h]
 			h.results = append(h.results, e.ress...)
@@ -382,7 +385,7 @@ func (rn *runner) startPlaying() {
 func (rn *runner) broadcast(why core.Why, extraDelay int64) {
 	snap := rn.snapshot()
 	for _, h := range rn.g.houses {
-		rn.push(event{at: rn.deliver(&h.obsAt, rn.now+h.lat+extraDelay), kind: evObserve, h: h.idx, why: why, pub: snap})
+		rn.push(event{at: rn.deliver(h, &h.obsAt, rn.now+h.lat+extraDelay), kind: evObserve, h: h.idx, why: why, pub: snap})
 	}
 	if rn.au != nil {
 		rn.au.dirty = false
@@ -403,7 +406,7 @@ func (rn *runner) broadcastAuction(opened bool) {
 				at += 2*h.lat + restMinMs + rn.srv.Int63n(restMaxMs-restMinMs+1)
 			}
 		}
-		rn.push(event{at: rn.deliver(&h.obsAt, at), kind: evObserve, h: h.idx, why: core.WhyAuction, pub: snap})
+		rn.push(event{at: rn.deliver(h, &h.obsAt, at), kind: evObserve, h: h.idx, why: core.WhyAuction, pub: snap})
 	}
 	rn.au.dirty = false
 }
@@ -570,7 +573,7 @@ func (rn *runner) callAct(h *house, why core.Why, observeOnly bool) {
 		if a.Kind == core.Bid {
 			if next := h.bidSent + g.cfg.AuctionBidCooldownMs + bidMarginMs; next > at {
 				if len(batch) > 0 {
-					rn.push(event{at: rn.deliver(&h.actAt, at+h.lat), kind: evArrive, h: h.idx, acts: batch})
+					rn.push(event{at: rn.deliver(h, &h.actAt, at+h.lat), kind: evArrive, h: h.idx, acts: batch})
 					batch = nil
 				}
 				at = next
@@ -580,14 +583,19 @@ func (rn *runner) callAct(h *house, why core.Why, observeOnly bool) {
 		batch = append(batch, a)
 	}
 	if len(batch) > 0 {
-		rn.push(event{at: rn.deliver(&h.actAt, at+h.lat), kind: evArrive, h: h.idx, acts: batch})
+		rn.push(event{at: rn.deliver(h, &h.actAt, at+h.lat), kind: evArrive, h: h.idx, acts: batch})
 	}
 }
 
-// deliver: when a message sent to arrive at `at` arrives, with jitter and after the previous one of its stream.
-func (rn *runner) deliver(last *int64, at int64) int64 {
-	if rn.opt.JitterMs > 0 {
-		at += rn.srv.Int63n(rn.opt.JitterMs + 1)
+// deliver: when a message of house h sent to arrive at `at` arrives, with jitter and after the previous one of
+// its stream.
+func (rn *runner) deliver(h *house, last *int64, at int64) int64 {
+	jit := rn.opt.JitterMs
+	if h.jit > 0 {
+		jit = h.jit
+	}
+	if jit > 0 {
+		at += rn.srv.Int63n(jit + 1)
 	}
 	if at < *last {
 		at = *last
