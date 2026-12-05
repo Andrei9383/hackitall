@@ -48,6 +48,7 @@ func TestTrialMapsMatchExport(t *testing.T) {
 		{"t40a", 12, 40, 6260, 11742, 18, 24, 9, 500, 2},
 		{"t40c", 12, 40, 6320, 11855, 19, 26, 7, 500, 2},
 		{"default-trial", 8, 24, 2680, 5027, 18, 24, 5, 300, 1},
+		{"t24", 8, 24, 3950, 7410, 18, 26, 6, 500, 2},
 	} {
 		tm, ok := maps.TrialByFile(c.file)
 		if !ok || tm.Config == nil {

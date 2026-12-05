@@ -131,3 +131,19 @@ def test_family_override_and_cli(tmp_path):
     assert rc == 0
     P = json.loads(out.read_text())
     assert P["houses"]["Team A 1"]["family"] == "diana"
+
+
+def test_bids_ordered_by_id_not_timestamp(tmp_path):
+    """A contended bid can be stamped before a lower-ID bid of its round (card #134): sequence by ID."""
+    make_game(tmp_path)
+    p = tmp_path / "db" / "auction_bids.csv"
+    p.write_text(csv_text(["ID", "ROUND_ID", "TEAM_ID", "AMOUNT", "TIMESTAMP"],
+                          [[1, 1, 1, 1000, "2026-12-05 12:00:01.000000"],
+                           [2, 1, 2, 1200, "2026-12-05 12:00:02.000000"],
+                           [3, 1, 1, 1300, "2026-12-05 12:00:03.000000"],
+                           [4, 1, 2, 1500, "2026-12-05 12:00:02.500000"],  # accepted last, stamped before bid 3
+                           [5, 2, 1, 800, "2026-12-05 12:00:09.250000"]]))
+    g, P = trial_profile.profile(tmp_path)
+    assert [b["amount"] for b in g.bids if b["round"] == 1] == [1000, 1200, 1300, 1500]
+    a2 = P["houses"]["Team A 2"]["auction"]
+    assert a2["inc_mode"] == 200 and a2["ratio_p25"] > 1  # timestamp order would give a raise of 300 and a "raise" below the high

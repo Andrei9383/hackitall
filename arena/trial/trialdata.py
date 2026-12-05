@@ -16,6 +16,10 @@ Pitfalls handled here (all seen in the 2026-12-05 trial exports):
 - server.log does NOT log every request: only bids placed, contracts submitted/cancelled, per-tick engine
   lines, phase changes and non-2xx responses, and repeated warnings are rate-limited (`suppressed=N`), so
   per-team error counts are lower bounds.
+- db/auction_bids.csv TIMESTAMP is not always the acceptance order: under contention a bid can be stamped up to
+  ~1 s BEFORE a lower-ID bid of the same round (59-957 ms seen; the engine takes the round row lock after the
+  stamp). In ID order the amounts of a round always increase, so bids are ordered by ID (the acceptance order);
+  ms-before-end figures of contended bids are upper bounds of the real acceptance lead (card #134).
 - stores_by_tick.csv is built from recorder snapshots: some tick labels repeat the previous tick's state, so
   per-tick sold/demanded/revenue come from db/sales.csv instead, and stock is rebuilt from contracts + sales.
 """
@@ -176,7 +180,7 @@ class Game:
             if rid in rids:
                 self.bids.append({"id": _int(row["ID"]), "round": rid, "team": self.team_by_id.get(_int(row["TEAM_ID"]), row["TEAM_ID"]),
                                   "amount": _int(row["AMOUNT"]), "local": _local_ms(row["TIMESTAMP"])})
-        self.bids.sort(key=lambda b: (b["local"], b["id"]))
+        self.bids.sort(key=lambda b: b["id"])  # ID = acceptance order (timestamps can be out of order)
         # contracts
         self.contracts = []
         for row in _read_csv(db / "contracts.csv"):

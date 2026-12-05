@@ -116,7 +116,7 @@ def auction(g: Game):
     per_team = defaultdict(lambda: {"bids": [], "rounds": {}, "wins": [], "outbid": [], "after_max": 0})
     for rd in g.rounds:
         sid = rd["store"]
-        bl = sorted(by_round[rd["id"]], key=lambda b: (b["local"], b["id"]))
+        bl = sorted(by_round[rd["id"]], key=lambda b: b["id"])  # acceptance order (trialdata: stamps can be early)
         high, leader = 0, None
         for i, b in enumerate(bl):
             tm = b["team"]
