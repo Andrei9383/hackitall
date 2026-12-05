@@ -157,11 +157,29 @@ func (s *Spice) ladderModelNow() ladderModel {
 	if s.ld != nil && s.ld.force != nil {
 		return *s.ld.force
 	}
+	if s.ldScarce == 2 {
+		return ladderModel{}
+	}
 	return ladderModel{rival: s.p.RivalCond, walk: s.p.LadderPrice}
 }
 
 func (s *Spice) ladderActive() bool {
-	return s.p.LadderPrice != 0 || s.p.RivalCond != 0 || (s.ld != nil && s.ld.probe != nil)
+	if s.ld != nil && s.ld.probe != nil {
+		return true
+	}
+	return s.ldScarce != 2 && (s.p.LadderPrice != 0 || s.p.RivalCond != 0)
+}
+
+// ladderGate decides once per game, at the first auction call that sees the map and the room, whether the ladder
+// plays (LadderMinSph, card #147): off when the map has fewer than LadderMinSph stores per house.
+func (s *Spice) ladderGate(o *core.Obs) {
+	if s.ldScarce != 0 || len(o.Stores) == 0 || len(o.Teams) == 0 {
+		return
+	}
+	s.ldScarce = 1
+	if s.p.LadderMinSph > 0 && float64(len(o.Stores)) < s.p.LadderMinSph*float64(len(o.Teams)) {
+		s.ldScarce = 2
+	}
 }
 
 // ladderObserve is the hook at the start of each auction call (after v2Observe): it records the rivals' stores

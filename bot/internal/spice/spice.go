@@ -27,11 +27,13 @@ type Spice struct {
 	bids        map[int64]*bidState
 	nextBidMs   int64
 	rttMs       float64  // EWMA of bid round-trip time in ms (from o.NowMs)
-	snipeMisses int      // consecutive late snipe misses (ROUND_EXPIRED / unrecoverable BID_TOO_LOW)
+	snipeMisses int      // late snipe misses (ROUND_EXPIRED): consecutive, or in the last SnipeMissWindow (snipemiss.go)
+	snipeHist   []bool   // card #137: the last SnipeMissWindow snipe results, true = ROUND_EXPIRED
 	net         netStats // card #65: bid RTT samples and broadcast jitter (auction.go)
 	gd          *guard   // auction_guard.go (card #49); nil until first used
 	flagLost    int      // card #96: flagged rounds lost (whaleflag.go)
 	ld          *ladder  // auction_ladder.go (card #78); nil until first used
+	ldScarce    int8     // card #147: 0 = not decided yet, 1 = the ladder plays, 2 = off for this game (LadderMinSph)
 
 	// pricing
 	assume     map[int64]int64 // the price each of our stores is expected to charge at the next shopping (this call)

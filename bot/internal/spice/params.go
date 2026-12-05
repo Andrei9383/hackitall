@@ -60,6 +60,11 @@ type Params struct {
 	SnipeRTTMult float64 `json:"snipeRTTMult"`
 	// Consecutive late snipe misses (ROUND_EXPIRED / unrecoverable BID_TOO_LOW) before widening lead; 0 = off.
 	SnipeFailsafeN int `json:"snipeFailsafeN"`
+	// Card #137: > 0 = SnipeFailsafeN counts the ROUND_EXPIRED misses among our last SnipeMissWindow snipe
+	// results, and an accepted bid sent before its snipe window (insurance, failsafe, flag, early recovery) no
+	// longer clears them; 0 = consecutive misses, cleared by any accepted bid (before card #137: on the
+	// drifting scrimmage host the early bids' OKs kept the failsafe off while ~1 bid in 3 landed late).
+	SnipeMissWindow int `json:"snipeMissWindow"`
 
 	// ---- auction guard (card #49, auction_guard.go): rules 1, 2 and 3 are on by default (card #61: the
 	// defaults = bot/params/guard2.json); guard-r13.json = rules 1 and 3 only (the defaults of card #57),
@@ -375,6 +380,12 @@ type Params struct {
 	// ladderPrices when ladderPrice is 0). Holds with any ladderPrice.
 	LadderFitFloor float64 `json:"ladderFitFloor"`
 	LadderFitScope int     `json:"ladderFitScope"`
+	// LadderMinSph > 0 (card #147): the whole ladder (LadderPrice, RivalCond, the fit) is off for a game whose map has
+	// fewer than LadderMinSph stores per house when the auction starts (stores / houses at the first auction call,
+	// from the map: nothing hardcoded), and spice plays auction v2 as with ladderPrice 0 and rivalCond 0. Card #139:
+	// with 20 houses on the 24-26-store scrim maps the ladder gives up the second store twice as often (-2.7 %).
+	// 0 = the ladder always plays.
+	LadderMinSph float64 `json:"ladderMinSph"`
 
 	// ---- supply premiums (card #95) ----
 
@@ -405,6 +416,32 @@ type Params struct {
 	// may rise to (1 + GuardMu) x that bid, within TopLiftFrac x the cash for two stores and the store's worth
 	// (the first-store budget is what stops us otherwise).
 	TopLiftFrac float64 `json:"topLiftFrac"`
+
+	// ---- card #131: a dominant store (auction_dominant.go); DomLiftMax 0 and DomKeepRatio 0 = main ----
+
+	// Dominance rho of the best unsold store = its profit per tick (v2Pi) / the best other unsold store's.
+	// DomLiftMax > 0: with two or more free slots, that store's share of the cash for the free slots (v2Worth's
+	// first-store budget) rises from FirstStoreBudgetFrac at rho <= DomRatioLo to DomLiftMax at rho >= DomRatioHi,
+	// linearly between; while it is unsold, any other store may take at most 1 - that share (cash kept for it).
+	DomLiftMax float64 `json:"domLiftMax"`
+	DomRatioLo float64 `json:"domRatioLo"`
+	DomRatioHi float64 `json:"domRatioHi"`
+	// DomKeepRatio > 0: holding a store, with one free slot left, no bid on another store while an unsold store
+	// with rho >= DomKeepRatio is still to come (the slot is kept for it; never with no store held).
+	DomKeepRatio float64 `json:"domKeepRatio"`
+	// DomFullBid: on the best unsold store, the decisive bid is at least base + t x (cap - base), t the DomRatioLo ->
+	// DomRatioHi ramp of its rho (the sealed-bid optimizer prices rivals by the room's price per customer, learned
+	// on far smaller stores).
+	DomFullBid bool `json:"domFullBid"`
+	// DomFirstLeadMs > 0: on the best unsold store with rho >= DomLeadRatio (and > DomRatioLo), while no bid round
+	// trip has been measured yet, the decisive bid fires at least this many ms before the deadline (the prior
+	// one-way latency of 60 ms makes a first bid from a slow network arrive late; with the cash kept for it, the
+	// dominant store is often our first bid).
+	DomFirstLeadMs int64 `json:"domFirstLeadMs"`
+	// DomLeadRatio: DomFirstLeadMs only from this rho (strong dominance, as DomKeepRatio; the m3 super-store it was
+	// added for is at rho 18). The rho 1.25-3 gains of the wide ramp owe nothing to it: the ramp from 2 with and
+	// without it was identical off m3 (review #425).
+	DomLeadRatio float64 `json:"domLeadRatio"`
 
 	// ---- premium only where priority pays (card #101) ----
 
@@ -476,6 +513,7 @@ func DefaultParams() Params {
 		MonopolyBonus:        0.0,
 		SnipeRTTMult:         1.5,
 		SnipeFailsafeN:       2,
+		SnipeMissWindow:      6,
 
 		GuardSlotPanic:       true,
 		GuardSlotMargin:      2,
@@ -578,6 +616,15 @@ func DefaultParams() Params {
 		WhaleFlagFrac:    0,
 		WhaleFlagCapMult: 1.5,
 		LadderOrders:     48,
+		// I18 (card #139 gauntlet): ladder-sq-v2 on by default (= params/ladder-sq-v2.json): +2.41 % [1.55, 3.27]
+		// paired total score at T=500 over 30 rooms (3,404 episodes), no room loss.
+		LadderPrice:    2,
+		RivalCond:      2,
+		LadderFitFloor: 0.1,
+		LadderFitScope: 1,
+		// card #147: the ladder off on maps with fewer than 1.75 stores per house (card #139's sweep: I18 -1.5 % at
+		// 1.25, -1.7 % at 1.5, +0.4 % at 2.0, +2.8 %* at 3.0 stores per house; -2.7 %* on the 20-house scrim maps).
+		LadderMinSph: 1.75,
 
 		CostPremium:  1,
 		PremEvidence: false,
@@ -586,6 +633,14 @@ func DefaultParams() Params {
 		ScarceOfferPremium: 1,
 		ScarceBusyPremium:  2,
 		ScarceMaxPremium:   6,
+
+		DomLiftMax:     0.95, // card #131 (team/reports/trial/dominant-store.md): on by default
+		DomRatioLo:     1.25,
+		DomRatioHi:     4,
+		DomKeepRatio:   3,
+		DomFullBid:     true,
+		DomFirstLeadMs: 700,
+		DomLeadRatio:   3,
 
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
@@ -619,7 +674,7 @@ func (p Params) validate() error {
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
 		p.FreeCancelPct < 0, p.FreeCancelPct > 100,
 		p.AuctionRefTicks < 0, p.OverlapDiscount < 0, p.OverlapDiscount > 1.5,
-		p.MonopolyBonus < 0, p.MonopolyBonus > 1, p.SnipeRTTMult < 0, p.SnipeFailsafeN < 0,
+		p.MonopolyBonus < 0, p.MonopolyBonus > 1, p.SnipeRTTMult < 0, p.SnipeFailsafeN < 0, p.SnipeMissWindow < 0, p.SnipeMissWindow > 50,
 		p.GuardSlotMargin < 1, p.GuardFailsafeRounds < 0, p.GuardWantTol < 0, p.GuardWantTol >= 1,
 		p.GuardDisciplineSlack < 0, p.GuardMu < 0, p.GuardAlphaMax < 0, p.GuardCompTol < 0,
 		p.GuardEndReserve < 0, p.GuardLossLimit < 0,
@@ -631,8 +686,13 @@ func (p Params) validate() error {
 		p.WhaleFlagFrac < 0, p.WhaleFlagFrac >= 1, p.WhaleFlagCapMult < 0, p.WhaleFlagMaxSnipe < 0, p.WhaleFlagMinSnipe < 0,
 		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7,
 		p.LadderFitFloor < 0, p.LadderFitFloor >= 1, math.IsNaN(p.LadderFitFloor), p.LadderFitScope < 0, p.LadderFitScope > 2,
+		p.LadderMinSph < 0, math.IsNaN(p.LadderMinSph),
 		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
 		math.IsNaN(p.TopLiftFrac),
+		p.DomLiftMax < 0, p.DomLiftMax > 1, math.IsNaN(p.DomLiftMax), p.DomRatioLo < 1, math.IsNaN(p.DomRatioLo),
+		p.DomRatioHi < p.DomRatioLo, math.IsNaN(p.DomRatioHi), p.DomKeepRatio < 0, math.IsNaN(p.DomKeepRatio),
+		p.DomKeepRatio > 0 && p.DomKeepRatio < 1, p.DomFirstLeadMs < 0, p.DomFirstLeadMs > 5000,
+		p.DomLeadRatio < 1, math.IsNaN(p.DomLeadRatio),
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
