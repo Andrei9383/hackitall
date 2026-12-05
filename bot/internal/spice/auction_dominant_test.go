@@ -9,6 +9,9 @@ import (
 
 // Card #131 (auction_dominant.go): a dominant store, on hand-built sales.
 
+// c131DomGl: card #131's defaults (params/c131-dom-gl.json); the #142 scratch keeps main's.
+const c131DomGl = `{"domLiftMax": 0.95, "domRatioLo": 1.25, "domRatioHi": 4, "domKeepRatio": 3, "domFullBid": true, "domFirstLeadMs": 700, "domLeadRatio": 3}`
+
 const domAll = `{"domLiftMax": 0.95, "domRatioLo": 2, "domRatioHi": 4, "domKeepRatio": 3, "domFullBid": true}`
 
 // domWorld: saleWorld plus zone D (3,000 people) served by store 1 alone (shelf 3,000), and three more rivals
@@ -29,9 +32,10 @@ func crowd(o *core.Obs) *core.Obs {
 	return o
 }
 
-// domOff: every card #131 switch off (main before the rule). domNew(t, extra) = domOff plus the given fields
-// ("" = off), so each part is tested alone whatever the defaults are (encoding/json keeps a key's last value).
-const domOff = `"domLiftMax": 0, "domKeepRatio": 0, "domFullBid": false, "domFirstLeadMs": 0`
+// domOff: every card #131 switch off (main before the rule), on the tests' ramp rho 2..4. domNew(t, extra) =
+// domOff plus the given fields ("" = off), so each part is tested alone whatever the defaults are
+// (encoding/json keeps a key's last value).
+const domOff = `"domLiftMax": 0, "domKeepRatio": 0, "domFullBid": false, "domFirstLeadMs": 0, "domRatioLo": 2, "domRatioHi": 4`
 
 func domNew(t *testing.T, extra string) *Spice {
 	t.Helper()
@@ -44,12 +48,12 @@ func domNew(t *testing.T, extra string) *Spice {
 func TestDomParams(t *testing.T) {
 	t.Skip("card #142 scratch: #131 is off by default here (= main); the gauntlet turns it on per variant")
 	p := DefaultParams()
-	if p.DomLiftMax != 0.95 || p.DomRatioLo != 2 || p.DomRatioHi != 4 || p.DomKeepRatio != 3 || !p.DomFullBid ||
+	if p.DomLiftMax != 0.95 || p.DomRatioLo != 1.25 || p.DomRatioHi != 4 || p.DomKeepRatio != 3 || !p.DomFullBid ||
 		p.DomFirstLeadMs != 700 {
-		t.Fatalf("card #131: the rule is on by default (c131-dom-lead.json's values): %+v", p)
+		t.Fatalf("card #131: the rule is on by default (c131-dom-gl.json's values): %+v", p)
 	}
-	if d := parseFile(t, "../../params/c131-dom-lead.json"); d != p {
-		t.Fatal("c131-dom-lead.json differs from DefaultParams()")
+	if d := parseFile(t, "../../params/c131-dom-gl.json"); d != p {
+		t.Fatal("c131-dom-gl.json differs from DefaultParams()")
 	}
 	if d := parseFile(t, "../../params/c131-off.json"); d.DomLiftMax != 0 || d.DomKeepRatio != 0 || d.DomFullBid || d.DomFirstLeadMs != 0 {
 		t.Fatalf("c131-off.json must turn every switch off: %+v", d)
@@ -282,5 +286,72 @@ func TestDomFirstLead(t *testing.T) {
 	o.NowMs = o.Open[0].EndsAtMs - 650
 	if acts, _ := m.Act(o); len(kinds(acts, core.Bid)) != 0 {
 		t.Fatalf("main, 650 ms before the deadline: bids %v", acts)
+	}
+}
+
+// leadWorld: flagWorld (store 1 alone on its zone, the rest five to a 400-people zone) with store 1's zone at pop
+// people, store 1 on sale. Its dominance rho grows with pop.
+func leadWorld(pop int) *core.Obs {
+	o := flagWorld(1)
+	o.Zones[0].Population = pop
+	return o
+}
+
+// leadRho: the dominance of the store on sale as the auction sees it (after the observers Act runs).
+func leadRho(t *testing.T, s *Spice, o *core.Obs) float64 {
+	t.Helper()
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	s.guardObserve(o, ix, &v)
+	s.v2Observe(o, ix, &v)
+	top, rho := s.domTop(o, ix, &v)
+	if top != o.Open[0].StoreID {
+		t.Fatalf("store on sale %d is not the best unsold store (%d)", o.Open[0].StoreID, top)
+	}
+	return rho
+}
+
+// Review #425: the early first bid (domFirstLeadMs, no RTT yet) only on strong dominance (rho >= domLeadRatio 3);
+// the default ramp lifts stores from rho 1.25, and those below 3 keep main's snipe time.
+func TestDomLeadRatio(t *testing.T) {
+	for _, tc := range []struct {
+		pop          int
+		rhoLo, rhoHi float64
+		early        bool
+	}{{360, 1.4, 1.6, false}, {600, 2.3, 2.7, false}, {760, 3.05, 3.5, true}} {
+		s := mustNew(t, c131DomGl) // card/131 defaults (the scratch keeps main's): ramp from 1.25, lead from 3
+		o := leadWorld(tc.pop)
+		rho := leadRho(t, s, o)
+		if rho < tc.rhoLo || rho > tc.rhoHi {
+			t.Fatalf("pop %d: rho %.2f, want %.1f-%.1f (fix the test world)", tc.pop, rho, tc.rhoLo, tc.rhoHi)
+		}
+		if s.domRamp(rho) <= 0 {
+			t.Fatalf("pop %d, rho %.2f: the default ramp must lift this store", tc.pop, rho)
+		}
+		t.Logf("pop %d: rho %.2f, early first bid %v", tc.pop, rho, tc.early)
+		s = mustNew(t, c131DomGl)
+		o = leadWorld(tc.pop)
+		_, wake := s.Act(o)
+		main := o.Open[0].EndsAtMs - s.effectiveSnipeLead(o, cooldownMs(o))
+		want := main
+		if tc.early {
+			want = o.Open[0].EndsAtMs - s.p.DomFirstLeadMs
+		}
+		if wake != want {
+			t.Fatalf("pop %d, rho %.2f: wake %d, want %d (main's snipe time %d)", tc.pop, rho, wake, want, main)
+		}
+		if got := s.rep["aguard_dom_lead"] > 0; got != tc.early {
+			t.Fatalf("pop %d, rho %.2f: dom_lead counted %v, want %v", tc.pop, rho, got, tc.early)
+		}
+		// A measured round trip: main's snipe time whatever rho.
+		s = mustNew(t, "")
+		s.rttMs = 120
+		o = leadWorld(tc.pop)
+		if _, wake := s.Act(o); wake != o.Open[0].EndsAtMs-s.effectiveSnipeLead(o, cooldownMs(o)) {
+			t.Fatalf("pop %d, RTT known: wake %d, want main's snipe time", tc.pop, wake)
+		}
+	}
+	if _, err := ParseParams([]byte(`{"domLeadRatio": 0.5}`)); err == nil {
+		t.Error("domLeadRatio 0.5 must be refused")
 	}
 }

@@ -145,6 +145,7 @@
   "domKeepRatio": 0,
   "domFullBid": false,
   "domFirstLeadMs": 0,
+  "domLeadRatio": 3,
   "premSwitch": true,
   "scarceOfferPremium": 1,
   "scarceBusyPremium": 2,
