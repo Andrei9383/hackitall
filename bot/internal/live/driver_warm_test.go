@@ -61,3 +61,38 @@ func TestWarmBeforeWake(t *testing.T) {
 		t.Fatal("warm-up planned while playing")
 	}
 }
+
+// The wake-up moves closer than warmMinLead (a quick retry bid): the warm-up planned for the old wake-up is
+// dropped, not sent right next to the new bid.
+func TestWarmDroppedWhenWakeMoves(t *testing.T) {
+	s := newSlowServer()
+	d, ctx := newSlowDriver(t, s, &recStrategy{})
+	auctionDriver(t, d)
+	d.clock.opens = []int64{0}
+	d.wakeAt = d.clock.Now() + 700
+	d.scheduleWarm()
+	if d.warmAt.IsZero() {
+		t.Fatal("no warm-up planned 700 ms before a wake-up")
+	}
+	stale := d.warmAt // ~100 ms from now
+	d.wakeAt = d.clock.Now() + 340
+	d.scheduleWarm()
+	if !d.warmAt.IsZero() {
+		t.Fatalf("warm-up for the old wake-up still planned (%v from now) with the bid 340 ms away", time.Until(d.warmAt))
+	}
+	time.Sleep(time.Until(stale.Add(60 * time.Millisecond))) // past the old warm-up, before the new wake-up
+	before := s.hit("/teams/me")
+	d.handleTimers(ctx)
+	time.Sleep(50 * time.Millisecond)
+	if n := s.hit("/teams/me"); n != before || d.asyncBusy[asyncWarm] {
+		t.Fatalf("a stale warm-up was sent (GET /teams/me %d -> %d)", before, n)
+	}
+	// No wake-up any more (or not in the auction): nothing stays planned either.
+	d.wakeAt = d.clock.Now() + 1000
+	d.scheduleWarm()
+	d.wakeAt = 0
+	d.scheduleWarm()
+	if !d.warmAt.IsZero() {
+		t.Fatal("warm-up kept with no wake-up")
+	}
+}

@@ -289,7 +289,8 @@ func (d *Driver) refreshWith(ctx context.Context, full, tick0 bool) {
 	if !tick0 {
 		run(func() { lb, lbErr = d.c.Leaderboard(rctx) })
 	}
-	if !d.mapTried {
+	mapAsked := !d.mapTried
+	if mapAsked {
 		d.mapTried = true
 		run(func() { gm, gmErr = d.c.Map(rctx) })
 	}
@@ -309,6 +310,9 @@ func (d *Driver) refreshWith(ctx context.Context, full, tick0 bool) {
 
 	if gsErr != nil {
 		slog.Warn("GET /game/state failed", "err", gsErr)
+		if mapAsked {
+			d.mapTried = false // its answer is dropped with the rest: the next refresh asks again
+		}
 		return
 	}
 	if gs.GameName != d.gameName {
@@ -957,6 +961,9 @@ const (
 
 // scheduleWarm plans the warm-up for the wake-up the strategy just asked for (auction only).
 func (d *Driver) scheduleWarm() {
+	if d.w.Phase != core.Auction || d.wakeAt <= 0 || d.wakeAt != d.warmFor {
+		d.warmAt = time.Time{} // planned for another wake-up: it could land right next to this one's bid
+	}
 	if d.w.Phase != core.Auction || d.wakeAt <= 0 || d.wakeAt == d.warmFor {
 		return
 	}

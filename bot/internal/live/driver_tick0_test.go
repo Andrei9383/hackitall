@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -181,4 +182,42 @@ func TestRefreshParallelStartup(t *testing.T) {
 	if !d.w.ShelfKnown(1) {
 		t.Fatal("store 1's shelf not applied")
 	}
+}
+
+// GET /game/state fails at startup: the map read sent alongside is dropped with it, and the next refresh
+// asks for the map again (it used to be marked as tried: never read that game).
+func TestRefreshRetriesMapAfterFailedState(t *testing.T) {
+	srv := &failStateOnce{tick0Server: &tick0Server{rtt: 5 * time.Millisecond, hits: map[string][]time.Time{}}}
+	ts := httptest.NewServer(srv)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() { cancel(); ts.Close() })
+	d := New(Options{Server: ts.URL, APIKey: "k", Strategy: &capStrategy{}})
+	d.w.Me = "us"
+	d.refresh(ctx, true)
+	if d.started || srv.n("GET /game/map") != 1 {
+		t.Fatalf("first refresh: started %v, map reads %d", d.started, srv.n("GET /game/map"))
+	}
+	d.refresh(ctx, true)
+	if !d.started || srv.n("GET /game/map") != 2 {
+		t.Fatalf("second refresh: started %v, map reads %d, want the map asked again", d.started, srv.n("GET /game/map"))
+	}
+	d.refresh(ctx, true)
+	if srv.n("GET /game/map") != 2 {
+		t.Fatalf("map read %d times: once answered with the state it is not asked again", srv.n("GET /game/map"))
+	}
+}
+
+// failStateOnce answers the first GET /game/state with a 500.
+type failStateOnce struct {
+	*tick0Server
+	failed atomic.Bool
+}
+
+func (f *failStateOnce) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/game/state" && f.failed.CompareAndSwap(false, true) {
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, `{"error":"boom"}`)
+		return
+	}
+	f.tick0Server.ServeHTTP(w, r)
 }
