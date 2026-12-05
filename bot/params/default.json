@@ -86,7 +86,7 @@
   "tick0PenProbe": true,
   "freedSlotRenew": false,
   "freedSlotPLose": 0.08,
-  "exactQueueCancel": true,
-  "softEndgame": true,
+  "exactQueueCancel": false,
+  "softEndgame": false,
   "queuedVisibility": true
 }

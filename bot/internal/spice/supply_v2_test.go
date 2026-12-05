@@ -91,7 +91,7 @@ func TestOverflowSizingThreeQOverShelf(t *testing.T) {
 // demandEst: the plan while the rating climbs or the customers jump; realized sales (both ways) once stable.
 func TestDemandEstimate(t *testing.T) {
 	s := mustNew(t, "")
-	pl := &plan{sales: 100, rating: 5, per: []zc{{1, 200}}}
+	pl := &plan{sales: 100, rating: 5, shelf: 300, stock: 220, per: []zc{{1, 200}}}
 	tr := &track{}
 	if h, lo, hi := s.m.demandEst(tr, pl); h != 100 || lo != 100 || hi != 100 {
 		t.Fatalf("no history: the plan, got %v %v %v", h, lo, hi)
@@ -101,25 +101,30 @@ func TestDemandEstimate(t *testing.T) {
 	}
 	h, lo, hi := s.m.demandEst(tr, pl)
 	if math.Abs(h-80) > 0.5 || lo > h || hi < h || lo < 70 {
-		t.Fatalf("cap harvesting at 80 %%: got %v %v %v", h, lo, hi)
+		t.Fatalf("cap harvesting at 80 %% on full shelf: got %v %v %v", h, lo, hi)
+	}
+	// On a lean shelf (< 60% full), do not shrink below plan (prevents tight-stock spiral).
+	lean := &plan{sales: 100, rating: 5, shelf: 300, stock: 100, per: []zc{{1, 200}}}
+	if h, _, _ := s.m.demandEst(tr, lean); h != 100 {
+		t.Fatalf("lean shelf must stay at plan, got %v", h)
 	}
 	// Climbing (rating below the cap, little history): trust the plan.
 	tr2 := &track{}
 	tr2.recordSales(50, 100, 200)
-	if h, lo, _ := s.m.demandEst(tr2, &plan{sales: 100, rating: 3, per: []zc{{1, 200}}}); h != 100 || lo != 100 {
+	if h, lo, _ := s.m.demandEst(tr2, &plan{sales: 100, rating: 3, shelf: 300, stock: 220, per: []zc{{1, 200}}}); h != 100 || lo != 100 {
 		t.Fatalf("climbing: the plan, got %v %v", h, lo)
 	}
 	// Customers jumped by more than 15 %: trust the plan.
-	if h, _, _ := s.m.demandEst(tr, &plan{sales: 100, rating: 5, per: []zc{{1, 260}}}); h != 100 {
+	if h, _, _ := s.m.demandEst(tr, &plan{sales: 100, rating: 5, shelf: 300, stock: 220, per: []zc{{1, 260}}}); h != 100 {
 		t.Fatalf("customer jump: the plan, got %v", h)
 	}
-	// Selling more than planned: follow the growth.
+	// Selling more than planned: never inflate above plan (prevents buy->dump feedback loop).
 	tr3 := &track{}
 	for i := 0; i < 5; i++ {
 		tr3.recordSales(120, 100, 200)
 	}
-	if h, _, _ := s.m.demandEst(tr3, pl); h < 115 {
-		t.Fatalf("growth: got %v", h)
+	if h, _, _ := s.m.demandEst(tr3, pl); h != 100 {
+		t.Fatalf("never inflate above plan: got %v", h)
 	}
 	// Switched off: the plan.
 	off := mustNew(t, `{"overflowSizing": false}`)
@@ -200,7 +205,7 @@ func TestActiveOverflowCancel(t *testing.T) {
 		pen    int
 		params string
 		want   bool
-	}{{20, "", true}, {100, "", false}, {20, `{"activeOverflowCancel": false}`, false}} {
+	}{{20, `{"activeOverflowCancel": true}`, true}, {100, `{"activeOverflowCancel": true}`, false}, {20, `{"activeOverflowCancel": false}`, false}} {
 		s := mustNew(t, tc.params)
 		knowPenalty(s, tc.pen)
 		o, q := overflowWorld(t, 300)
@@ -392,7 +397,7 @@ func freedWorld(t *testing.T) *core.Obs {
 // renewal on the slot it frees go out in the same call.
 func TestFreedSlotRenewal(t *testing.T) {
 	for _, on := range []bool{true, false} {
-		params := ""
+		params := `{"freedSlotRenew": true}`
 		if !on {
 			params = `{"freedSlotRenew": false}`
 		}
@@ -458,12 +463,12 @@ func TestExactQueuedCancelTiming(t *testing.T) {
 		params         string
 		known, want    bool
 	}{
-		{50, 10, 20, "", true, false}, // 10 > 10: no
-		{50, 11, 20, "", true, true},  // 11 > 10
-		{5, 1, 20, "", true, false},   // 1 > 1: no
-		{5, 2, 20, "", true, true},
-		{50, 11, 20, "", false, false},                           // the penalty is not measured: keep the option
-		{50, 30, 50, "", true, true},                             // 30 > 25
+		{50, 10, 20, `{"exactQueueCancel": true}`, true, false}, // 10 > 10: no
+		{50, 11, 20, `{"exactQueueCancel": true}`, true, true},  // 11 > 10
+		{5, 1, 20, `{"exactQueueCancel": true}`, true, false},   // 1 > 1: no
+		{5, 2, 20, `{"exactQueueCancel": true}`, true, true},
+		{50, 11, 20, `{"exactQueueCancel": true}`, false, false}, // the penalty is not measured: keep the option
+		{50, 30, 50, `{"exactQueueCancel": true}`, true, true},   // 30 > 25
 		{50, 11, 20, `{"exactQueueCancel": false}`, true, false}, // switched off
 	} {
 		s := mustNew(t, tc.params)
@@ -508,8 +513,8 @@ func TestSoftEndgame(t *testing.T) {
 		params string
 		maxDur int
 	}{
-		{480, "", 21},                       // 20 left + the overrun tick
-		{505, "", 50},                       // past 10 x cap: the game goes on, so do we
+		{480, `{"softEndgame": true}`, 21},  // 20 left + the overrun tick
+		{505, `{"softEndgame": true}`, 50},  // past 10 x cap: the game goes on, so do we
 		{480, `{"softEndgame": false}`, 50}, // as before
 	} {
 		s := mustNew(t, tc.params)

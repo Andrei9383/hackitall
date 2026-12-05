@@ -156,17 +156,10 @@ func (m *model) demandEst(t *track, pl *plan) (qHat, qLo, qHi float64) {
 	}
 	ratio := t.salesEWMA / t.predEWMA
 	qHat = qPlan
-	switch {
-	case ratio < 1:
-		// Only shrink supply far below plan when the shelf is already filling up; on a lean shelf
-		// shrinking below plan creates a tight-stock -> higher-price -> lower-sales feedback loop (k=2).
-		floor := 0.88
-		if pl.shelf > 0 && float64(pl.stock) >= 0.55*float64(pl.shelf) {
-			floor = 0.50
-		}
-		qHat = qPlan * math.Max(ratio, floor)
-	case ratio > 1.05:
-		qHat = qPlan * math.Min(ratio, 1.5) // selling more than planned: follow the growth
+	// Only shrink supply below plan when the shelf is already filling up (>= 60% full); never inflate
+	// above plan (inflating on temporary low-price volume creates a runaway buy->dump feedback loop).
+	if ratio < 1 && pl.shelf > 0 && float64(pl.stock) >= 0.60*float64(pl.shelf) {
+		qHat = qPlan * math.Max(ratio, 0.75)
 	}
 	if n < 3 {
 		return qHat, qHat * 0.96, math.Max(qHat, qPlan)

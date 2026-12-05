@@ -334,8 +334,8 @@ func DefaultParams() Params {
 		Tick0PenProbe:        true,
 		FreedSlotRenew:       false,
 		FreedSlotPLose:       0.08,
-		ExactQueueCancel:     true,
-		SoftEndgame:          true,
+		ExactQueueCancel:     false,
+		SoftEndgame:          false,
 		QueuedVisibility:     true,
 	}
 }

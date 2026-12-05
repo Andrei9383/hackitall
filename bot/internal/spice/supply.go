@@ -251,24 +251,35 @@ func cheapest(o *core.Obs) *core.Supplier {
 
 // ---------------------------------------------------------------- tick-0 penalty probe (card #56)
 
-// penProbeSign: at tick 0 (or 1), one tiny 2-tick contract at the cheapest drill's listed price whose
-// cancel measures the penalty: its prepaid cost is at least 200 credits, so one percent of penalty moves the
-// refund by at least 2 credits (each refund rounds by at most one).
+// penProbeSign: at tick 0 (or 1), one tiny 2-tick contract on the most-free uncontested drill whose
+// cancel measures the penalty without consuming capacity on the cheapest contested drill: its prepaid
+// cost is at least 200 credits, so one percent of penalty moves the refund by at least 2 credits.
 func (s *Spice) penProbeSign(o *core.Obs, ix *index) (core.Action, bool) {
 	x := &s.sx
 	if !s.p.Tick0PenProbe || x.pp.sent || x.penSamples > 0 || o.Tick > 1 || o.Balance <= 5000 || len(ix.owned) == 0 {
 		return core.Action{}, false
 	}
 	x.pp.sent = true
-	sup := cheapest(o)
-	if sup.Price <= 0 {
+	// Pick the uncontested drill with the most free capacity (tie-break: highest price so qty is tiny)
+	// so the probe never eats capacity on the cheapest drill everyone fights over at tick 0.
+	var sup *core.Supplier
+	for i := range o.Suppliers {
+		sp := &o.Suppliers[i]
+		if sp.Price <= 0 || sp.Capacity-sp.Used < 1 {
+			continue
+		}
+		if sup == nil || sp.Price > sup.Price || (sp.Price == sup.Price && sp.Capacity-sp.Used > sup.Capacity-sup.Used) {
+			sup = sp
+		}
+	}
+	if sup == nil {
 		return core.Action{}, false
 	}
 	qty := int((200 + 2*sup.Price - 1) / (2 * sup.Price))
 	if qty < 1 {
 		qty = 1
 	}
-	if sup.Capacity > 0 && qty > sup.Capacity {
+	if sup.Capacity > 0 && qty > sup.Capacity-sup.Used {
 		return core.Action{}, false
 	}
 	s.rep["pen_probe_signs"]++
@@ -878,7 +889,6 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 	t2 := o.Tick + 2
 	total, known := s.endgame(o)
 	pen := s.m.penPct
-	planDur := s.m.planDur(o)
 	freedNow := x.freedTick == o.Tick
 
 	pc := s.clearingPrice(o, ix)
@@ -974,14 +984,11 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 				}
 			}
 		}
-		flow2, flowLong := 0, 0
+		flow2 := 0
 		for i := range mine {
 			l := &mine[i]
 			if !l.missed && (s.lastDelivery(l) >= t2 || holds[l.id]) {
 				flow2 += l.qty
-				if planDur <= shortMax || l.duration > shortMax {
-					flowLong += l.qty
-				}
 			}
 		}
 
@@ -990,46 +997,29 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 		shortDur := 3
 		qLo := q
 		if s.p.OverflowSizing {
-			qHat, _, qHi := s.m.demandEst(tr, pl)
+			qHat, _, _ := s.m.demandEst(tr, pl)
 			qLo = qHat
 			stockAfter = math.Max(0, avail1-qHat)
-			bStar := s.p.BufferTicks*qHat + float64(qRenew)
+			buffer := s.p.BufferTicks*qHat + float64(qRenew)
 			if pl.shelf > 0 {
-				bStar = math.Min(bStar, math.Max(0, float64(pl.shelf)-qHi-2))
+				buffer = math.Min(buffer, math.Max(0, float64(pl.shelf)-qHat-2))
+			}
+			margin := s.p.SupplyMargin
+			if stockAfter >= buffer {
+				margin = 0 // stop adding +5% chronic surplus once the shelf is already buffered
+			}
+			// Drain excess above 1*buffer (not 2*buffer, which is unreachable whenever shelf <= 3*q).
+			target := qHat*(1+margin) - math.Max(0, stockAfter-buffer)/s.p.BufferAdjustTicks
+			need = int(math.Ceil(target)) - flow2
+			buf = int(math.Ceil(buffer - stockAfter))
+			if extra := flow2 + maxInt(need, 0) - int(math.Ceil(qHat)); extra > 0 {
+				buf -= extra
 			}
 			if left := total - int(o.Tick); known && left <= 4 {
-				bStar = 0 // no buffer for a game that is ending
+				buf = 0 // no buffer for a game that is ending
 			}
-			bStar = math.Max(0, bStar)
-			fLong := qHat
-			if planDur <= shortMax {
-				fLong = qHat * (1 + s.p.SupplyMargin) // short contracts: a margin cannot become chronic
-			}
-			need = maxInt(0, int(math.Ceil(fLong))-flowLong)
-			if need < s.p.MinTranche && flow2 > 0 {
-				need = 0
-			}
-			// Symmetric: a shortfall is topped up by short contracts, a surplus shrinks the lasting flow.
-			flowGap := qHat - float64(flow2+need)
-			deficit := bStar - stockAfter
-			if deficit > 0 && stockAfter < qHat {
-				// Lean shelf (the start, a demand jump): the buffer in one delivery, the flow gap as a short flow.
-				one = int(math.Ceil(deficit + math.Min(0, flowGap)))
-				if !s.p.CancelLast || !cancelLastPays(3, s.m.penPct) {
-					one = (one + 1) / 2 // a 3-tick contract delivers twice without the cancel
-				}
-				if one < s.p.MinTranche {
-					one = 0
-				}
-				buf = maxInt(0, int(math.Ceil(flowGap)))
-			} else if gap := deficit/s.p.BufferAdjustTicks + flowGap; gap < 0 {
-				need = maxInt(0, int(math.Ceil(float64(need)+gap)))
-			} else {
-				buf = int(math.Ceil(gap))
-			}
-			shortDur = minInt(planDur, minInt(shortMax, int(math.Ceil(s.p.BufferAdjustTicks))+2))
-			if shortDur < 3 {
-				shortDur = minInt(planDur, 3)
+			if !s.p.CancelLast || !cancelLastPays(3, s.m.penPct) {
+				buf = (buf + 1) / 2 // a 3-tick contract delivers twice without the cancel
 			}
 			if buf < s.p.MinTranche {
 				buf = 0
