@@ -314,6 +314,19 @@ type Params struct {
 	// Calibrate fulfillmentRewardScale from stores that were the only seller of their zones this tick (every
 	// other owned store's rating change says it sold nothing); use with ScaleCalibrate (learn.go).
 	RewardCalibrate bool `json:"rewardCalibrate"`
+
+	// ---- conditional engine settings (card #97); both inert unless the game turns the setting on ----
+
+	// PhantomPriceGuard (publicStoreVisibility): a rival's posted price counts in the zone average only as far
+	// as its house actually sold last tick. The engine averages over SALES, but UsePublicPrice weights a
+	// posted price by its willing demand whether or not the store has stock: each rival house's weight is
+	// scaled by min(1, its revenue change / the revenue its posted prices would have made).
+	PhantomPriceGuard bool `json:"phantomPriceGuard"`
+	// StuckQueueGuard (exposeQueuedDemand): units queued at a drill that stayed queued through the last tick
+	// although capacity was free (same queued total, no activation, free capacity > 0 then and no more now)
+	// are contracts too big for the free capacity (a contract activates whole or not at all); the queue
+	// skips them, so they are neither queued ahead of us nor a sign of a busy drill.
+	StuckQueueGuard bool `json:"stuckQueueGuard"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).

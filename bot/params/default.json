@@ -116,5 +116,7 @@
   "noSaleDescent": false,
   "noSaleDescentAfter": 0,
   "noSaleBoundCap": false,
-  "rewardCalibrate": false
+  "rewardCalibrate": false,
+  "phantomPriceGuard": false,
+  "stuckQueueGuard": false
 }
