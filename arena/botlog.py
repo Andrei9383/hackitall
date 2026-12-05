@@ -78,7 +78,65 @@ def summarize(path: Path) -> str:
         ks = sorted(prices_by_tick)
         pts = ks[:: max(1, len(ks) // 8)] + [ks[-1]]
         out.append("  prices by tick: " + " ".join(f"{t}:{list(prices_by_tick[t].values())}" for t in pts))
+    out.append(tick0_line(path))
     return "\n".join(out)
+
+
+PROBE_DUR = 1_000_000  # the live driver's duration probe asks for 10^9 ticks (refused, costs nothing)
+
+
+def tick0(path: Path) -> dict:
+    """The start of PLAYING as one house's log saw it (card #104), local ms after the last round's CLOSED event:
+    the tick-0 strategy call (call), the first accepted Sign's answer (sign), the first tick event (tick1); and
+    the engine's truth from the first contracts event: live contracts submitted at tick 0 (endTick - duration
+    == 0; the duration probe is never accepted and a cancelled penalty probe is not live). hit = any.
+    Keys are None when the log does not show the moment (e.g. a restart in PLAYING)."""
+    close = call = sign = tick1 = None
+    signs_before = 0
+    hit_n = hit_qty = None
+    fast = None
+    book_bal = server_bal = call_bal = call_dur = None
+    for line in path.read_text().splitlines():
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        kind, name, data, t = rec.get("kind"), rec.get("name"), rec.get("data") or {}, rec.get("t", 0)
+        if kind == "event" and name == "auction" and isinstance(data, dict) and data.get("status") == "CLOSED" and tick1 is None:
+            close = t
+        elif kind == "driver" and name in ("tick0-fast", "tick0-fast-fallback") and fast is None:
+            fast = name == "tick0-fast"
+            book_bal = data.get("balance") if fast else None
+        elif kind == "driver" and name == "tick0-refresh" and server_bal is None:
+            server_bal = data.get("server")
+        elif kind == "call" and call is None and data.get("phase") == "PLAYING" and data.get("tick") == 0:
+            call, call_bal, call_dur = t, data.get("balance"), data.get("maxDur")
+        elif kind == "action" and name == "sign" and data.get("OK") and sign is None:
+            if (data.get("Action") or {}).get("Dur", 0) < PROBE_DUR:
+                sign = t
+        elif kind == "event" and name == "tick" and isinstance(data, dict) and (data.get("tick") or 0) >= 1 and tick1 is None:
+            tick1 = t
+        elif kind == "event" and name == "contracts" and isinstance(data, dict) and tick1 is not None and hit_n is None:
+            cs = [c for c in data.get("contracts") or [] if c.get("endTick", -1) - c.get("durationTicks", 0) == 0]
+            hit_n, hit_qty = len(cs), sum(c.get("quantityPerTick", 0) for c in cs)
+        if kind == "action" and name == "sign" and data.get("OK") and tick1 is None:
+            signs_before += 1
+    rel = lambda x: None if x is None or close is None else x - close  # noqa: E731
+    return {"close_to_call": rel(call), "close_to_sign": rel(sign), "close_to_tick1": rel(tick1),
+            "signs_before_tick1": signs_before, "tick0_contracts": hit_n, "tick0_qty": hit_qty,
+            "hit": None if hit_n is None else hit_n > 0, "fast": fast,
+            "call_balance": call_bal, "call_maxdur": call_dur, "book_balance": book_bal, "server_balance": server_bal}
+
+
+def tick0_line(path: Path) -> str:
+    k = tick0(path)
+    path_kind = {True: "fast", False: "fast->classic", None: "classic"}[k["fast"]]
+    return (f"  tick 0 ({path_kind}): ms after the last CLOSED event: call {k['close_to_call']}, first sign answer "
+            f"{k['close_to_sign']}, tick 1 {k['close_to_tick1']}; signs answered before tick 1: {k['signs_before_tick1']}; "
+            f"engine tick-0 contracts: {k['tick0_contracts']} ({k['tick0_qty']} units/tick) -> "
+            f"{'HIT' if k['hit'] else 'miss' if k['hit'] is not None else '?'}; tick-0 call balance {k['call_balance']} "
+            f"maxDur {k['call_maxdur']}" + ("" if k["fast"] is not True else
+                                           f"; opening-book balance {k['book_balance']}, server read {k['server_balance']}"))
 
 
 def _kind(house: str) -> str:

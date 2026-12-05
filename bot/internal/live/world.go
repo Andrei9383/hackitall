@@ -294,6 +294,66 @@ func (w *World) CloseAllRounds() {
 	}
 }
 
+// AuctionOver: every store of the map has had its round close while we watched, and none is open. The engine
+// closes the last round and switches the game to PLAYING in the same poll transaction (SimulationEngine
+// auctionTick: closeRound, then allRoundsClosed -> startGame), and sends the CLOSED event after that commit:
+// the last round's CLOSED event is the start of PLAYING (card #104). False whenever in doubt (a round whose
+// store we could not name, rounds missed before a restart, no store list yet): the caller then polls.
+func (w *World) AuctionOver() bool {
+	if len(w.stores) == 0 {
+		return false
+	}
+	closed := map[int64]bool{}
+	for _, r := range w.rounds {
+		if r.Open {
+			return false
+		}
+		if r.StoreID != 0 {
+			closed[r.StoreID] = true
+		}
+	}
+	for id := range w.stores {
+		if !closed[id] {
+			return false
+		}
+	}
+	return true
+}
+
+// AuctionBalance is the starting balance minus the price of every round we won, the only spending before
+// PLAYING; -1 when it cannot be known (no starting balance, or a FALLBACK round that may be ours: its price is
+// not in the event).
+func (w *World) AuctionBalance() int64 {
+	if w.Set.StartingBalance <= 0 || w.Me == "" {
+		return -1
+	}
+	b := w.Set.StartingBalance
+	for _, r := range w.rounds {
+		if r.Open {
+			continue
+		}
+		if r.Outcome == "FALLBACK" && (r.Winner == "" || r.Winner == w.Me) {
+			return -1
+		}
+		if r.Winner == w.Me {
+			b -= r.PricePaid
+		}
+	}
+	return b
+}
+
+// ClearSupplierLoad: no drill has any load when PLAYING starts (the auction start resets every supplier's used
+// capacity and no contract can be signed before PLAYING), whatever an older read (e.g. in LOBBY, left over from
+// the previous game) said.
+func (w *World) ClearSupplierLoad() {
+	for i := range w.suppliers {
+		w.suppliers[i].Used = 0
+		if w.suppliers[i].Queued > 0 {
+			w.suppliers[i].Queued = 0
+		}
+	}
+}
+
 func (w *World) ApplyMarket(m *client.MarketEvent) {
 	seen := map[int64]bool{}
 	for _, s := range m.Stores {
