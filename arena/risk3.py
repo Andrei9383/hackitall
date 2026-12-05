@@ -11,7 +11,7 @@
 
 On the lab (a run per label x suite x T):
     lab submit 82 --run league --cpus 16 --mem 6G --cmd "python3 arena/risk3.py run --params {params} --suite {suite} \
-        --ticks {ticks} --games 240 --seed 82000" --grid params=default,params/risk-low.json --grid suite=finals40,likely \
+        --ticks {ticks} --games 240 --seed 82000" --grid params=default,params/guard-r13.json --grid suite=finals40,likely \
         --grid ticks=50,200,500
 """
 from __future__ import annotations
