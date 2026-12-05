@@ -170,8 +170,9 @@ func (m *driftModel) open(t, off int64, unsteady bool) {
 	m.dateStep, m.anch, m.anchKind = false, nil, 0
 
 	// A confirmed step in the window keeps the model on (a stepped but steady clock: the old median would take
-	// ~8 rounds to follow a step).
-	if !m.on {
+	// ~8 rounds to follow a step), on an unsteady clock only: a real step makes the Date bounds restart, while two
+	// late OPEN events in a row on a steady clock would otherwise read as a step and make one bid late.
+	if !m.on && unsteady {
 		for _, x := range m.samples {
 			if m.stepSeen[x.t] {
 				m.on = true

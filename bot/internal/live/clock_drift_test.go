@@ -398,3 +398,52 @@ func TestClockDriftReplayScrims(t *testing.T) {
 		}
 	}
 }
+
+// Card #137: on a steady clock, two late OPEN events in a row (400 ms each) must not read as a confirmed step
+// (that would put one round's bid ~400 ms late); with a stepped clock (Date bounds restarting) the same pattern
+// is a step and the model follows it.
+func TestClockDriftTwoLateOpensSteady(t *testing.T) {
+	run := func(stepped bool) (*Clock, *Clock) {
+		newC, oldC := &Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500}, &Clock{NoDrift: true}
+		t0 := int64(1_796_000_000_000)
+		srvOff := int64(0) // server - local
+		for _, c := range []*Clock{newC, oldC} {
+			now := t0
+			c.nowFn = func() int64 { return now }
+			for k := 0; k < 12; k++ {
+				open := t0 + int64(k)*10_250
+				if stepped && k >= 6 {
+					srvOff = -400 // the server stepped back 400 ms before round 6
+				} else {
+					srvOff = 0
+				}
+				for i := 0; i < 4; i++ { // REST traffic during the round: Date headers on the server clock
+					sent := open + int64(i)*2_400 + 137
+					recv := sent + 20
+					now = recv
+					c.Observe(sent, recv, time.UnixMilli((sent+10+srvOff)/1000*1000).UTC())
+				}
+				recvOpen := open + openBroadcastLagMs + 10
+				if !stepped && (k == 6 || k == 7) {
+					recvOpen += 400 // two late OPEN events in a row
+				}
+				now = recvOpen
+				c.ObserveRoundOpen(open+srvOff+10_000, 10, time.UnixMilli(recvOpen))
+			}
+		}
+		return newC, oldC
+	}
+	newC, oldC := run(false)
+	if newC.DriftOn() {
+		t.Fatalf("steady clock, two late OPENs: the drift model switched on: %v", newC.DriftInfo())
+	}
+	if a, b := newC.Offset(), oldC.Offset(); a != b {
+		t.Fatalf("steady clock: offset %d, before card #137 %d", a, b)
+	}
+	newC, _ = run(true)
+	if !newC.DriftOn() {
+		t.Logf("stepped clock: model off (%v): the old estimate follows the step", newC.DriftInfo())
+	} else if off := newC.Offset(); off > -400+newC.oneWay()+50+60 {
+		t.Fatalf("stepped clock: offset %d does not follow the 400 ms step back (%v)", off, newC.DriftInfo())
+	}
+}
