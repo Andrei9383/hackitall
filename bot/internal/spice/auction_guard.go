@@ -903,7 +903,11 @@ func (s *Spice) v2Amount(o *core.Obs, ix *index, v *auctionView, r *core.Round, 
 				f = normCDF((math.Log(bid) - math.Log(math.Max(1, x.bid))) / sigma)
 			}
 			if !x.seen {
-				f = 1 - part*(1-f)
+				pl := part
+				if s.dormant(x.name) {
+					pl *= s.p.LiveFactor // card #86 (a)
+				}
+				f = 1 - pl*(1-f)
 			}
 			p *= f
 		}

@@ -674,6 +674,7 @@ func (s *Spice) ladderAltPrice(o *core.Obs, ix *index, v *auctionView, x *core.S
 	key := [4]int64{o.NowMs, int64(len(o.Closed)), firstOpen(o), int64(m.rival*10+m.walk) + int64(len(v.ourStores))*100}
 	if ld.cache == nil || ld.cacheKey != key {
 		ld.cache, ld.cacheKey = s.ladderPrices(o, ix, v, m), key
+		s.topBuyerAdjust(o, ix, v, ld.cache) // card #86 (b)
 	}
 	p, ok := ld.cache[x.ID]
 	return p, ok
