@@ -126,5 +126,15 @@
   "whaleFlagMinSnipe": 0,
   "whaleFlagStopOnLoss": false,
   "costPremium": 1,
-  "premEvidence": false
+  "premEvidence": false,
+  "roomLiveOnly": false,
+  "endgameKeep": false,
+  "sealFloorMu": 0,
+  "topLiftFrac": 0,
+  "premSwitch": true,
+  "scarceOfferPremium": 1,
+  "scarceBusyPremium": 2,
+  "scarceMaxPremium": 6,
+  "phantomPriceGuard": false,
+  "stuckQueueGuard": false
 }

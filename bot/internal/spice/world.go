@@ -346,6 +346,9 @@ func (m *model) zoneRivalPrice(ix *index, z *core.Zone, rating func(int64) float
 		}
 		n++
 		q := float64(core.WillingDemand(core.Customers(z.Population, rating(sid), sum), m.dpc, int64(math.Round(p)), r))
+		if m.p.PhantomPriceGuard && st.PublicPrice > 0 && float64(st.PublicPrice) == p {
+			q *= m.soldFrac(ix, st.Owner, r) // card #97: a posted price weighs what its house really sold
+		}
 		num += q * p
 		units += q
 	}
@@ -362,4 +365,84 @@ func (m *model) zoneRivalPrice(ix *index, z *core.Zone, rating func(int64) float
 func (ix *index) isMine(id int64) bool {
 	i := sort.Search(len(ix.owned), func(i int) bool { return ix.owned[i] >= id })
 	return i < len(ix.owned) && ix.owned[i] == id
+}
+
+// salesState (card #97 PhantomPriceGuard): every house's revenue change over the last tick, from the public
+// leaderboard, and per tick the share of its posted prices' revenue it really made.
+type salesState struct {
+	init    bool
+	tick    int64
+	prevRev map[string]int64
+	delta   map[string]int64 // revenue made in the last tick; absent = unknown
+	frac    map[string]float64
+	fracAt  int64
+}
+
+// observeSales records the houses' revenue changes (once per tick; a no-op unless PhantomPriceGuard).
+func (m *model) observeSales(ix *index) {
+	if !m.p.PhantomPriceGuard || !m.p.UsePublicPrice {
+		return
+	}
+	ss, o := &m.sales, ix.o
+	if ss.prevRev == nil {
+		ss.prevRev, ss.delta, ss.frac = map[string]int64{}, map[string]int64{}, map[string]float64{}
+	}
+	consecutive := ss.init && o.Phase == core.Playing && o.Tick == ss.tick+1
+	for k := range ss.delta {
+		delete(ss.delta, k)
+	}
+	for _, t := range o.Teams {
+		if prev, ok := ss.prevRev[t.Name]; ok && consecutive && t.Revenue >= prev {
+			ss.delta[t.Name] = t.Revenue - prev
+		}
+		ss.prevRev[t.Name] = t.Revenue
+	}
+	ss.init, ss.tick, ss.fracAt = true, o.Tick, -1
+}
+
+// soldFrac is min(1, house's revenue last tick / the revenue its stores' posted prices would have made from
+// their willing demand at the public ratings): 1 when unknown. A house posting prices on empty shelves (a
+// phantom price) gets ~0, so its prices drop out of the zone average as they do in the engine's.
+func (m *model) soldFrac(ix *index, owner string, r float64) float64 {
+	ss := &m.sales
+	if ss.delta == nil {
+		return 1
+	}
+	if ss.fracAt != ix.o.Tick {
+		for k := range ss.frac {
+			delete(ss.frac, k)
+		}
+		ss.fracAt = ix.o.Tick
+	}
+	if f, ok := ss.frac[owner]; ok {
+		return f
+	}
+	f := 1.0
+	if got, ok := ss.delta[owner]; ok && r > 0 {
+		pred := 0.0
+		for i := range ix.o.Stores {
+			st := &ix.o.Stores[i]
+			if st.Owner != owner || st.PublicPrice <= 0 {
+				continue
+			}
+			for _, zid := range st.Zones {
+				z := ix.zone[zid]
+				if z == nil {
+					continue
+				}
+				sum := 0.0
+				for _, sid := range z.Stores {
+					if x := ix.store[sid]; x != nil && x.Owner != "" {
+						sum += x.Rating
+					}
+				}
+				pred += float64(st.PublicPrice) * float64(core.WillingDemand(core.Customers(z.Population, st.Rating, sum), m.dpc, st.PublicPrice, r))
+			}
+		}
+		if pred > 0 {
+			f = math.Min(1, math.Max(0, float64(got)/pred))
+		}
+	}
+	ss.frac[owner] = f
+	return f
 }

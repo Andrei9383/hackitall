@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -25,6 +26,38 @@ type Client struct {
 	OnResponse func(sentMs, recvMs int64, date time.Time)
 
 	streamIdle atomic.Int64 // ns, see SetStreamIdle
+
+	productMu       sync.Mutex
+	productCategory string // what SetPrice names (card #97): read from /suppliers, DefaultProduct* until then
+	qualityTier     string
+}
+
+// The product the local engine's catalog defines (spicerush/game-server/.../config/products.yaml). The
+// server refuses a price for a product outside its catalog (PricingService.setPrice), and a store without
+// a price sells for free: SetPrice names the product the drills sell (SetProduct), this only until then.
+const (
+	DefaultProductCategory = "PRODUCE"
+	DefaultQualityTier     = "STANDARD"
+)
+
+// SetProduct sets the product SetPrice names; empty values keep the current one.
+func (c *Client) SetProduct(category, tier string) {
+	if category == "" || tier == "" {
+		return
+	}
+	c.productMu.Lock()
+	c.productCategory, c.qualityTier = category, tier
+	c.productMu.Unlock()
+}
+
+// Product is the product SetPrice names.
+func (c *Client) Product() (category, tier string) {
+	c.productMu.Lock()
+	defer c.productMu.Unlock()
+	if c.productCategory == "" {
+		return DefaultProductCategory, DefaultQualityTier
+	}
+	return c.productCategory, c.qualityTier
 }
 
 // DefaultStreamIdle is three of the server's default heartbeat periods (security.streamHeartbeatMs, 15 s).
@@ -250,7 +283,37 @@ func (c *Client) Cancel(ctx context.Context, contractId int64) error {
 }
 
 func (c *Client) SetPrice(ctx context.Context, storeId, price int64) error {
+	cat, tier := c.Product()
 	_, err := c.do(ctx, http.MethodPut, fmt.Sprintf("/stores/%d/pricing", storeId),
-		PricingRequest{ProductCategory: "PRODUCE", QualityTier: "STANDARD", Price: price}, nil, nil, true)
+		PricingRequest{ProductCategory: cat, QualityTier: tier, Price: price}, nil, nil, true)
 	return err
+}
+
+// ProductOf picks the product to price from the drills' list (card #97): the (category, tier) with the most
+// capacity per tick; ok = false when no drill names one. n is the number of distinct products listed (the
+// local engine has one; with several, one price per store cannot fit them all and the caller should warn).
+func ProductOf(ss []Supplier) (category, tier string, n int, ok bool) {
+	type key struct{ c, t string }
+	capBy := map[key]int{}
+	var order []key
+	for _, s := range ss {
+		if s.ProductCategory == "" || s.QualityTier == "" {
+			continue
+		}
+		k := key{s.ProductCategory, s.QualityTier}
+		if _, seen := capBy[k]; !seen {
+			order = append(order, k)
+		}
+		capBy[k] += max(s.CapacityPerTick, 1)
+	}
+	if len(order) == 0 {
+		return "", "", 0, false
+	}
+	best := order[0]
+	for _, k := range order[1:] {
+		if capBy[k] > capBy[best] {
+			best = k
+		}
+	}
+	return best.c, best.t, len(order), true
 }

@@ -138,6 +138,8 @@ func (s *Spice) playing(o *core.Obs, ix *index) []core.Action {
 func (s *Spice) observeTick(o *core.Obs, ix *index) {
 	consecutive := s.decTick >= 0 && o.Tick == s.decTick+1
 	s.m.observePublic(ix) // rating scales and rivals' prices first: our own stores' observation uses them
+	s.m.observeSales(ix)  // card #97 PhantomPriceGuard (no-op when off)
+	s.stuckDrills(o)      // card #97 StuckQueueGuard (no-op when off)
 	if ps := s.m.pub; ps != nil && ps.dumpTicks > 0 {
 		s.rep["rival_dump_ticks"] = float64(ps.dumpTicks)
 	}

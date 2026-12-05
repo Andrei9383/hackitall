@@ -13,6 +13,10 @@ They are also in the lab Library: `lab library search "…"`.
 
 - **Three scored rounds** on the organizers' production server. Standings **sum the net worth of the three rounds**.
   Classifications (DNS: never started; DNQ: no store won; DSQ) rank below every unclassified team, whatever the score.
+  **The combined standings sort by each team's WORST classification over the three rounds first** (unclassified →
+  DNQ → DNS → DSQ), then by the total (`GameService.java:1013-1023`, `GAME_MANUAL.md:131`): **one DNQ in any single
+  round ranks us below every team that won a store in all three**, however much we made in the other two. Winning
+  at least one store every round comes before any score (card #97: spice's DNQ risk on scarce maps).
 - Between rounds we may change the bot, test locally and reconnect it. During a round nobody may touch it.
 - **Top 7 pitch**: 10 min presentation + 5 min Q&A on the bot's strategy (rubric: strategy and reasoning,
   technical depth, interpretation of results, Q&A). Final = 0.70 × competition points + 0.30 × pitch points,
