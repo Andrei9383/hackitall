@@ -36,6 +36,8 @@ type auction struct {
 	roundBalances map[int64]map[string]int64
 	lateOverbids  int
 	rep           map[string]float64
+	consensus     map[int64]float64 // v2: consensusScore cache
+	consensusN    int
 }
 
 func newAuction(p *Params, w *world, est *estimators, rep map[string]float64) *auction {
@@ -185,6 +187,15 @@ func (a *auction) weights(hypo map[int64]bool, current int64) map[int64]float64 
 			w[sid] = 1.0
 		case s.owner != "":
 			w[sid] = a.p.WeakRivalWeight
+			if a.p.WeakCashWeight < 1.0 { // v2: little cash left for supply => weaker competitor
+				bal, ok := a.balances[s.owner]
+				if !ok {
+					bal = 1_000_000_000
+				}
+				if bal < a.reserveNeeded(1) {
+					w[sid] = a.p.WeakCashWeight
+				}
+			}
 		case unsold[sid]:
 			w[sid] = 0
 		case sid == current:
@@ -200,6 +211,9 @@ func (a *auction) weights(hypo map[int64]bool, current int64) map[int64]float64 
 
 // value (auction.py:152-169).
 func (a *auction) value(ours map[int64]bool, wts map[int64]float64) float64 {
+	if a.p.ValuationV2 {
+		return a.valueV2(ours, wts)
+	}
 	total := 0.0
 	cmf := a.p.CompetitiveMarginFactor
 	for _, zid := range a.w.zoneIDs {
@@ -213,7 +227,7 @@ func (a *auction) value(ours map[int64]bool, wts map[int64]float64) float64 {
 		if mine == 0 {
 			continue
 		}
-		den := 0.0
+		den := a.hiddenWeight(zid)
 		for _, s := range z.stores {
 			den += wts[s]
 		}
@@ -238,6 +252,202 @@ func (a *auction) value(ours map[int64]bool, wts map[int64]float64) float64 {
 		total += float64(z.pop) * math.Min(1, share) * factor
 	}
 	return total
+}
+
+// valueV2 (_value_v2 @4847a8f): share = (ours / total weight) ** ShareExponent, split over our stores of the zone,
+// each store capped by what its shelf sells per tick (shelf / (dpc x buy fraction)).
+func (a *auction) valueV2(ours map[int64]bool, wts map[int64]float64) float64 {
+	per := map[int64]float64{}
+	var order []int64
+	for _, sid := range a.w.storeIDs {
+		if ours[sid] {
+			per[sid] = 0
+			order = append(order, sid)
+		}
+	}
+	cmf := a.p.CompetitiveMarginFactor
+	for _, zid := range a.w.zoneIDs {
+		z := a.w.zones[zid]
+		var mine []int64
+		for _, s := range z.stores {
+			if ours[s] {
+				mine = append(mine, s)
+			}
+		}
+		if len(mine) == 0 {
+			continue
+		}
+		den := a.hiddenWeight(zid)
+		for _, s := range z.stores {
+			den += wts[s]
+		}
+		if den <= 0 {
+			continue
+		}
+		share := math.Min(1.0, math.Pow(float64(len(mine))/den, a.p.ShareExponent))
+		mono, rivalW := true, 0.0
+		for _, s := range z.stores {
+			if !ours[s] {
+				if wts[s] > 1e-9 {
+					mono = false
+				}
+				rivalW += wts[s]
+			}
+		}
+		factor := 1.0
+		if !mono {
+			factor = cmf + (1-cmf)*math.Max(0, 1-rivalW)
+		}
+		for _, s := range mine {
+			per[s] += float64(z.pop) * share * factor / float64(len(mine))
+		}
+	}
+	total := 0.0
+	if !a.p.ShelfCapValue {
+		for _, sid := range order {
+			total += per[sid]
+		}
+		return total
+	}
+	R := a.est.reservation()
+	u := float64(a.w.cMin())
+	if u == 0 {
+		u = 1
+	}
+	buy := 0.35
+	if R > 0 {
+		buy = math.Max(0.05, (R-u)/(2*R))
+	}
+	for _, sid := range order {
+		cust := per[sid]
+		capv := cust
+		if sh := a.w.stores[sid].shelf; sh > 0 {
+			capv = float64(sh) / (a.est.dpc * buy)
+		}
+		total += math.Min(cust, capv)
+	}
+	return total
+}
+
+// hiddenWeight (_hidden_weight @4847a8f, CodeV2): while some stores' zones are unknown, each zone is assumed to
+// have the average number of members and the missing ones count as competitors.
+func (a *auction) hiddenWeight(zid int64) float64 {
+	if !a.p.CodeV2 || len(a.w.zones) == 0 || a.w.membershipCoverage() >= 0.999 {
+		return 0
+	}
+	known, links := 0, 0
+	for _, sid := range a.w.storeIDs {
+		if n := len(a.w.stores[sid].zones); n > 0 {
+			known++
+			links += n
+		}
+	}
+	perStore := 1.2
+	if known > 0 {
+		perStore = float64(links) / float64(known)
+	}
+	expected := float64(len(a.w.stores)) * perStore / float64(len(a.w.zones))
+	return math.Max(0, expected-float64(len(a.w.zones[zid].stores)))
+}
+
+// denialBonus (_denial_bonus @a42526e): the last free store of a zone whose other stores all belong to ONE rival.
+func (a *auction) denialBonus(sid int64) float64 {
+	bonus := 0.0
+	cmf := a.p.CompetitiveMarginFactor
+	for _, zid := range a.w.stores[sid].zones {
+		z := a.w.zones[zid]
+		if z == nil {
+			continue
+		}
+		owners := map[string]bool{}
+		others := 0
+		for _, x := range z.stores {
+			if x == sid {
+				continue
+			}
+			others++
+			owners[a.w.stores[x].owner] = true
+		}
+		if others > 0 && len(owners) == 1 && !owners[""] && !owners[a.w.me] {
+			bonus += a.p.DenialWeight * float64(z.pop) * (1 - cmf)
+		}
+	}
+	return bonus
+}
+
+// consensusScore (_consensus_score @a42526e): what a 'sort by shelf + population' bot thinks a store is worth,
+// the mean of its percentiles by shelf and by reachable population. Cached per store count, as theirs.
+func (a *auction) consensusScore(sid int64) float64 {
+	if a.consensus == nil || a.consensusN != len(a.w.stores) {
+		shelf, pop := map[int64]float64{}, map[int64]float64{}
+		var sv, pv []float64
+		for _, k := range a.w.storeIDs {
+			st := a.w.stores[k]
+			shelf[k] = float64(st.shelf)
+			p := 0.0
+			for _, z := range st.zones {
+				if zz := a.w.zones[z]; zz != nil {
+					p += float64(zz.pop)
+				}
+			}
+			pop[k] = p
+			sv, pv = append(sv, shelf[k]), append(pv, p)
+		}
+		a.consensus = map[int64]float64{}
+		for _, k := range a.w.storeIDs {
+			a.consensus[k] = (percentile(shelf[k], sv) + percentile(pop[k], pv)) / 2 // sorter weights 1 + 1
+		}
+		a.consensusN = len(a.w.stores)
+	}
+	if v, ok := a.consensus[sid]; ok {
+		return v
+	}
+	return 0.5
+}
+
+func percentile(v float64, pool []float64) float64 {
+	if len(pool) == 0 {
+		return 0.5
+	}
+	below, equal := 0, 0
+	for _, x := range pool {
+		if x < v {
+			below++
+		} else if x == v {
+			equal++
+		}
+	}
+	return (float64(below) + 0.5*float64(equal)) / float64(len(pool))
+}
+
+// predictedRivalBid (_predicted_rival_bid @a42526e): the highest bid expected from an eligible rival.
+func (a *auction) predictedRivalBid(must bool) int64 {
+	cs := a.capStores()
+	var best int64
+	for _, team := range a.sortedBalanceTeams() {
+		bal := a.balances[team]
+		if team == a.w.me || a.w.storesOf(team) >= cs {
+			continue
+		}
+		xs := a.rivalFracs[team]
+		frac := a.p.RivalPriorFrac
+		if !must && len(xs) >= a.p.RivalModelMinSamples {
+			s := append([]float64(nil), xs...)
+			sort.Float64s(s)
+			frac = s[min(len(s)-1, int(0.9*float64(len(s))))]
+		}
+		best = max(best, int64(float64(bal)*math.Min(1.0, frac*a.p.RivalBidSafety)))
+	}
+	return best
+}
+
+func (a *auction) sortedBalanceTeams() []string {
+	out := make([]string, 0, len(a.balances))
+	for t := range a.balances {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func with(base map[int64]bool, ids ...int64) map[int64]bool {
@@ -297,6 +507,9 @@ func (a *auction) marginalValues(current int64) map[int64]float64 {
 				}
 			}
 		}
+		if a.p.DenialWeight > 0 {
+			bonus += a.denialBonus(i)
+		}
 		out[i] = vi + bonus
 	}
 	return out
@@ -330,7 +543,18 @@ func (a *auction) reserveNeeded(n int) int64 {
 		avgCust := float64(pop) / float64(len(a.w.stores))
 		est = avgCust * a.est.dpc * math.Max(0, 1-pStar/R) * 1.3
 	}
-	per := max(a.p.ReserveMinPerStore, int64(est*u*float64(a.p.ReserveBootTicks)))
+	minPer := a.p.ReserveMinPerStore
+	b0 := a.w.set.StartingBalance
+	if b0 == 0 {
+		b0 = a.w.balance
+	}
+	if a.p.ReserveMinFrac > 0 { // v2: relative to the starting cash
+		minPer = int64(a.p.ReserveMinFrac * float64(b0))
+	}
+	per := max(minPer, int64(est*u*float64(a.p.ReserveBootTicks)))
+	if a.p.ReserveMaxFrac > 0 && b0 > 0 { // v2: never more than this share of the starting cash
+		return min(per*int64(n), int64(a.p.ReserveMaxFrac*float64(b0)))
+	}
 	return per * int64(n)
 }
 
@@ -364,6 +588,10 @@ func (a *auction) decide(r core.Round) *roundPlan {
 		alt = others[idx]
 	}
 	must := pendingAfter < need || (pendingAfter <= need+1 && scarcity >= 1.0)
+	progress := float64(len(a.w.closed)) / float64(max(1, len(a.w.stores)))
+	if held == 0 && progress >= a.p.UrgentAfterProgress { // v2: never end the auction with zero stores
+		must = true
+	}
 	ratio := 10.0
 	if alt > 1e-9 {
 		ratio = myV / alt
@@ -380,6 +608,10 @@ func (a *auction) decide(r core.Round) *roundPlan {
 			free = 0
 		}
 	}
+	if free <= 0 && a.p.CodeV2 { // v2: auction_skip no_free_budget
+		a.rep["auction_skip_no_budget"]++
+		return nil
+	}
 	var cashCap int64
 	if need >= 2 {
 		share := a.p.FirstStoreBudgetShare + a.p.GreatStoreBonusShare*math.Max(0, math.Min(1, ratio-1))
@@ -388,15 +620,39 @@ func (a *auction) decide(r core.Round) *roundPlan {
 		cashCap = free
 	}
 	if myV <= 0 {
-		return nil
+		if !a.p.CodeV2 || (a.w.membershipCoverage() >= 0.999 && len(a.w.stores[sid].zones) > 0) {
+			return nil
+		}
+		myV, ratio = 1.0, 1.0 // v2: an unknown store is an average store, not skipped
+		if alt > 0 {
+			myV = math.Max(1e-6, alt)
+		}
 	}
-	if !must && ratio < a.p.MinValueRatioToBid {
+	threshold := a.p.MinValueRatioToBid + a.p.PatienceBonus*math.Max(0, 1-progress/0.6) // v2: patience
+	if !must && ratio < threshold {
 		a.rep["auction_skip"]++
 		return nil
 	}
 	capv := cashCap
 	if !must {
 		capv = int64(float64(cashCap) * math.Max(0.3, math.Min(1, ratio)))
+	}
+	if a.p.ArbitrageStrength > 0 && !must { // v2: value arbitrage against the 'sort and snipe' crowd
+		ids := make([]int64, 0, len(mv))
+		for k := range mv {
+			ids = append(ids, k)
+		}
+		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		vs, cs := make([]float64, len(ids)), make([]float64, len(ids))
+		for i, k := range ids {
+			vs[i], cs[i] = mv[k], a.consensusScore(k)
+		}
+		arb := math.Max(0.6, math.Min(1.4, 1+a.p.ArbitrageStrength*(percentile(myV, vs)-percentile(a.consensusScore(sid), cs))))
+		lim := capv
+		if free > 0 {
+			lim = free
+		}
+		capv = min(int64(float64(capv)*arb), lim)
 	}
 	cs := a.capStores()
 	var rivalMax int64
@@ -426,6 +682,9 @@ func (a *auction) decide(r core.Round) *roundPlan {
 		comp = math.Min(1.0, 0.35+scarcity)
 	}
 	amount := max(mb, int64(float64(capv)*a.p.BidAggressiveness*comp))
+	if a.p.SmartAmount { // v2: what beats the expected best rival bid, not a share of our cap
+		amount = max(mb, min(capv, a.predictedRivalBid(must)+a.p.BidIncrement))
+	}
 	return &roundPlan{round: r.ID, store: sid, endsAt: r.EndsAtMs, cap: capv, amount: amount}
 }
 
@@ -466,7 +725,15 @@ func (a *auction) onAuction(o *core.Obs) {
 		}
 		a.closedDone[r.ID] = true
 		lc, ok := a.lastChange[r.ID]
-		if ok && r.EndsAtMs != 0 && float64(lc)-a.serverOffset() > float64(r.EndsAtMs)-700 {
+		late := 700.0
+		if a.p.CodeV2 { // v2: max(700, 3 x pollIntervalMs)
+			poll := float64(a.w.set.PollIntervalMs)
+			if poll == 0 {
+				poll = 250
+			}
+			late = math.Max(700, 3*poll)
+		}
+		if ok && r.EndsAtMs != 0 && float64(lc)-a.serverOffset() > float64(r.EndsAtMs)-late {
 			a.lateOverbids++
 			a.p.BidAggressiveness = math.Min(1.0, a.p.BidAggressiveness+0.05)
 		}
