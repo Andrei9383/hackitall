@@ -1,5 +1,9 @@
 # Card #86: one per-rival contest model for spice's auction (liveness, one-shot top buyers, hold top-2)
 
+**Merged as a negative result: the code is NOT on main.** The orchestrator kept only this report, the scripts and the
+insights line; the code, tests and presets below live at commit `18af2ff` on branch card/86 (`git show 18af2ff:<path>`).
+The scripts in team/reports/86/ expect that commit checked out.
+
 Branch card/86 = card/78 (a37d66c, the depletion ladder) + this card + main (349b578). Code:
 `bot/internal/spice/auction_contest.go`, hooks in `auction.go` (observe, hold cap and bid), `auction_guard.go` (liveness
 in v2Amount's G, rule 2 reach for topBuyers 2) and `auction_ladder.go` (top buyers after the ladder's cache fill;

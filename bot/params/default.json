@@ -119,15 +119,5 @@
   "rewardCalibrate": false,
   "ladderPrice": 0,
   "ladderOrders": 48,
-  "rivalCond": 0,
-  "liveRounds": 0,
-  "liveFactor": 0.25,
-  "topBuyers": 0,
-  "topBuyerCash": 0.9,
-  "topBuyerShare": 0.55,
-  "holdLosses": 0,
-  "holdRatio": 1.25,
-  "holdBudgetFrac": 0.8,
-  "holdMu": 0.05,
-  "holdByWinners": false
+  "rivalCond": 0
 }

@@ -194,7 +194,6 @@ func (s *Spice) guardReach(o *core.Obs, ix *index, v *auctionView) []float64 {
 	type cand struct {
 		val, q float64
 		open   bool
-		st     *core.Store
 	}
 	var cs []cand
 	for i := range o.Stores {
@@ -202,7 +201,7 @@ func (s *Spice) guardReach(o *core.Obs, ix *index, v *auctionView) []float64 {
 		if st.Owner != "" || v.closed[st.ID] {
 			continue
 		}
-		cs = append(cs, cand{s.auctionStoreValue(ix, v, st), s.m.expectedCustomers(ix, st, v.closed), open[st.ID], st})
+		cs = append(cs, cand{s.auctionStoreValue(ix, v, st), s.m.expectedCustomers(ix, st, v.closed), open[st.ID]})
 	}
 	sort.SliceStable(cs, func(a, b int) bool { return cs[a].val > cs[b].val })
 	type riv struct {
@@ -234,12 +233,6 @@ func (s *Spice) guardReach(o *core.Obs, ix *index, v *auctionView) []float64 {
 			continue
 		}
 		ceil := math.Min(alpha*c.val, s.guardBudget(o, v, c.val))
-		if s.p.TopBuyers >= 2 && !v.ourStores[c.st.ID] {
-			if p, ok := s.ladderAltPrice(o, ix, v, c.st); ok && p > ceil {
-				s.rep["c86_reach_out"]++
-				continue // card #86 (b): the one-shot top buyers' price is above our ceiling
-			}
-		}
 		lo, hi := c.q/(1+s.p.GuardCompTol), c.q*(1+s.p.GuardCompTol)
 		bi, bb := -1, 0.0
 		for i := range rs {
@@ -326,7 +319,7 @@ func (s *Spice) guardObserve(o *core.Obs, ix *index, v *auctionView) {
 	}
 	g := s.guardState()
 	defer func() {
-		if s.p.GuardReach && s.p.TopBuyers < 2 { // card #86 (b) 2: computed after the ladder's observation (contestReach)
+		if s.p.GuardReach {
 			g.reach, g.reachKey = s.guardReach(o, ix, v), reachKey(o)
 		}
 	}()
@@ -910,11 +903,7 @@ func (s *Spice) v2Amount(o *core.Obs, ix *index, v *auctionView, r *core.Round, 
 				f = normCDF((math.Log(bid) - math.Log(math.Max(1, x.bid))) / sigma)
 			}
 			if !x.seen {
-				pl := part
-				if s.dormant(x.name) {
-					pl *= s.p.LiveFactor // card #86 (a)
-				}
-				f = 1 - pl*(1-f)
+				f = 1 - part*(1-f)
 			}
 			p *= f
 		}

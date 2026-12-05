@@ -329,26 +329,6 @@ type Params struct {
 	// before bids its own median share of the cash it holds (learned from closed rounds), else auction v2's;
 	// 7 = 3 for rivals seen leading or winning a round, auction v2's bid for the others.
 	RivalCond int `json:"rivalCond"`
-
-	// ---- card #86: per-rival contest model (auction_contest.go); every part off by default ----
-
-	// (a) LiveRounds > 0: a rival with a free slot and the minimum bid in cash for that many closed rounds, never
-	// seen leading or winning one, contests the round on sale with LiveFactor x its usual chance (v2Amount).
-	LiveRounds int     `json:"liveRounds"`
-	LiveFactor float64 `json:"liveFactor"`
-	// (b) TopBuyers: 1 = the ladder prices the best stores still for sale by the chance that rivals holding
-	// TopBuyerCash of the starting cash spend the share the room's big wins (> TopBuyerShare of that cash) showed;
-	// 2 = also rule 2's reach list: a store to come priced so above our ceiling is out of reach.
-	TopBuyers     int     `json:"topBuyers"`
-	TopBuyerCash  float64 `json:"topBuyerCash"`
-	TopBuyerShare float64 `json:"topBuyerShare"`
-	// (c) HoldLosses > 0: after that many rounds we bid on went to a rival at >= HoldRatio x our last bid, our two
-	// best targets get cap and bid (1+HoldMu) x the median of those prices, within H x pi and HoldBudgetFrac.
-	HoldLosses     int     `json:"holdLosses"`
-	HoldRatio      float64 `json:"holdRatio"`
-	HoldBudgetFrac float64 `json:"holdBudgetFrac"`
-	HoldMu         float64 `json:"holdMu"`
-	HoldByWinners  bool    `json:"holdByWinners"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -469,13 +449,6 @@ func DefaultParams() Params {
 
 		ScaleCalibrate: false,
 		LadderOrders:   48,
-
-		LiveFactor:     0.25,
-		TopBuyerCash:   0.9,
-		TopBuyerShare:  0.55,
-		HoldRatio:      1.25,
-		HoldBudgetFrac: 0.8,
-		HoldMu:         0.05,
 	}
 }
 
@@ -513,10 +486,7 @@ func (p Params) validate() error {
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
 		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
 		p.RewardScalePrior < 0, p.NoSaleDescentAfter < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0,
-		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7,
-		p.LiveRounds < 0, p.LiveFactor < 0, p.TopBuyers < 0, p.TopBuyers > 2, p.LiveFactor > 1, p.TopBuyerCash <= 0, p.TopBuyerCash > 1,
-		p.TopBuyerShare <= 0, p.TopBuyerShare > 1, p.HoldLosses < 0, p.HoldRatio < 1, p.HoldBudgetFrac <= 0,
-		p.HoldBudgetFrac > 1, p.HoldMu < 0:
+		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil
