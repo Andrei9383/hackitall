@@ -66,9 +66,18 @@ func main() {
 	ticks := flag.Int("ticks", 0, "set every room's game length to this (0 = the rooms' own)")
 	jitter := flag.Int64("jitter", 0, "message jitter of every house, ms (league's default is 10; 0 = none, as tune always had)")
 	skew := flag.Int64("clock-skew", 0, "each house's clock is off by up to this many ms, uniform ± (league's default is 10; 0 = none)")
-	mapVariant := flag.Int64("map-variant", 1000, "held-out episodes play generated suite maps from this variant on (give shards different bases)")
+	mapVariant := flag.Int64("map-variant", 1000, "held-out episodes play generated suite maps from this variant on "+
+		"(with --variants and no --map-variant: 1000 + 100 x (seed mod 100000), so shards with other seeds also get other maps)")
 	flag.Parse()
 	netJitterMs, netSkewMs, testVariantBase = *jitter, *skew, *mapVariant
+	if *variantsSpec != "" {
+		set := false
+		flag.Visit(func(f *flag.Flag) { set = set || f.Name == "map-variant" })
+		if !set {
+			testVariantBase = 1000 + 100*(*seed%100000)
+			*mapVariant = testVariantBase
+		}
+	}
 
 	if *roomSet == "finals" && *roomFile == "" {
 		set := map[string]bool{}
