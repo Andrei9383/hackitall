@@ -5,7 +5,11 @@ Branch card/86 = card/78 (a37d66c, the depletion ladder) + this card + main (349
 in v2Amount's G, rule 2 reach for topBuyers 2) and `auction_ladder.go` (top buyers after the ladder's cache fill;
 `ladderAltPrice` keeps its name and signature). Tests: `auction_contest_test.go`. Presets on top of ladder-sq
 (`{"ladderPrice": 2, "rivalCond": 2}`): `bot/params/c86-a.json` (liveRounds 5), `c86-b.json` (topBuyers 1),
-`c86-b2.json` (topBuyers 2), `c86-c.json` (holdLosses 2), `c86-c1.json` (holdLosses 1), `c86-abc.json` (a + b1 + c).
+`c86-b2.json` (topBuyers 2), `c86-c.json` (holdLosses 2), `c86-cw.json` (holdLosses 2 + holdByWinners),
+`c86-c1.json` (holdLosses 1, not measured), `c86-abc.json` (a + b1 + c), `c86-all.json` (a + b2 + c, breakage check).
+Diagnostics: `team/reports/86/auction86.py` (who could have contested our stores, from the bid log),
+`bot/internal/spice/trace86_test.go` (one game's ladder predictions per round; skipped unless C86_TRACE is set),
+`team/reports/86/identity_check.py`.
 
 Every switch is off by default and the defaults play bit-identically to card/78 (identity check below).
 
