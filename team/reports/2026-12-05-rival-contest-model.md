@@ -77,7 +77,7 @@ MORE_PLACEHOLDER
 | us | run | ab_total [95 % CI] | tails us/base | notes |
 |---|---|---|---|---|
 | ladder-sq (card/78) | 6690 | +0.57 % [-0.33, +1.47] | 86/84 | control +2.4 % [+1.0, +3.7]; allin -4.0 % [-6.5, -1.6] (tails 17/7) |
-| c86-b | 6691 | B1MAIN_PLACEHOLDER |
+| c86-b | 6691 | +0.61 % [-0.28, +1.49] | 86/84 | allin -3.3 % [-5.5, -1.0] (tails 16/7): part (b) wins back ~0.7 of ladder-sq's 4.0 points in allin, not significant |
 
 ## 5. Why each part fails or does nothing (replays and bid logs)
 
