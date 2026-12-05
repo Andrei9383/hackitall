@@ -180,7 +180,8 @@ func TestTrialfieldRoomsSeat(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(h1) != 20 || len(l1) != 20 || l1[0] != us.label || h1[0].Name != "spice-1" {
+		n := tr.FieldSize() + 1 // 20; the scrim rooms (card #143) 12 / 13
+		if len(h1) != n || len(l1) != n || l1[0] != us.label || h1[0].Name != "spice-1" {
 			t.Fatalf("%s: %d houses, labels %v", tr.Name, len(h1), l1)
 		}
 		names := map[string]bool{}
@@ -194,7 +195,7 @@ func TestTrialfieldRoomsSeat(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i := 1; i < 20; i++ {
+		for i := 1; i < n; i++ {
 			if h1[i].Name != h2[i].Name || h1[i].LatencyMs != h2[i].LatencyMs || h1[i].ClockSkewMs != h2[i].ClockSkewMs {
 				t.Fatalf("%s seat %d: the field changed with our seat", tr.Name, i)
 			}

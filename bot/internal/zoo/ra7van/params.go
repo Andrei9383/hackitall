@@ -144,6 +144,9 @@ type Params struct {
 	// games bid 283-1,300 ms before the end, the same moment for all six (the lead is drawn per round).
 	BidLeadLoMs float64 `json:"BidLeadLoMs"`
 	BidLeadHiMs float64 `json:"BidLeadHiMs"` // > 0: replaces SnipeMarginMs for the first bid of a round
+	// Scrim imitation (card #143, off by default; ra7van-scrim): the tick-0 ladder's shortest tranche (0 = theirs,
+	// max(LadderMinDuration, X/3)); the scrim S2 houses signed 6-11-tick opening contracts (trial: 14-21).
+	OpeningDFloor int `json:"OpeningDFloor"`
 
 	RTTMs         float64 `json:"RTTMs"`         // their RTT quantiles (fallback 50 ms p90 / 60 ms p95)
 	MpcUsBase     float64 `json:"MpcUsBase"`     // CPython cost of one simulated tick, fixed part (µs)
@@ -203,6 +206,11 @@ const (
 	// (team/reports/trial/zoo.md): first bids 283-1,300 ms before the end, shared by the six seats. The caps
 	// (0.55 x 65,000 = 35,750 on store 1) and the late start (no bid before ~round 15) are v2's own.
 	presetTrial = `{"BidLeadLoMs": 283, "BidLeadHiMs": 1300}`
+	// ra7van-scrim (card #143): Razvan Nord / Sud of the scrimmage "Scouting #2" (card #136, scout2.md 2.4): the
+	// same code with a newer auction setup: bidding from r6 / r9 of 26 (trial: after ~40 %), bids 1.0-1.4 s before
+	// the end, a tick-0 ladder of 6-11 ticks. Its caps (37,172 on store 1 = 0.57 x the 65,000 free; 55,816 = all
+	// of the free cash on store 2) are v2's own budget once it bids early enough to still have that cash.
+	presetScrim = `{"BidLeadLoMs": 1000, "BidLeadHiMs": 1400, "PatienceBonus": 0.15, "OpeningDFloor": 6}`
 )
 
 func init() {
@@ -216,6 +224,7 @@ func init() {
 	register("ra7van-v2", presetV2)
 	register("ra7van-v2-cur", presetV2, presetV2Cur)
 	register("ra7van-trial", presetV2, presetTrial)
+	register("ra7van-scrim", presetV2, presetScrim)
 }
 
 func register(name string, presets ...string) {

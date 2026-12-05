@@ -35,6 +35,9 @@ func curveAt(curve []float64, frac float64) float64 {
 // target is the steady price of a store at tick t.
 func (b *bot) target(o *core.Obs, m core.MyStore, T int64) int64 {
 	c := float64(cheapest(o))
+	if b.p.CurveRefR > 0 { // card #143: the curve on R / CurveRefR (R = 3 x average list) instead of the cheapest drill
+		c = kit.Reservation(o) / b.p.CurveRefR
+	}
 	frac := (float64(o.Tick) + 0.5) / float64(T)
 	p := c * curveAt(b.p.Curve, frac)
 	if b.p.RatingGain > 0 && m.Rating > b.p.RatingKnee {
@@ -54,6 +57,8 @@ func (b *bot) tick0Price(o *core.Obs, m core.MyStore, T int64) int64 {
 		return int64(b.p.Tick0Value)
 	case "ceilRx": // regular / Diana v2: 3 x ceil(R) (189 / 207 on the trial maps, 210 on T Twenty-Four)
 		return int64(b.p.Tick0Value) * int64(math.Ceil(R))
+	case "ceilkR1": // Regular / Team A v2: ceil(k x R) + 1 (198 / 189 / 207 / 210 / 205 in the five exports, card #136)
+		return int64(math.Ceil(b.p.Tick0Value*R-1e-9)) + 1
 	case "avg9":
 		return int64(b.p.Tick0Value) * int64(math.Round(kit.AvgListed(o)))
 	case "fracR":
