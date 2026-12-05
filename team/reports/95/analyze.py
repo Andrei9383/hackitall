@@ -8,7 +8,7 @@ game): two arms with the same key played the same game. Every effect is the pair
 (sum variant - sum base) / sum base, with a 95 % Student-t interval over per-game differences
 (arena/gauntlet.py total_interval); a group of rooms is pooled per game first (the rooms share seeds), so its
 interval is over games, not room-games. Tails: games of a non-control room below -25 % of the BASE arm's control
-score in the same game (gauntlet's A/B convention), variant vs base.
+score in the same game (gauntlet's A/B convention), variant vs base; "tails own" against each arm's own control.
 
 Sections: per (suite, seed, T) and variant, the room table and the pooled groups; finals40 games split by the map's
 drill capacity / demand (< 1 = tight); the premium telemetry per arm (per game: premium spend and its classes,
@@ -68,6 +68,10 @@ def load(paths: list[str]):
     return games, fields, runs
 
 
+def ci(pairs_) -> str:
+    return fmt(*gauntlet.total_interval(pairs_)) if pairs_ else "-"
+
+
 def fmt(tot, lo, hi) -> str:
     if lo is None:
         return f"{100 * tot:+.1f}% [n/a]"
@@ -109,6 +113,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("logs", nargs="+")
     ap.add_argument("--base", default="base")
+    ap.add_argument("--by-room", action="store_true", help="premium telemetry per room too")
+    ap.add_argument("--by-map", action="store_true", help="paired change per map")
     ap.add_argument("--group", action="append", default=[],
                     help="name=room,room: a pooled group (default: means = control + the rival rooms)")
     a = ap.parse_args()
@@ -133,7 +139,7 @@ def main() -> int:
             rk = [k for k in keys if k[2] == room]
             line = f"{room:16s}"
             for v in variants:
-                line += f"{fmt(*gauntlet.total_interval(pairs(games, rk, v, a.base))):>26s}"
+                line += f"{ci(pairs(games, rk, v, a.base)):>26s}"
             print(line)
         for gname, grooms in list(groups.items()) + [("all rooms", rooms)]:
             gk = [k for k in keys if k[2] in grooms]
@@ -141,12 +147,17 @@ def main() -> int:
                 continue
             line = f"{'[' + gname + ']':16s}"
             for v in variants:
-                line += f"{fmt(*gauntlet.total_interval(pooled(games, gk, v, a.base))):>26s}"
+                line += f"{ci(pooled(games, gk, v, a.base)):>26s}"
             print(line)
+        have = {v: any(v in games[k] for k in keys) for v in variants}
         line = f"{'tails<-25%':16s}"
         for v in variants:
-            line += f"{f'{tails(games, keys, v, a.base)} vs {tails(games, keys, a.base, a.base)}':>26s}"
-        print(line)
+            line += f"{f'{tails(games, keys, v, a.base)} vs {tails(games, keys, a.base, a.base)}' if have[v] else '-':>26s}"
+        print(line + "  (vs base control)")
+        line = f"{'tails own':16s}"
+        for v in variants:
+            line += f"{f'{tails(games, keys, v, v)} vs {tails(games, keys, a.base, a.base)}' if have[v] else '-':>26s}"
+        print(line + "  (vs own control)")
         line = f"{'score base':16s}"
         ctl = [k for k in keys if k[2] == "control" and a.base in games[k]]
         if ctl:
@@ -159,20 +170,37 @@ def main() -> int:
         keys = [k for k in games if (k[0], k[1], k[3]) == (suite, seed, t)]
         for label, sel in (("tight <1", lambda c: c < 1), ("normal >=1", lambda c: c >= 1)):
             sk = [k for k in keys if any(sel(CAPD.get(games[k][x]["map"], 9)) for x in games[k])]
-            if not sk:
+            if not sk or not any(v in games[k] for k in sk for v in variants):
                 continue
             n = len({(k[4]) for k in sk})
             line = f"{suite} seed {seed} T={t} {label:10s} ({n:3d} games)"
             for v in variants:
-                line += f"  {v}: {fmt(*gauntlet.total_interval(pooled(games, sk, v, a.base)))}"
+                line += f"  {v}: {ci(pooled(games, sk, v, a.base))}"
             print(line)
     print()
 
+    if a.by_map:
+        print("== by map, every room pooled per game (cap/d from mapgen)")
+        for suite, seed, t in cells:
+            keys = [k for k in games if (k[0], k[1], k[3]) == (suite, seed, t)]
+            maps = sorted({games[k][x]["map"] for k in keys for x in games[k]})
+            for mp in maps:
+                sk = [k for k in keys if any(games[k][x]["map"] == mp for x in games[k])]
+                n = len({k[4] for k in sk})
+                line = f"{suite} T={t} {mp:18s} cap/d {CAPD.get(mp, float('nan')):4.2f} ({n:3d} games)"
+                for v in variants:
+                    line += f"  {v}: {ci(pooled(games, sk, v, a.base))}"
+                print(line)
+        print()
+
     # Premium telemetry per arm (per game means of our house; every cell pooled).
     print("== premium telemetry per arm (per game, our house; T and suite as labelled)")
-    for suite, seed, t in cells:
-        keys = [k for k in games if (k[0], k[1], k[3]) == (suite, seed, t)]
-        print(f"-- {suite} seed {seed} T={t}")
+    tcells = [(c, None) for c in cells]
+    if a.by_room:
+        tcells += [(c, r) for c in cells for r in sorted({k[2] for k in games if (k[0], k[1], k[3]) == c})]
+    for (suite, seed, t), room in tcells:
+        keys = [k for k in games if (k[0], k[1], k[3]) == (suite, seed, t) and (room is None or k[2] == room)]
+        print(f"-- {suite} seed {seed} T={t}" + (f" room {room}" if room else ""))
         print(f"{'arm':12s} {'games':>6s} {'contract':>10s} {'premium':>9s} {'%contr':>7s} {'idle':>6s} {'decis':>6s} "
               f"{'missed':>6s} {'t0':>8s} {'t0dec':>7s} {'bump':>8s} {'busy':>8s} {'offer':>8s} {'missPrem':>8s} "
               f"{'expiredQ':>8s} {'cancelPen':>9s} {'qTicks':>7s} {'fieldPrem/house':>15s}")
