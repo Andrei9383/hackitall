@@ -206,9 +206,13 @@ func TestClaim97OutbidBidGatesWhaleFilter(t *testing.T) {
 // lead only matters when the winner can no longer bid (full or broke) and the outbid rival still can. Here:
 // r2 (one store already) wins store 1 at 90k and is full; r1 led store 1 early at x and was outbid. Store 2
 // (comparable) is on sale with 4 chances left (3 < 4 <= 5: not desperate, guardCap active).
+//
+// Pinned on auction v2 without the ladder (ladderOff, card #147): with ladder-sq-v2's depletion ladder
+// (ladderPrice 2) the alternatives' prices raise v2Cap 64,653 -> 71,602, above every outbid raise, and the
+// guardCap branch never binds.
 func TestClaim97OutbidBidEndOfSaleGuardCap(t *testing.T) {
 	arm := func(x int64) (cap int64, v2c float64, reach []float64, desperate bool) {
-		s := mustNew(t, "")
+		s := mustNew(t, ladderOff)
 		o := saleWorld(1)
 		team(o, "r2").Stores = 1
 		end := o.Open[0].EndsAtMs
