@@ -72,3 +72,25 @@ test('replay command lines split like a shell', () => {
   assert.deepEqual(splitArgs("league --lineup=spice:1,whale:3 --set='a b' --only 7"), ['league', '--lineup=spice:1,whale:3', '--set=a b', '--only', '7'])
   assert.deepEqual(splitArgs("x 'it'\\''s'"), ['x', "it's"])
 })
+
+test('showcaseRooms: every strategy plays, anchors in every room, rooms of 20, us first', async () => {
+  const { showcaseRooms, SHOWCASE_ANCHORS } = await import('./sim.mjs')
+  const others = Array.from({ length: 29 }, (_, i) => `bot${String(i).padStart(2, '0')}`)
+  const names = [...others, ...SHOWCASE_ANCHORS].reverse()
+  const rooms = showcaseRooms(names)
+  assert.equal(rooms.length, 3)
+  const seen = new Set()
+  for (const lineup of rooms) {
+    const entries = lineup.split('+').map(e => e.replace(/:1$/, ''))
+    assert.equal(entries.length, 20)
+    assert.equal(new Set(entries).size, 20, 'no strategy twice in a room')
+    assert.equal(entries[0], 'spice')
+    for (const a of SHOWCASE_ANCHORS) assert.ok(entries.includes(a), `${a} in every room`)
+    entries.forEach(e => seen.add(e))
+  }
+  assert.equal(seen.size, names.length, 'every strategy plays')
+  // few strategies: one room with all of them
+  assert.deepEqual(showcaseRooms(['whale', 'spice', 'sniper']), ['spice:1+sniper:1+whale:1'])
+  // anchors missing from the build are skipped
+  assert.equal(showcaseRooms(['a', 'b'], { size: 20 })[0], 'a:1+b:1')
+})
