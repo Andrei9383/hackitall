@@ -128,5 +128,6 @@
   "holdLosses": 0,
   "holdRatio": 1.25,
   "holdBudgetFrac": 0.8,
-  "holdMu": 0.05
+  "holdMu": 0.05,
+  "holdByWinners": false
 }

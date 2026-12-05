@@ -348,6 +348,7 @@ type Params struct {
 	HoldRatio      float64 `json:"holdRatio"`
 	HoldBudgetFrac float64 `json:"holdBudgetFrac"`
 	HoldMu         float64 `json:"holdMu"`
+	HoldByWinners  bool    `json:"holdByWinners"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).

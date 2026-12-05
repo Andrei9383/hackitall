@@ -263,6 +263,20 @@ func TestHoldRaisesCapAndBidOnTopTargets(t *testing.T) {
 	if _, ok := sp.holdLevel(op, ixp, &vp, ixp.store[3]); ok {
 		t.Fatal("rivals spent: no hold")
 	}
+	// holdByWinners: r1 and r2 won at 66k and have 34k left; r3 (100k) never beat us: no hold.
+	sw, ow, ixw, vw := holdWorld(t, `{"auctionHorizon": 200, "holdLosses": 2, "holdByWinners": true}`, 3)
+	if !sw.ct.lossBy["r1"] || !sw.ct.lossBy["r2"] || sw.ct.lossBy["r3"] {
+		t.Fatalf("loss winners: %v", sw.ct.lossBy)
+	}
+	if _, ok := sw.holdLevel(ow, ixw, &vw, ixw.store[3]); ok {
+		t.Fatal("holdByWinners: the winners cannot pay 66k again: no hold")
+	}
+	team(ow, "r1").Balance = 90_000
+	ixw = newIndex(ow)
+	vw = sw.auctionView(ow, ixw)
+	if _, ok := sw.holdLevel(ow, ixw, &vw, ixw.store[3]); !ok {
+		t.Fatal("holdByWinners: r1 can pay 66k again: hold")
+	}
 	// A loss at less than 1.25x our bid does not count.
 	sc := mustNew(t, `{"holdLosses": 1}`)
 	oc := saleWorld(1)

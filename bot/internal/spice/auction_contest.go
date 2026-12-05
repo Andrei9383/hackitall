@@ -29,6 +29,8 @@ import (
 //	    the median of those prices (L), a store on sale that is among our two best by profit per tick of what is
 //	    still for sale gets cap max(cap, min((1+HoldMu) x L, H x pi, the HoldBudgetFrac budget)), and the decisive
 //	    bid is at least that much. Rival-agnostic: it reads only closed rounds' prices against our own bids.
+//	    HoldByWinners: the rival that can still pay L must be one of those that won those rounds (a rival that
+//	    paid L once and has less than L left cannot take the next target at L).
 
 type contest struct {
 	done      map[int64]bool           // closed rounds digested
@@ -39,6 +41,7 @@ type contest struct {
 	big       []float64                // price / cash-before of those above TopBuyerShare
 	bigBy     map[string]bool          // rivals that made such a win
 	losses    []float64                // prices of rounds we bid on and lost at >= HoldRatio x our last bid
+	lossBy    map[string]bool          // the rivals that won those rounds
 }
 
 func (s *Spice) contestActive() bool {
@@ -48,7 +51,7 @@ func (s *Spice) contestActive() bool {
 func (s *Spice) contestState() *contest {
 	if s.ct == nil {
 		s.ct = &contest{done: map[int64]bool{}, openAt: map[int64]map[string]tst{}, seen: map[string]bool{},
-			elig: map[string]int{}, bigBy: map[string]bool{}}
+			elig: map[string]int{}, bigBy: map[string]bool{}, lossBy: map[string]bool{}}
 	}
 	return s.ct
 }
@@ -105,6 +108,7 @@ func (s *Spice) contestObserve(o *core.Obs) {
 		}
 		if b := s.bids[r.ID]; b != nil && b.amount > 0 && float64(price) >= s.p.HoldRatio*float64(b.amount) {
 			c.losses = append(c.losses, float64(price))
+			c.lossBy[name] = true
 		}
 		if t, ok := before[name]; ok && sb > 0 && float64(t.cash) >= s.p.TopBuyerCash*sb {
 			c.freshWins++
@@ -231,7 +235,7 @@ func (s *Spice) holdLevel(o *core.Obs, ix *index, v *auctionView, st *core.Store
 		maxS, rich := maxStores(o), false
 		for i := range o.Teams {
 			t := &o.Teams[i]
-			if bidder(o, t) && maxS-t.Stores > 0 && float64(t.Balance) >= L {
+			if bidder(o, t) && maxS-t.Stores > 0 && float64(t.Balance) >= L && (!s.p.HoldByWinners || s.ct.lossBy[t.Name]) {
 				rich = true
 				break
 			}
