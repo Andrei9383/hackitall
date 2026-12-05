@@ -24,7 +24,7 @@ OUT = Path(__file__).resolve().parent
 COMPONENTS = {
     "auction-v2-off": ("Auction v2: hidden-window snipe + sealed-bid optimizer", "#60", "auction"),
     "snipe-tail-off": ("Tail-aware snipe lead (network jitter)", "#65", "auction"),
-    "guard-off": ("Auction guard: slot-aware panic, room price, slot discipline", "#57 #61 #72", "auction"),
+    "guard-off": ("Auction guard, rules 1-3 (slot panic, room price, slot discipline)", "#57 #61 #72", "auction"),
     "slot-discipline-off": ("Slot discipline alone (rule 2)", "#61", "auction"),
     "polish-off": ("Slot-1 budget guard, rank-aware snipers, tick-0 cash guard", "#63", "auction"),
     "reputation-off": ("Reputation pricing (price = monopoly - value of rating)", "#20", "pricing"),
@@ -133,12 +133,12 @@ def bar_chart(path: Path, title: str, labels: list[str], series: list[tuple[str,
     ax.grid(axis="x", color="#e5e5e5")
     ax.set_axisbelow(True)
     ax.set_xlabel(f"change of spice's total score, {unit}" if unit == "%" else unit)
-    ax.set_title(title, fontsize=13, loc="left", fontweight="bold")
+    fig.suptitle(title, fontsize=13, x=0.01, ha="left", fontweight="bold")
     fig.text(0.01, 0.005, note, fontsize=8, color="#555")
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     ax.legend(loc="lower right", fontsize=9, frameon=False)
-    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    fig.tight_layout(rect=(0, 0.03, 1, 0.97))
     fig.savefig(path)
     plt.close(fig)
 
@@ -203,6 +203,8 @@ def main() -> None:
         for key, (rid, rows) in net.items():
             md.append(f"| {COMPONENTS[key][0]} | **{cell(rows, 'all rooms')}** | {cell(rows, 'control')} | "
                       f"{cell(rows, 'diverse')} | {rid} |")
+        md += ["", "The diverse room draws each house's network class itself (league --room), so --jitter / --clock-skew "
+               "reach only the control room: read the control column (the diverse column repeats the default-network run)."]
     if field:
         md += ["", "## Spice in one field with the rival ports and the strongest zoo bots (20 houses, T=500, 128 games)", ""]
         for suite, (rid, rows) in field.items():
@@ -214,7 +216,18 @@ def main() -> None:
             md.append("")
     (OUT / "ablation.md").write_text("\n".join(md) + "\n")
 
-    keys = [k for k in COMPONENTS if (k, "finals40") in ab or (k, "likely") in ab]
+    # chart: the single components; all-off is off-scale (in the note), slot-discipline-off duplicates guard-off when
+    # rules 1 and 3 change nothing, premswitch-off is 0 by design on these maps (it fires on scarce maps only)
+    def same(a: str, b: str) -> bool:
+        tot = lambda k, s: {room: r["total"] for room, r in ab.get((k, s), (0, {}))[1].items()}
+        return all(tot(a, s) == tot(b, s) for s in ("finals40", "likely"))
+    skip = {"all-off"} | ({"slot-discipline-off"} if same("guard-off", "slot-discipline-off") else set())
+    skip |= {k for k in ("premswitch-off",) if all(r["total"] == 0 and r["lo"] == 0 and r["hi"] == 0
+                                                   for s in ("finals40", "likely") for r in ab.get((k, s), (0, {}))[1].values())}
+    keys = [k for k in COMPONENTS if k not in skip and ((k, "finals40") in ab or (k, "likely") in ab)]
+    keys.sort(key=lambda k: -max((ab.get((k, s), (0, {}))[1].get("all rooms", {}).get("total", -99) for s in ("finals40", "likely"))))
+    allf = {s: ab.get(("all-off", s), (0, {}))[1].get("all rooms") for s in ("finals40", "likely")}
+    all_note = "; everything off: " + ", ".join(f"{s} {r['total']:+.0f} %" for s, r in allf.items() if r) if any(allf.values()) else ""
     if keys:
         series = []
         for suite, colour in (("finals40", "#2563eb"), ("likely", "#f59e0b")):
@@ -226,7 +239,8 @@ def main() -> None:
             series.append((suite + " maps", colour, s))
         labels = [f"{COMPONENTS[k][0]} ({COMPONENTS[k][1]})" if COMPONENTS[k][1] != "all" else COMPONENTS[k][0] for k in keys]
         bar_chart(OUT / "ablation.png", "What each spice component adds to the total score (T=500)", labels, series,
-                  "spice vs spice with that one component off; the same 128 games x (control + diverse room); whiskers: 95 % interval")
+                  "spice vs spice with that one component off, the same 128 games x (control + diverse room), whiskers: 95 % interval"
+                  + all_note)
     if field:
         field_chart(OUT / "field.png", "Spice vs the rival ports and the strongest zoo bots (20 houses, T=500)",
                     {s + " maps": rows for s, (_, rows) in field.items()},
