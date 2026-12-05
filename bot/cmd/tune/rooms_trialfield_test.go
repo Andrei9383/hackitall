@@ -98,3 +98,26 @@ func TestTrialfieldRooms(t *testing.T) {
 		}
 	}
 }
+
+// Card #143: --rooms trialscrim = the two scrimmage rooms (weight 1) and Sunday v2 (bench / sniper) split per suite
+// (four suites, 1/8 each); the trialfield set does not change.
+func TestTrialscrimRooms(t *testing.T) {
+	rooms, err := builtinRooms("trialscrim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := map[string]float64{}
+	for _, r := range rooms {
+		w[r.Name] = r.Weight
+	}
+	if len(rooms) != 10 || w["trialfield-scrim-t24"] != 1 || w["trialfield-scrim-t26"] != 1 ||
+		w["trialfield-sunday-v2@trial-scrim"] != 0.125 || w["trialfield-sunday-v2-sniper@finals40"] != 0.125 {
+		t.Fatalf("trialscrim rooms %v", w)
+	}
+	tf, _ := builtinRooms("trialfield")
+	for _, r := range tf {
+		if strings.Contains(r.Name, "scrim") || strings.Contains(r.Name, "-v2") {
+			t.Fatalf("trialfield set has %s", r.Name)
+		}
+	}
+}

@@ -112,6 +112,8 @@ func (b *bot) fire(o *core.Obs, r core.Round, rs *roundState, kind string) (core
 			amt = math.Ceil(high * b.p.RaiseMult)
 		case "andrei", "moto2":
 			amt = math.Max(float64(b.p.OpenFixed), math.Ceil(high*b.p.RaiseMult))
+		case "allin":
+			amt = math.Max(cap*b.p.OpenFrac, high+float64(b.p.RaiseAddHi))
 		case "moto1":
 			amt = math.Max(math.Ceil(high*b.p.RaiseMult), b.p.OpenFrac*float64(o.Balance))
 		case "regular":
@@ -133,6 +135,10 @@ func (b *bot) fire(o *core.Obs, r core.Round, rs *roundState, kind string) (core
 			break
 		}
 		amt = cap
+		if b.p.SnipeAdd > 0 && kind == "final" {
+			amt = high + float64(b.p.SnipeAdd) // moto2-s2: the visible high + 800, one shot
+			break
+		}
 		if b.p.SnipeMult > 0 && kind == "final" {
 			if r.Leader == o.Me {
 				return core.Action{}, false
@@ -148,6 +154,8 @@ func (b *bot) fire(o *core.Obs, r core.Round, rs *roundState, kind string) (core
 			mult = b.p.RaiseMult2
 		}
 		switch {
+		case b.p.RaiseAdd > 0 && b.p.RaiseAddHi > b.p.RaiseAdd:
+			amt = high + float64(b.p.RaiseAdd+b.Rng.Int63n(b.p.RaiseAddHi-b.p.RaiseAdd+1))
 		case b.p.RaiseAdd > 0:
 			amt = high + float64(b.p.RaiseAdd)
 		case mult <= 0:
@@ -319,6 +327,39 @@ func (b *bot) plan(o *core.Obs, r core.Round, rs *roundState) {
 			rs.cap = b.uniform(p.SecondFracLo, p.SecondFracHi) * bal
 			add("final", b.sendAt(r.EndsAtMs, p.SecondLeadLoMs, p.SecondLeadHiMs))
 		}
+	case "regular-s2": // scrim S2 Diana 1 / Wildcard 2: from 60 % of the sale, one bid 200-260 ms before the end on a good store
+		if prog < p.StartProgress || v < p.ValueMin {
+			break
+		}
+		if slot == 0 {
+			rs.cap = b.uniform(p.FirstFracLo, p.FirstFracHi) * bal * (p.CapBase + (1-p.CapBase)*v)
+		} else {
+			rs.cap = b.uniform(p.SecondFracLo, p.SecondFracHi) * bal * (p.CapBase + (1-p.CapBase)*v)
+		}
+		final(p.LeadLoMs, p.LeadHiMs)
+	case "andrei-s2": // scrim S2 Andrei 2: one sealed bid per round, 330-920 ms before the end
+		if slot == 0 && v >= p.ValueMin {
+			rs.cap = b.uniform(p.FirstFracLo, p.FirstFracHi) * bal
+			final(p.LeadLoMs, p.LeadHiMs)
+		} else if slot > 0 && prog >= p.SecondProg {
+			rs.cap = b.uniform(p.SecondFracLo, p.SecondFracHi) * bal
+			final(p.SecondLeadLoMs, p.SecondLeadHiMs)
+		}
+	case "moto2-s2": // scrim S2 Moto 2: one shot at the visible high + 800 in the last ~40-90 ms (second store ~0.5 s)
+		if slot == 0 && v >= p.ValueMin {
+			rs.cap = b.uniform(p.FirstFracLo, p.FirstFracHi) * bal
+			final(p.LeadLoMs, p.LeadHiMs)
+		} else if slot > 0 && prog >= p.SecondProg {
+			rs.cap = b.uniform(p.SecondFracLo, p.SecondFracHi) * bal
+			final(p.SecondLeadLoMs, p.SecondLeadHiMs)
+		}
+	case "allin": // scrim S2 Wildcard 1: bids from round 1 and answers every raise until its cash is gone
+		if slot == 0 {
+			rs.cap = b.uniform(p.FirstFracLo, p.FirstFracHi) * bal
+		} else {
+			rs.cap = b.uniform(p.SecondFracLo, p.SecondFracHi) * bal
+		}
+		add("open", b.sendAt(r.EndsAtMs, p.OpenLeadLoMs, p.OpenLeadHiMs))
 	case "teamd":
 		if p.BargainBelow > 0 {
 			add("bargain", b.sendAt(r.EndsAtMs, 400, 500))
