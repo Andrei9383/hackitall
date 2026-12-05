@@ -31,6 +31,11 @@ type Options struct {
 	LogDir         string // JSONL event log directory ("" = none)
 	ExitOnFinish   bool   // return once a game this process saw running is FINISHED
 	NoClockClamp   bool   // round-open clock samples not clamped to the Date-header bounds (card #65 off)
+	// FastTick0 (card #104): the tick-0 opening book. The last auction round's CLOSED event is the start of
+	// PLAYING; the tick-0 call goes out right after the duration probe, with what the auction left (our stores,
+	// the suppliers, the balance), and the REST refresh runs in the background; Signs no longer wait for the
+	// SetPrices of their group. false = the classic path (reads first, then the call; prices before signs).
+	FastTick0 bool
 }
 
 type Driver struct {
@@ -86,6 +91,12 @@ type Driver struct {
 	warmAt     time.Time        // when to warm the REST connection for the next wake-up (zero = none)
 	warmFor    int64            // the wake-up (server ms) the last warm-up was scheduled for
 	lastWarm   time.Time        // when the last warm-up was sent
+
+	// FastTick0 (card #104)
+	fastWait   bool      // the tick-0 call waits for the duration probe's answer
+	fastAt     time.Time // when the fast tick-0 path started (log timing)
+	writesSent int64     // Sign/Cancel actions handed to the worker (loop side)
+	writesDone int64     // their results handled: equal = no balance-changing write in flight
 }
 
 // quietBeforeWake: no blocking request on the loop this close to a bid wake-up (card #65): a 300 ms GET at
@@ -130,6 +141,7 @@ func (d *Driver) resetGame() {
 	d.epoch++
 	d.fallbacks = map[int64]bool{}
 	d.refreshDue, d.warmAt, d.warmFor = time.Time{}, time.Time{}, 0
+	d.fastWait, d.fastAt = false, time.Time{}
 }
 
 // Run plays until ctx is cancelled or (with ExitOnFinish) the game finishes.
@@ -449,7 +461,11 @@ func (d *Driver) applyWatch(ctx context.Context, gs *client.GameState) {
 	prev := d.w.Phase
 	switch {
 	case ph == core.Playing && !d.tick0Done && gs.Tick == 0:
-		d.startPlaying(ctx)
+		if d.opt.FastTick0 {
+			d.fastPlaying(ctx, "watch")
+		} else {
+			d.startPlaying(ctx)
+		}
 	case ph == core.Playing && prev != core.Playing:
 		d.tick0Done = true
 		d.w.Phase = core.Playing
@@ -479,6 +495,235 @@ func (d *Driver) startPlaying(ctx context.Context) {
 	d.probeDuration(ctx) // the store or the supplier became known only now (no-op once probed)
 	d.tickDelivered = 0
 	d.call(ctx, core.WhyTick)
+}
+
+// ---------------------------------------------------------------- fast tick 0 (card #104)
+
+// The engine's tick scheduler and auction poller start together at the auction's start, and tick() does
+// nothing until PLAYING: the first PLAYING tick fires 0-TickMs after the poll that closed the last round
+// (whose CLOSED event is the start of PLAYING, see World.AuctionOver). Every contract submitted before that
+// tick competes for the empty drills at tick 1 by offered price; one submitted after it queues behind the
+// ACTIVE ones, which are never displaced. The classic path spent ~5 round trips (GET /leaderboard on the
+// CLOSED event, the poll for PLAYING, the tick-0 refresh, the SetPrice phase before the Signs) and made tick 0
+// in 3 of 16 engine runs (#81). The fast path needs one: the duration probe (the strategy needs the cap).
+
+// fastProbeRetry: a probe that reaches the server before the PLAYING commit is applied (the CLOSED event is
+// sent from the same commit, microseconds earlier) is refused WRONG_PHASE: retry this often, this many times.
+const (
+	fastProbeRetry = 25 * time.Millisecond
+	fastProbeTries = 40
+)
+
+// fastPlaying starts PLAYING at tick 0 without blocking reads: what the auction left is all the tick-0 call
+// needs (our stores, their shelves and zones from the rounds, the suppliers read before, the balance), the
+// duration probe goes out at once and the call follows its answer; the REST refresh runs in the background.
+// Without a store of ours or a known supplier it falls back to the classic startPlaying (reads first).
+func (d *Driver) fastPlaying(ctx context.Context, why string) {
+	if d.tick0Done {
+		return
+	}
+	if len(d.w.MyStoreIDs()) == 0 || len(d.w.suppliers) == 0 {
+		d.log.Write("driver", "tick0-fast-fallback", map[string]any{"why": why, "stores": len(d.w.MyStoreIDs()),
+			"suppliers": len(d.w.suppliers)})
+		d.startPlaying(ctx)
+		return
+	}
+	d.tick0Done = true
+	d.fastAt = time.Now()
+	d.pollUntil, d.pollNext = time.Time{}, time.Time{}
+	d.warmAt = time.Time{}
+	d.wakeAt = 0 // an auction timer has nothing left to do
+	d.w.CloseAllRounds()
+	d.w.Phase = core.Playing
+	d.w.Tick = 0
+	d.w.ClearSupplierLoad()
+	d.sawLive = true
+	d.tickDelivered = 0
+	if b := d.w.AuctionBalance(); b >= 0 && b < d.w.Balance {
+		d.w.Balance = b // the last round's price, if we won it, is not in any read yet
+	}
+	slog.Info("PLAYING: tick 0 (fast)", "why", why, "stores", d.w.MyStoreIDs(), "balance", d.w.Balance)
+	d.log.Write("driver", "tick0-fast", map[string]any{"why": why, "stores": d.w.MyStoreIDs(), "balance": d.w.Balance,
+		"maxDur": d.w.Set.MaxContractDur})
+	d.startBgRefresh(ctx)
+	if d.w.Set.MaxContractDur > 0 { // known already (the operator's --ticks hint)
+		d.fastCall(ctx)
+		return
+	}
+	a, ok := d.probeAction()
+	if !ok {
+		d.fastCall(ctx)
+		return
+	}
+	d.fastWait = true
+	d.asyncBusy[asyncProbe] = true
+	epoch := d.epoch
+	go func() {
+		var r core.Result
+		for try := 0; try < fastProbeTries; try++ {
+			r = d.sendProbe(ctx, a)
+			if r.Code != "WRONG_PHASE" || ctx.Err() != nil {
+				break
+			}
+			sleepCtx(ctx, fastProbeRetry)
+		}
+		select {
+		case d.asyncCh <- asyncResult{kind: asyncProbe, epoch: epoch, probe: &r}:
+		case <-ctx.Done():
+		}
+	}()
+}
+
+// applyFastProbe takes the probe's answer and makes the tick-0 call. A probe that did not tell the cap (an
+// error, a timeout) is sent again at the next tick (onTick); a refused real Sign tells it as well.
+func (d *Driver) applyFastProbe(ctx context.Context, r *core.Result) {
+	if r == nil {
+		return
+	}
+	d.applyProbe(*r)
+	if r.Code != "DURATION_LIMIT" {
+		d.probed = false
+		slog.Warn("fast tick 0: duration probe failed", "code", r.Code, "msg", r.Msg)
+	}
+	if d.fastWait {
+		d.fastCall(ctx)
+	}
+}
+
+// fastCall is the tick-0 call of the fast path (once).
+func (d *Driver) fastCall(ctx context.Context) {
+	d.fastWait = false
+	if d.w.Phase != core.Playing || d.w.Tick != 0 || d.tickDelivered != 0 {
+		return // tick 1 came first: its own call follows its events
+	}
+	d.log.Write("driver", "tick0", map[string]any{"fast": true, "ms": time.Since(d.fastAt).Milliseconds()})
+	d.call(ctx, core.WhyTick)
+}
+
+// bgRefresh is the background refresh of the fast tick-0 path: the same reads as refreshWith.
+type bgRefresh struct {
+	seq      int64 // GET /suppliers sequence number
+	writes   int64 // d.writesSent when the reads were sent
+	mapAsked bool
+	gs       *client.GameState
+	gsErr    error
+	me       *client.TeamInfo
+	meErr    error
+	ss       []client.Supplier
+	ssErr    error
+	lb       []client.LeaderboardEntry
+	lbErr    error
+	gm       *client.GameMap
+	gmErr    error
+	stores   []*client.StoreDetail
+}
+
+// startBgRefresh reads the game state, identity, suppliers, leaderboard, the map (once) and our stores in
+// parallel, off the loop; applyBgRefresh takes the answers.
+func (d *Driver) startBgRefresh(ctx context.Context) {
+	if d.asyncBusy[asyncRefresh] {
+		return
+	}
+	d.asyncBusy[asyncRefresh] = true
+	d.supSeq++
+	b := &bgRefresh{seq: d.supSeq, writes: d.writesSent, mapAsked: !d.mapTried, gmErr: errSkipped}
+	if b.mapAsked {
+		d.mapTried = true
+	}
+	ids := d.w.MyStoreIDs()
+	epoch := d.epoch
+	go func() {
+		rctx, cancel := context.WithTimeout(ctx, asyncTimeout)
+		defer cancel()
+		var wg sync.WaitGroup
+		run := func(f func()) {
+			wg.Add(1)
+			go func() { defer wg.Done(); f() }()
+		}
+		run(func() { b.gs, b.gsErr = d.c.GameState(rctx) })
+		run(func() { b.me, b.meErr = d.c.Me(rctx) })
+		run(func() { b.ss, b.ssErr = d.c.Suppliers(rctx) })
+		run(func() { b.lb, b.lbErr = d.c.Leaderboard(rctx) })
+		if b.mapAsked {
+			run(func() { b.gm, b.gmErr = d.c.Map(rctx) })
+		}
+		if len(ids) > 0 {
+			run(func() { b.stores = d.fetchStores(rctx, ids) })
+		}
+		wg.Wait()
+		select {
+		case d.asyncCh <- asyncResult{kind: asyncRefresh, epoch: epoch, ref: b, err: b.gsErr}:
+		case <-ctx.Done():
+		}
+	}()
+}
+
+// balanceFresh: no balance-changing write (Sign, Cancel) was handed to the worker since writes and none is in
+// flight, so a balance read sent at writes is current. Otherwise the World's own bookkeeping (NoteAccepted)
+// is newer than the read, which may predate some of our accepted signs (or include some whose result is
+// still on its way: debited twice).
+func (d *Driver) balanceFresh(writes int64) bool {
+	return d.writesSent == writes && d.writesDone == d.writesSent
+}
+
+// applyBgRefresh applies the background refresh like refreshWith does, except that the balance is taken only
+// when no write raced the reads, and nothing calls the strategy (its next call sees the result).
+func (d *Driver) applyBgRefresh(ctx context.Context, b *bgRefresh) {
+	if b == nil {
+		return
+	}
+	if b.gsErr != nil {
+		slog.Warn("fast tick 0: background GET /game/state failed", "err", b.gsErr)
+		if b.mapAsked {
+			d.mapTried = false
+		}
+		return
+	}
+	if b.gs.GameName != d.gameName {
+		d.refresh(ctx, true) // another game: the classic refresh handles it
+		return
+	}
+	if ph := phaseOf(b.gs.Phase); ph == core.Auction && d.w.Tick == 0 {
+		// Cannot happen with the engine (the last CLOSED event follows the PLAYING commit): undo, poll as before.
+		slog.Error("fast tick 0: the server is still in AUCTION; back to polling for PLAYING")
+		d.log.Write("driver", "tick0-fast-undo", nil)
+		d.tick0Done, d.fastWait = false, false
+		d.w.Phase = core.Auction
+		d.pollUntil, d.pollNext = time.Now().Add(5*time.Second), time.Now()
+		return
+	}
+	fresh := d.balanceFresh(b.writes)
+	bal := d.w.Balance
+	tick := d.w.Tick
+	d.w.ApplyGameState(b.gs)
+	d.log.Write("rest", "game/state", b.gs)
+	if b.meErr == nil {
+		d.w.ApplyMe(b.me)
+	}
+	if b.ssErr == nil && b.seq > d.supApplied {
+		d.supApplied = b.seq
+		d.w.ApplySuppliers(b.ss)
+		d.log.Write("rest", "suppliers", b.ss)
+	}
+	if b.lbErr == nil {
+		d.w.ApplyLeaderboard(b.lb)
+	}
+	if !fresh {
+		d.w.Balance = bal
+	}
+	if d.w.Tick < tick {
+		d.w.Tick = tick
+	}
+	if b.gmErr == nil {
+		d.w.ApplyMap(b.gm)
+		d.log.Write("rest", "game/map", b.gm)
+	}
+	for _, sd := range b.stores {
+		d.w.ApplyStore(sd)
+		d.shelfFetched[sd.Id] = true
+	}
+	d.log.Write("driver", "tick0-refresh", map[string]any{"ms": time.Since(d.fastAt).Milliseconds(), "fresh": fresh,
+		"balance": d.w.Balance})
 }
 
 // probeDuration learns the contract duration cap (and from it the game length, when there is no hint): a
@@ -537,6 +782,8 @@ const (
 	asyncLeaderboard                  // GET /leaderboard (balances), after a round closes
 	asyncFallback                     // GET /game/state, the owner of a store won by FALLBACK
 	asyncWarm                         // a cheap GET before a bid wake-up: a live pooled connection for the bid
+	asyncProbe                        // the duration probe of the fast tick-0 path (applyFastProbe)
+	asyncRefresh                      // the fast tick-0 path's REST refresh, in the background (applyBgRefresh)
 	asyncKinds
 )
 
@@ -547,6 +794,8 @@ type asyncResult struct {
 	gs    *client.GameState
 	lb    []client.LeaderboardEntry
 	err   error
+	probe *core.Result
+	ref   *bgRefresh
 }
 
 const asyncTimeout = 5 * time.Second
@@ -590,6 +839,10 @@ func (d *Driver) onAsync(ctx context.Context, a asyncResult) {
 	}
 	if a.epoch == d.epoch {
 		switch a.kind {
+		case asyncProbe:
+			d.applyFastProbe(ctx, a.probe)
+		case asyncRefresh:
+			d.applyBgRefresh(ctx, a.ref)
 		case asyncWatch:
 			if a.err == nil {
 				d.applyWatch(ctx, a.gs)
@@ -608,7 +861,7 @@ func (d *Driver) onAsync(ctx context.Context, a asyncResult) {
 			}
 		}
 	}
-	if again {
+	if again && a.kind != asyncProbe && a.kind != asyncRefresh {
 		d.startAsync(ctx, a.kind)
 	}
 }
@@ -805,6 +1058,11 @@ func (d *Driver) onAuction(ctx context.Context, a *client.AuctionEvent, recv tim
 		}
 	}
 	r := d.w.ApplyAuction(a, d.clock.Now())
+	if !r.Open && d.opt.FastTick0 && !d.tick0Done && d.w.AuctionOver() {
+		// The last round closed: PLAYING has started (card #104). No read before the tick-0 call.
+		d.fastPlaying(ctx, "last-close")
+		return
+	}
 	if !r.Open {
 		if d.nearWake() {
 			// Another round's decisive bid is due (several rounds open, ZONE_PARALLEL): the reads go to the
@@ -901,7 +1159,9 @@ func (d *Driver) applyPoll(ctx context.Context, gs *client.GameState, err error)
 	}
 	switch ph {
 	case core.Playing:
-		if gs.Tick == 0 {
+		if gs.Tick == 0 && d.opt.FastTick0 {
+			d.fastPlaying(ctx, "poll")
+		} else if gs.Tick == 0 {
 			d.startPlaying(ctx)
 		} else {
 			d.tick0Done = true
@@ -1017,6 +1277,9 @@ func (d *Driver) refreshMe(ctx context.Context) {
 }
 
 func (d *Driver) handleResult(r core.Result) (needMe bool) {
+	if r.Action.Kind == core.Sign || r.Action.Kind == core.Cancel {
+		d.writesDone++
+	}
 	if r.OK {
 		if id := d.w.NoteAccepted(r.Action); id > 0 {
 			r.ContractID = id
@@ -1078,6 +1341,11 @@ func (d *Driver) call(ctx context.Context, why core.Why) {
 	}
 	if len(acts) == 0 {
 		return
+	}
+	for _, a := range acts {
+		if a.Kind == core.Sign || a.Kind == core.Cancel {
+			d.writesSent++
+		}
 	}
 	select {
 	case d.actCh <- slices.Clone(acts):
@@ -1200,14 +1468,31 @@ func (d *Driver) sendBid(ctx context.Context, a core.Action, lastBid *time.Time)
 }
 
 // sendGroup sends Cancels and SetPrices in parallel, then Signs in parallel; results in action order.
+// With FastTick0 (card #104) only the Cancels go first (their refunds pay for the Signs); the Signs, then
+// the SetPrices, follow in one parallel phase: a sign no longer waits a round trip for the prices.
 func (d *Driver) sendGroup(ctx context.Context, group []core.Action) []core.Result {
 	res := make([]core.Result, len(group))
 	var first, second []int
-	for i, a := range group {
-		if a.Kind == core.Sign {
-			second = append(second, i)
-		} else {
-			first = append(first, i)
+	if d.opt.FastTick0 {
+		var prices []int
+		for i, a := range group {
+			switch a.Kind {
+			case core.Cancel:
+				first = append(first, i)
+			case core.Sign:
+				second = append(second, i)
+			default:
+				prices = append(prices, i)
+			}
+		}
+		second = append(second, prices...)
+	} else {
+		for i, a := range group {
+			if a.Kind == core.Sign {
+				second = append(second, i)
+			} else {
+				first = append(first, i)
+			}
 		}
 	}
 	d.sendParallel(ctx, group, first, res)
