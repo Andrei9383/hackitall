@@ -17,7 +17,7 @@ func withStrategy(t *testing.T, name, mode string) {
 }
 
 func TestSteerSpacesAreValid(t *testing.T) {
-	for _, fam := range []string{"rusher", "covaliu", "gta67"} {
+	for _, fam := range []string{"rusher", "covaliu", "gta67-v3"} {
 		withStrategy(t, fam, "score")
 		space, err := loadSpace("tune/steer/space-" + fam + ".json")
 		if err != nil {

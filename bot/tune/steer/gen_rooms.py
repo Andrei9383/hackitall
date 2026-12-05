@@ -17,8 +17,8 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REL = "tune/steer"  # paths in lineups are relative to bot/ (tune's findFile also accepts them from the repo root)
-FAMILIES = ["rusher", "covaliu", "gta67"]
-RIVALS = ["rusher", "covaliu", "gta67", "ra7van"]
+FAMILIES = ["rusher", "covaliu", "gta67-v3"]
+RIVALS = ["rusher", "covaliu", "gta67-v3", "ra7van-v2"]
 # The card #116 sim field minus decoy, spice and the four rivals, plus one vanilla-opus-v2 (15 houses).
 ZOO = [("vanilla-gemini-v3", 3), ("vanilla-opus-v3", 2), ("vanilla-gemini-v2", 3), ("vanilla-gemini", 2),
        ("vanilla-opus", 1), ("sniper", 1), ("whale", 1), ("creeper", 1), ("vanilla-opus-v2", 1)]
