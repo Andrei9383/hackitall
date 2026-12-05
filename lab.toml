@@ -55,7 +55,7 @@ cmd     = "python3 arena/gorun.py league --game-lines 300"   # --grid names beco
                                     # --game-lines: the first 300 games also go to viz/ (wall of games, ghosts, replays), ~3 KB each
 needs   = "cpu"
 cpus    = 8
-mem     = "2G"                      # measured: tens of MB heap even at GOGC=800 (#53)
+mem     = "6G"                      # finals + v3 bots at GOGC=800 peak ~250 MB/worker (~2 GB on 8 workers; 2G hit OOM exit 247, #69)
 timeout = "30m"
 #   lab submit <card> --run league --grid lineup=spice:1+vanilla-opus:19 --grid games=2000 --grid scenarios=true
 
