@@ -37,13 +37,13 @@ func TestDomParams(t *testing.T) {
 	if d := parseFile(t, "../../params/default.json"); d != p {
 		t.Fatal("default.json differs from DefaultParams()")
 	}
-	for _, bad := range []string{`{"domLiftMax": -0.1}`, `{"domLiftMax": 1.2}`, `{"domRatioLo": 0.5}`,
+	for _, bad := range []string{`{"domLiftMax": -0.1}`, `{"domLiftMax": 1.2}`, `{"domRatioLo": 0.5}`, `{"domFirstLeadMs": -1}`,
 		`{"domRatioLo": 3, "domRatioHi": 2}`, `{"domKeepRatio": -1}`, `{"domKeepRatio": 0.5}`} {
 		if _, err := ParseParams([]byte(bad)); err == nil {
 			t.Errorf("%s must be refused", bad)
 		}
 	}
-	for _, f := range []string{"c131-dom.json", "c131-dom-x.json", "c131-dom-g.json"} {
+	for _, f := range []string{"c131-dom.json", "c131-dom-x.json", "c131-dom-g.json", "c131-dom-lead.json"} {
 		parseFile(t, "../../params/"+f)
 	}
 }
@@ -223,5 +223,44 @@ func TestDomFullBid(t *testing.T) {
 		if got := b[0].Amount; (got == c) != tc.full {
 			t.Fatalf("%s: bid %d, cap %d", tc.params, got, c)
 		}
+	}
+}
+
+// First lead: on the dominant store, before any bid round trip is known, the snipe fires DomFirstLeadMs early.
+func TestDomFirstLead(t *testing.T) {
+	s := mustNew(t, `{"domFirstLeadMs": 700}`)
+	o := domWorld(1)
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	if got := s.domLead(o, ix, &v, &o.Open[0], 265); got != 700 {
+		t.Fatalf("dominant store, no RTT: lead %d, want 700", got)
+	}
+	if s.rep["aguard_dom_lead"] != 1 {
+		t.Fatal("lead not counted")
+	}
+	// A small store: main's lead.
+	o3 := domWorld(3)
+	ix3 := newIndex(o3)
+	v3 := s.auctionView(o3, ix3)
+	if got := s.domLead(o3, ix3, &v3, &o3.Open[0], 265); got != 265 {
+		t.Fatalf("small store: lead %d, want 265", got)
+	}
+	// A measured round trip: main's lead.
+	s.rttMs = 120
+	if got := s.domLead(o, ix, &v, &o.Open[0], 265); got != 265 {
+		t.Fatalf("RTT known: lead %d, want 265", got)
+	}
+	// Through Act: 650 ms before the deadline the bid goes out (main waits for its snipe time).
+	s = mustNew(t, `{"domFirstLeadMs": 700}`)
+	o = domWorld(1)
+	o.NowMs = o.Open[0].EndsAtMs - 650
+	if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 1 {
+		t.Fatalf("650 ms before the deadline: bids %v", acts)
+	}
+	m := mustNew(t, "")
+	o = domWorld(1)
+	o.NowMs = o.Open[0].EndsAtMs - 650
+	if acts, _ := m.Act(o); len(kinds(acts, core.Bid)) != 0 {
+		t.Fatalf("main, 650 ms before the deadline: bids %v", acts)
 	}
 }

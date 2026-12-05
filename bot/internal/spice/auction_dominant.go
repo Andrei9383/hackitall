@@ -27,6 +27,10 @@ import (
 //   DomFullBid (the decisive bid): on the best unsold store, at least base + t x (cap - base), t the same ramp.
 //   Auction v2's optimizer predicts the rivals' bids from the room's price per customer, learned on stores 15-50x
 //   smaller: early in the sale it expected ~5k bids on the m3 store and sent 39-40k, then lost it to 42-49k.
+//
+//   DomFirstLeadMs (the snipe time): on that store, while no bid round trip is known, fire at least this early.
+//   The cash kept for the dominant store makes it often our first bid of the sale, and a first bid uses a 60 ms
+//   one-way prior: from a 150-300 ms network it arrived 19-43 ms late (6 of 64 diverse-room games on m3).
 
 // domRamp: 0 at rho <= DomRatioLo, 1 at rho >= DomRatioHi, linear between.
 func (s *Spice) domRamp(rho float64) float64 {
@@ -109,6 +113,18 @@ func (s *Spice) domSlot(st *core.Store, piNow, best, second, frac float64, apply
 	return keep, true
 }
 
+// domLead is the DomFirstLeadMs hook on the snipe time: the lead for round r (lead = main's).
+func (s *Spice) domLead(o *core.Obs, ix *index, v *auctionView, r *core.Round, lead int64) int64 {
+	if s.p.DomFirstLeadMs <= lead || s.rttMs > 0 {
+		return lead
+	}
+	if top, rho := s.domTop(o, ix, v); top != r.StoreID || s.domRamp(rho) <= 0 {
+		return lead
+	}
+	s.guardMark("dom_lead", r.ID)
+	return s.p.DomFirstLeadMs
+}
+
 // domTop: the best unsold store (not ours, not closed) and its dominance rho over the best other one.
 func (s *Spice) domTop(o *core.Obs, ix *index, v *auctionView) (int64, float64) {
 	var top int64
@@ -158,7 +174,7 @@ func (s *Spice) domKeep(o *core.Obs, ix *index, v *auctionView, r *core.Round) b
 // domObserve (report only): the dominance of the best unsold store at the first auction call (the map's) and the
 // highest seen during the sale.
 func (s *Spice) domObserve(o *core.Obs, ix *index, v *auctionView) {
-	if s.p.DomLiftMax <= 0 && s.p.DomKeepRatio <= 0 && !s.p.DomFullBid {
+	if s.p.DomLiftMax <= 0 && s.p.DomKeepRatio <= 0 && !s.p.DomFullBid && s.p.DomFirstLeadMs <= 0 {
 		return
 	}
 	_, rho := s.domTop(o, ix, v)
