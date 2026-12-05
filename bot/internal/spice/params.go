@@ -329,6 +329,23 @@ type Params struct {
 	// before bids its own median share of the cash it holds (learned from closed rounds), else auction v2's;
 	// 7 = 3 for rivals seen leading or winning a round, auction v2's bid for the others.
 	RivalCond int `json:"rivalCond"`
+
+	// ---- card #100: an early store rush (auction_rush.go); every switch off = main's auction ----
+
+	// RoomLiveOnly: the room's price per customer (v2Rivals, v2Worth, the ladder) is the median over the wins of
+	// rivals that can still bid (a free slot and the minimum bid in cash), not over every win (lead 1b).
+	RoomLiveOnly bool `json:"roomLiveOnly"`
+	// EndgameKeep: with no store at the end of the sale (the DNQSafetyRounds+2 rounds before the desperate
+	// window), a store worse than one still to come no longer gets "at least the standing high": its cap stays
+	// within the first-store budget, so one weak store cannot take the cash of the second slot (lead 2).
+	EndgameKeep bool `json:"endgameKeep"`
+	// SealFloorMu > 0: with no store, after two contested rounds lost in a row, the decisive bid on a wanted
+	// store is at least (1 + SealFloorMu) x the standing high, within the cap (lead 3).
+	SealFloorMu float64 `json:"sealFloorMu"`
+	// TopLiftFrac > 0: with no store, when a rival already stands at or above our cap on a wanted store, the cap
+	// may rise to (1 + GuardMu) x that bid, within TopLiftFrac x the cash for two stores and the store's worth
+	// (the first-store budget is what stops us otherwise).
+	TopLiftFrac float64 `json:"topLiftFrac"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -486,7 +503,9 @@ func (p Params) validate() error {
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
 		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
 		p.RewardScalePrior < 0, p.NoSaleDescentAfter < 0, p.PenScalePrior < 0, p.DeltaScalePrior < 0, p.ElasticityKPrior < 0, p.DemandPerCustPrior < 0,
-		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7:
+		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7,
+		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
+		math.IsNaN(p.TopLiftFrac):
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

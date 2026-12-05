@@ -119,5 +119,9 @@
   "rewardCalibrate": false,
   "ladderPrice": 0,
   "ladderOrders": 48,
-  "rivalCond": 0
+  "rivalCond": 0,
+  "roomLiveOnly": false,
+  "endgameKeep": false,
+  "sealFloorMu": 0,
+  "topLiftFrac": 0
 }
