@@ -31,6 +31,10 @@ type Options struct {
 	LogDir         string // JSONL event log directory ("" = none)
 	ExitOnFinish   bool   // return once a game this process saw running is FINISHED
 	NoClockClamp   bool   // round-open clock samples not clamped to the Date-header bounds (card #65 off)
+	// Card #137 (clockdrift.go): a drifting / stepped server clock.
+	NoClockDrift       bool  // never switch to the drift model (the clock as before card #137)
+	ClockDriftMarginMs int64 // with the drift model on, bids land this much earlier
+	NoClockDateSteps   bool  // with the drift model on, Date headers only ever move bids earlier
 }
 
 type Driver struct {
@@ -89,6 +93,8 @@ type Driver struct {
 	warmAt     time.Time        // when to warm the REST connection for the next wake-up (zero = none)
 	warmFor    int64            // the wake-up (server ms) the last warm-up was scheduled for
 	lastWarm   time.Time        // when the last warm-up was sent
+
+	driftLogged bool // the operator line last said the clock drift model was on (card #137)
 }
 
 // quietBeforeWake: no blocking request on the loop this close to a bid wake-up (card #65): a 300 ms GET at
@@ -99,7 +105,8 @@ func New(opt Options) *Driver {
 	d := &Driver{
 		opt:     opt,
 		c:       client.New(opt.Server, opt.APIKey),
-		clock:   &Clock{NoClamp: opt.NoClockClamp},
+		clock: &Clock{NoClamp: opt.NoClockClamp, NoDrift: opt.NoClockDrift, DriftMarginMs: opt.ClockDriftMarginMs,
+			NoDateSteps: opt.NoClockDateSteps},
 		log:     NewEventLog(opt.LogDir),
 		actCh:   make(chan []core.Action, 4096),
 		resCh:   make(chan []core.Result, 4096),
@@ -212,7 +219,7 @@ func (d *Driver) streamIdle() time.Duration {
 func (d *Driver) nextDeadline() time.Duration {
 	next := time.Now().Add(time.Hour)
 	if d.wakeAt > 0 {
-		t := time.UnixMilli(d.wakeAt - d.clock.Offset())
+		t := time.UnixMilli(d.clock.LocalAt(d.wakeAt))
 		if t.Before(next) {
 			next = t
 		}
@@ -230,7 +237,7 @@ func (d *Driver) nextDeadline() time.Duration {
 		// Re-check once the wake-up is past (or at the latest maxRefreshDefer after the deferral).
 		t := d.refreshDue.Add(maxRefreshDefer)
 		if d.wakeAt > 0 {
-			if w := time.UnixMilli(d.wakeAt - d.clock.Offset()).Add(50 * time.Millisecond); w.Before(t) {
+			if w := time.UnixMilli(d.clock.LocalAt(d.wakeAt)).Add(50 * time.Millisecond); w.Before(t) {
 				t = w
 			}
 		}
@@ -869,9 +876,17 @@ func (d *Driver) calibrate(a *client.AuctionEvent, recv time.Time) {
 	if dt := recv.Sub(d.lastCloseAt); dt < 0 || dt > freshOpenWindow {
 		return
 	}
-	if d.clock.ObserveRoundOpen(a.EndsAtEpochMs, d.w.Set.RoundSeconds, recv) {
-		d.log.Write("driver", "clock-open", map[string]int64{"round": a.RoundId, "offset": d.clock.Offset(),
-			"unc": d.clock.Uncertainty(), "rtt": d.clock.RTT(), "clamp": d.clock.LastOpenClamp()})
+	used := d.clock.ObserveRoundOpen(a.EndsAtEpochMs, d.w.Set.RoundSeconds, recv)
+	if used || d.clock.DriftOn() {
+		rec := d.clock.DriftInfo() // card #137: drift model state (driftPpm, model, steps, jump, pending, ...)
+		rec["round"], rec["offset"], rec["unc"] = a.RoundId, d.clock.Offset(), d.clock.Uncertainty()
+		rec["rtt"], rec["clamp"] = d.clock.RTT(), d.clock.LastOpenClamp()
+		d.log.Write("driver", "clock-open", rec)
+		if on := rec["model"] == 1; on != d.driftLogged {
+			d.driftLogged = on
+			slog.Warn("server clock", "driftModel", on, "driftPpm", rec["driftPpm"], "steps", rec["steps"],
+				"stepMs", rec["step"], "dateRestarts", rec["restarts"])
+		}
 	}
 }
 
@@ -978,7 +993,7 @@ func (d *Driver) scheduleWarm() {
 	if d.w.Phase != core.Auction || d.wakeAt <= 0 || d.wakeAt == d.warmFor {
 		return
 	}
-	wake := time.UnixMilli(d.wakeAt - d.clock.Offset())
+	wake := time.UnixMilli(d.clock.LocalAt(d.wakeAt))
 	at := wake.Add(-warmLead)
 	now := time.Now()
 	if time.Until(wake) < warmMinLead || now.Sub(d.lastWarm) < warmEvery && at.Sub(d.lastWarm) < warmEvery {
