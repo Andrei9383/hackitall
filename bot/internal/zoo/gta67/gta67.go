@@ -26,6 +26,19 @@
 //   - Cross-game memory (--memory): it only matters through the shark count for teams not yet seen bidding in this
 //     game, and only for teams labelled "shark"; one simulated game has no earlier game: fresh each game.
 //   - Synchronous REST: a refused contract does not stop the chunk loop (their loop breaks on the first error).
+//
+// Version 2 (card #88): the same package also registers
+//   - gta67-v2-auc: their spicebot-local at 2638b41 with params/auction-v2.json (commit 30e8eac "auction v2": a
+//     20 ms ticker, an RTT-aware final shot at max(250 ms, 2 x RTT) before close, no bid whose cooldown would block
+//     it, a shrunk relative store score, a market-rate cap, a rival-cash cap and a DNQ ramp; auction.go there).
+//   - gta67-v2: the same plus branch clod's adaptive supplier contracts (b727769 supply.go), switched on with OUR
+//     guessed values (clod-on.json): their repo has no commit with both, nor a file that turns clod's flags on.
+//
+// Approximations added for v2: the RTT is the house clock from a bid to its Result (theirs: the PlaceBid HTTP
+// call); rival cash is Obs.Teams copied at most every 2 s (their GET /leaderboard in the 2 s refresh,
+// auction.go:36-42); a store's relative score for the market rate is taken on the first call that sees its
+// round (theirs: the first 20 ms poll, auction.go:49-51); contract submissions and cancellations are assumed to
+// succeed when the slot / capacity counters are updated (theirs are synchronous).
 package gta67
 
 import (
@@ -36,11 +49,16 @@ import (
 	"hackitall/bot/internal/core"
 )
 
-func init() { core.Register("gta67", New) }
+func init() {
+	core.Register("gta67", New)
+	core.Register("gta67-v2-auc", variant("gta67-v2-auc", auctionV2JSON))
+	core.Register("gta67-v2", variant("gta67-v2", auctionV2JSON, clodOnJSON))
+}
 
 // Strategy is one GTA67 house.
 type Strategy struct {
-	p Params
+	p    Params
+	name string
 
 	// auction (SpiceStrategy fields, spice.go:46-76)
 	phase     int64           // offset of the 100 ms ticker grid, in [0, PollMs)
@@ -53,6 +71,16 @@ type Strategy struct {
 	prof      *profiler
 	lastHigh  map[int64]int64 // round -> high bid of the last open event seen (their ActiveAuctions)
 	nClosed   int             // closed rounds already given to the profiler
+
+	// auction v2 (aucState, 2638b41 auction.go:390-395)
+	rttMs  float64           // EWMA of bid round trips (0 = none measured yet)
+	sentAt int64             // house clock when the bid in flight was sent
+	relBy  map[int64]float64 // store -> first relative score (after shrink)
+	cashBy map[string]int64  // team -> balance, as of cashAt
+	cashAt int64             // 0 = never read
+	// clod supply (b727769 spice.go:75-76)
+	supplyPrev      map[int64]int
+	supplySubmitted int
 
 	// trading
 	cfgD, cfgK float64 // demand constants in use (cfg.DemandPerCust, cfg.ElasticityK), learned live
@@ -88,17 +116,40 @@ func New(raw json.RawMessage, seed int64) (core.Strategy, error) {
 	if err != nil {
 		return nil, err
 	}
+	return build("gta67", p, seed), nil
+}
+
+// variant: a registered name whose defaults are their Default() with these files on top; the lineup's JSON last.
+func variant(name string, files ...[]byte) core.Factory {
+	return func(raw json.RawMessage, seed int64) (core.Strategy, error) {
+		p, err := parseOn(layered(files...), raw)
+		if err != nil {
+			return nil, err
+		}
+		return build(name, p, seed), nil
+	}
+}
+
+func build(name string, p Params, seed int64) *Strategy {
 	rng := rand.New(rand.NewSource(seed))
 	return &Strategy{
-		p: p, phase: rng.Int63n(p.PollMs), myBid: map[int64]int64{}, prof: newProfiler(p.ProfileWindow),
+		p: p, name: name, phase: rng.Int63n(p.pollMs()), myBid: map[int64]int64{}, prof: newProfiler(p.ProfileWindow),
 		lastHigh: map[int64]int64{}, cfgD: p.DemandPerCust, cfgK: p.ElasticityK, lastTick: -1,
 		lastPrice: map[int64]int64{}, mult: map[int64]float64{}, prevRating: map[int64]float64{},
 		est: newEstimator(20), prevInv: map[int64]int{}, prevDel1: map[int64]int{}, prevTick: map[int64]int64{},
-		rep: map[string]float64{},
-	}, nil
+		rep: map[string]float64{}, relBy: map[int64]float64{},
+	}
 }
 
-func (s *Strategy) Name() string { return "gta67" }
+// pollMs is the period of their auction ticker: AucPollMs when set (2638b41 auction.go:19-22), else 100 ms.
+func (p Params) pollMs() int64 {
+	if p.AucPollMs > 0 {
+		return p.AucPollMs
+	}
+	return p.PollMs
+}
+
+func (s *Strategy) Name() string { return s.name }
 
 // Report: counters for the match telemetry.
 func (s *Strategy) Report() map[string]float64 {
@@ -107,6 +158,7 @@ func (s *Strategy) Report() map[string]float64 {
 		out[k] = v
 	}
 	out["max_dur"] = float64(s.maxDur)
+	out["rtt_ms"] = s.rttMs
 	out["dpc"], out["k"] = s.cfgD, s.cfgK
 	return out
 }
@@ -138,6 +190,7 @@ func (s *Strategy) results(o *core.Obs) {
 		case core.Bid:
 			if s.inFlight && a.Round == s.inRound {
 				s.inFlight = false
+				s.observeRTT(o.NowMs - s.sentAt) // measured on success and on refusal (auction.go:117-122)
 				if r.OK {
 					s.myBid[a.Round] = s.inAmount // spice.go:282
 				} else {

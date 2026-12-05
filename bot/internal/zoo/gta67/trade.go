@@ -108,12 +108,24 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 	t := o.Tick
 	cash := float64(o.Balance)
 
+	// clod (b727769 spice.go:234-244): a supplier whose utilization jumped (or holds one of our queued contracts) is
+	// "rushing": its ACTIVE contracts are kept instead of rolled. Their supplier list is fresh every tick.
+	rushing, observed := supplierRush(sups, s.supplyPrev, s.p.SupRushThreshold)
+	s.supplyPrev = observed
+	if s.p.SupRushThreshold > 0 {
+		for _, c := range o.Contracts {
+			if c.Status == core.Queued {
+				rushing[c.SupplierID] = true
+			}
+		}
+	}
+
 	// Cancel first (spice.go:551-567).
 	cancelled := map[int64]bool{}
 	for _, c := range o.Contracts {
 		submitted := c.EndTick - int64(c.Duration)
 		switch {
-		case c.Status == core.Active && s.p.CancelAndRoll && c.Duration >= 3 && t == c.EndTick-1 && c.EndTick <= T:
+		case c.Status == core.Active && !rushing[c.SupplierID] && s.p.CancelAndRoll && c.Duration >= 3 && t == c.EndTick-1 && c.EndTick <= T:
 			cancelled[c.ID] = true // cancel-and-roll
 		case c.Status == core.Queued && t >= submitted+2 && c.EndTick-t > 2:
 			cancelled[c.ID] = true // stuck in the queue
@@ -126,14 +138,23 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 		}
 	}
 
+	if s.p.SupCreditCancelled { // b727769 spice.go:293-295
+		sups = releasedCapacity(sups, o.Contracts, cancelled)
+	}
+
 	s.prunePending(t)
 	ordered := map[int64]int{}
 	queuedAt := map[int64]bool{}
+	live := len(s.pending) // b727769 spice.go:299-305
 	for _, c := range o.Contracts {
+		if !cancelled[c.ID] && (c.Status == core.Active || c.Status == core.Queued) {
+			live++
+		}
 		if c.Status == core.Queued && !cancelled[c.ID] {
 			queuedAt[c.SupplierID] = true
 		}
 	}
+	slots := contractSlots(s.p.SupContractBudget, s.supplySubmitted, live, T-t)
 	nSign := 0
 	for _, st := range o.Mine {
 		cust, shared := s.customers(o, st.ID)
@@ -146,7 +167,7 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 				continue
 			}
 			last := c.EndTick
-			if s.p.CancelAndRoll && c.Duration >= 3 && c.EndTick <= T {
+			if !rushing[c.SupplierID] && s.p.CancelAndRoll && c.Duration >= 3 && c.EndTick <= T {
 				last = c.EndTick - 1
 			}
 			if c.Status == core.Active && last >= t+1 {
@@ -206,13 +227,30 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 		if dur < 3 {
 			continue
 		}
-		for need > 0 {
+		room := int64(st.Shelf)
+		if s.p.SupProtectShelf {
+			room = deliveryHeadroom(o.Contracts, s.pending, cancelled, st.ID, st.Shelf, inv, t, T)
+		}
+		// orderStock's chunk loop: spice.go:681-708 (a34e81f), b727769 supply.go:53-134 (clod flags; all off =
+		// the a34e81f loop).
+		for need > 0 && slots > 0 {
 			qty := min(need, s.p.ChunkQty)
-			sp := cheapestFree(sups, ordered, qty)
+			want := qty
+			if s.p.SupSplitOrders {
+				want = 1
+			}
+			sp := cheapestFree(sups, ordered, want)
+			if s.p.SupContractBudget > 0 {
+				if s.p.SupSplitOrders {
+					qty = need
+				} else if whole := cheapestFree(sups, ordered, need); whole != nil {
+					qty, sp = need, whole
+				}
+			}
 			full := sp == nil
 			chunkDur := dur
 			if full {
-				if s.p.QueueOverbid <= 0 {
+				if s.p.QueueOverbid <= 0 && s.p.SupRushPremium <= 0 {
 					break
 				}
 				sp = cheapest(sups)
@@ -225,8 +263,25 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 			} else {
 				qty = min(qty, sp.Capacity-sp.Used-ordered[sp.ID])
 			}
+			contested := rushing[sp.ID] || queuedAt[sp.ID]
 			offer := offerPrice(sp.Price, full, queuedAt[sp.ID], s.p)
+			if s.p.SupRushPremium > 0 {
+				offer = rushOffer(sp.Price, s.lastPrice[st.ID], contested, s.p.SupRushPremium)
+				if full && offer == sp.Price && s.p.QueueOverbid <= 0 {
+					break
+				}
+			}
 			d := chunkDur
+			if !contested && s.p.SupQuietDuration > 0 {
+				d = max(3, int(math.Ceil(float64(chunkDur)*s.p.SupQuietDuration)))
+			}
+			if s.p.SupProtectShelf {
+				qty = min(qty, int(room/2))
+				if qty <= 0 {
+					break
+				}
+				d = min(d, int(room/int64(qty))+1)
+			}
 			budget := cash * s.p.CashForStock
 			if cost := float64(offer) * float64(qty) * float64(d); cost > budget {
 				d = int(budget / (float64(offer) * float64(qty)))
@@ -245,12 +300,18 @@ func (s *Strategy) onTick(o *core.Obs) []core.Action {
 			if full {
 				s.rep["queue_jumps"]++
 			}
+			if offer > sp.Price {
+				s.rep["offers_over_list"]++
+			}
 			ordered[sp.ID] += qty
+			slots--
 			if full {
 				queuedAt[sp.ID] = true
 			}
 			s.pending = append(s.pending, sub{store: st.ID, qty: qty, dur: d, tick: t, tag: tag})
 			cash -= float64(offer) * float64(qty) * float64(d)
+			room -= int64(qty) * int64(d-1)
+			s.supplySubmitted++
 			need -= qty
 		}
 	}
@@ -469,6 +530,86 @@ func cheapestFree(sups []core.Supplier, ordered map[int64]int, want int) *core.S
 		}
 	}
 	return nil
+}
+
+// ---- clod's supply helpers (b727769 supply.go:16-21, :162-231) ----
+
+// The server's documented contract limits (GET /game/state does not expose them), b727769 supply.go:18-21.
+const (
+	defaultTotalContracts = 5000
+	defaultLiveContracts  = 256
+)
+
+// releasedCapacity credits back the capacity of the ACTIVE contracts cancelled this tick (supply.go:162-175).
+func releasedCapacity(sups []core.Supplier, contracts []core.Contract, cancelled map[int64]bool) []core.Supplier {
+	released := map[int64]int{}
+	for _, c := range contracts {
+		if c.Status == core.Active && cancelled[c.ID] {
+			released[c.SupplierID] += c.Qty
+		}
+	}
+	out := append([]core.Supplier(nil), sups...)
+	for i := range out {
+		out[i].Used = max(0, out[i].Used-released[out[i].ID])
+	}
+	return out
+}
+
+// supplierRush: a supplier whose used capacity rose by >= threshold x capacity since the last tick (supply.go:177-187).
+func supplierRush(sups []core.Supplier, previous map[int64]int, threshold float64) (map[int64]bool, map[int64]int) {
+	rushing, current := map[int64]bool{}, map[int64]int{}
+	for _, sp := range sups {
+		current[sp.ID] = sp.Used
+		if threshold > 0 && sp.Capacity > 0 {
+			delta := float64(sp.Used-previous[sp.ID]) / float64(sp.Capacity)
+			rushing[sp.ID] = delta >= threshold
+		}
+	}
+	return rushing, current
+}
+
+// rushOffer: list in a quiet market; contested, up to premium over list but at most 2/3 of (retail - 1)
+// (supply.go:191-196; integer division as theirs).
+func rushOffer(list, retail int64, contested bool, premium float64) int64 {
+	if !contested {
+		return list
+	}
+	return max(list, min(int64(math.Ceil(float64(list)*(1+premium))), (retail-1)*2/3))
+}
+
+// contractSlots: contracts we may still submit this tick (supply.go:198-206).
+func contractSlots(fraction float64, submitted, live int, ticksLeft int64) int {
+	if fraction <= 0 {
+		return math.MaxInt
+	}
+	remaining := int(float64(defaultTotalContracts)*fraction) - submitted
+	liveRemaining := int(float64(defaultLiveContracts)*fraction) - live
+	perTick := int(math.Ceil(float64(remaining) / float64(max(1, ticksLeft))))
+	return max(0, min(remaining, liveRemaining, perTick))
+}
+
+// deliveryHeadroom: shelf room left after every delivery still due, as if nothing sold (supply.go:210-231).
+func deliveryHeadroom(contracts []core.Contract, pending []sub, cancelled map[int64]bool, store int64, shelf, inv int, t, T int64) int64 {
+	room := int64(shelf - inv)
+	for _, c := range contracts {
+		if c.StoreID != store || cancelled[c.ID] {
+			continue
+		}
+		switch c.Status {
+		case core.Active:
+			room -= int64(c.Qty) * max(0, min(c.EndTick, T)-t)
+		case core.Queued:
+			room -= int64(c.Qty) * max(0, min(c.EndTick, T)-t-1)
+		}
+	}
+	for _, p := range pending {
+		if p.store == store {
+			first := max(t+1, p.tick+2)
+			last := min(T, p.tick+int64(p.dur))
+			room -= int64(p.qty) * max(0, last-first+1)
+		}
+	}
+	return max(0, room)
 }
 
 func cheapest(sups []core.Supplier) *core.Supplier {

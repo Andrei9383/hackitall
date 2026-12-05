@@ -53,6 +53,27 @@ type Params struct {
 	LearnDemand     bool
 	LearnRate       float64
 
+	// Auction v2 (2638b41 params.go:59-69, commit 30e8eac). Their defaults keep the a34e81f behaviour.
+	AucPollMs      int64   // auction loop period in ms (0 = 100)
+	AucTiming      bool    // RTT-aware final shot; skip bids whose cooldown would block it
+	AucFinalMs     int64   // final shot when msLeft <= max(AucFinalMs, 2 x RTT)
+	AucShrink      float64 // rel = 1 + AucShrink x (rel - 1) (1 = off)
+	AucDNQFrac     float64 // no store after this fraction of rounds: raise the cap (0 = off)
+	AucDNQRamp     float64 // extra cap multiplier reached when every round is gone
+	AucMarket      bool    // cap at what rivals paid per unit of relative score (contrarian)
+	AucMarketMult  float64 // cap = AucMarketMult x market rate x rel
+	AucMarketMin   int     // closed rounds with a price needed before the market cap applies
+	AucRivalBudget bool    // never bid more than the richest rival with a free slot + 1 (GET /leaderboard)
+
+	// Adaptive supplier contracts (branch clod, b727769 params.go:59-65). All off by default.
+	SupCreditCancelled bool
+	SupSplitOrders     bool
+	SupContractBudget  float64 // fraction of the server's documented contract limits to use; 0 = off
+	SupRushThreshold   float64 // rise in a supplier's utilization that signals a rush; 0 = off
+	SupRushPremium     float64 // most over list to offer when supply is contested
+	SupQuietDuration   float64 // fraction of the allowed duration to use without a rush; 0 = off
+	SupProtectShelf    bool    // reserve shelf space for deliveries even if sales stop
+
 	// ---- their flags (cmd/bot/main.go:35-48), at their defaults ----
 	Style            string  // --strategy: A, B or C (compete.sh default C)
 	PlayingTicks     int64   // --playing-ticks: 0 = estimate T from the contract cap (compete.sh passes none)
@@ -84,6 +105,7 @@ func defaults() Params {
 		Undercut: 0.05, TargetBuffer: 0.5, TargetSmoothing: 3, MinOrderFrac: 0.05,
 		CashForStock: 0.6, InitDuration: 5, EndgameTicks: 3, ChunkQty: 50, CancelAndRoll: true,
 		PriceStep: 0.03, MinPriceMult: 0.3, MinMargin: 0.05, LearnDemand: true, LearnRate: 0.2,
+		AucFinalMs: 250, AucShrink: 1, AucDNQRamp: 1, AucMarketMult: 1.3, AucMarketMin: 3, // 2638b41 params.go:83
 
 		Style: "C", PlayingTicks: 0, ExpectedTicks: 500, ElasticityK: 3.0, DemandPerCust: 1.5,
 		DurationFraction: 0.1, CancelPenalty: 0.2,
@@ -98,19 +120,40 @@ func defaults() Params {
 //go:embed best.json
 var bestJSON []byte
 
+// auctionV2JSON is their params/auction-v2.json at 2638b41 (commit 30e8eac): best.json plus the auction v2 flags.
+//
+//go:embed auction-v2.json
+var auctionV2JSON []byte
+
+// clodOnJSON switches on clod's supply flags (b727769). Their repo ships no file that does: every value here is
+// OUR guess, taken from their own tests (supply_strategy_test.go:26, :37, :57, :97-98) where a test sets one, and
+// SupQuietDuration 0.5 (no test sets it).
+//
+//go:embed clod-on.json
+var clodOnJSON []byte
+
 // Defaults = their Default() with best.json on top, clamped as their Load does.
-func Defaults() Params {
+func Defaults() Params { return layered(bestJSON) }
+
+// layered: their Default(), then each embedded file in turn (Load reads one file over Default(); the second layer
+// is ours, for the clod flags), clamped.
+func layered(files ...[]byte) Params {
 	p := defaults()
-	if err := json.Unmarshal(bestJSON, &p); err != nil {
-		panic("gta67: embedded best.json: " + err.Error())
+	for _, f := range files {
+		if err := json.Unmarshal(f, &p); err != nil {
+			panic("gta67: embedded params: " + err.Error())
+		}
 	}
 	clamp(&p)
 	return p
 }
 
 // parse overlays a lineup's JSON (gta67@file.json) on the defaults; unknown keys are an error.
-func parse(raw json.RawMessage) (Params, error) {
-	p := Defaults()
+func parse(raw json.RawMessage) (Params, error) { return parseOn(Defaults(), raw) }
+
+// parseOn overlays a lineup's JSON on base.
+func parseOn(base Params, raw json.RawMessage) (Params, error) {
+	p := base
 	if err := kit.Decode(raw, &p); err != nil {
 		return p, err
 	}
@@ -196,4 +239,18 @@ func clamp(p *Params) {
 	cf(&p.MinPriceMult, 0.10, 1.0, def.MinPriceMult)
 	cf(&p.MinMargin, 0.01, 2.0, def.MinMargin)
 	cf(&p.LearnRate, 0.0, 1.0, def.LearnRate)
+
+	// 2638b41 params.go:196-202
+	ci64(&p.AucPollMs, 0, 1000)
+	ci64(&p.AucFinalMs, 50, 3000)
+	cf(&p.AucShrink, 0.0, 1.0, def.AucShrink)
+	cf(&p.AucDNQFrac, 0.0, 1.0, def.AucDNQFrac)
+	cf(&p.AucDNQRamp, 0.0, 5.0, def.AucDNQRamp)
+	cf(&p.AucMarketMult, 0.5, 5.0, def.AucMarketMult)
+	ci(&p.AucMarketMin, 1, 40)
+	// b727769 params.go:137-141
+	cf(&p.SupContractBudget, 0, 1, def.SupContractBudget)
+	cf(&p.SupRushThreshold, 0, 1, def.SupRushThreshold)
+	cf(&p.SupRushPremium, 0, 1, def.SupRushPremium)
+	cf(&p.SupQuietDuration, 0, 1, def.SupQuietDuration)
 }
