@@ -838,10 +838,21 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 		reserve += prices[i]
 	}
 	free := o.Balance - v.committed
+	// Card #125, 3+ slots: at the end of the sale, holding a store, the reserve for our further slots (the
+	// cheapest alternatives at the top rival's predicted bid: ~30k each against flat bidders) left the next store
+	// a negative budget and we ended with one store. With few stores left, buy the next one with all spendable cash.
+	slotEnd := s.p.SlotEndRounds > 0 && maxStores(o) > 2 && v.holding >= 1 && k >= 2 &&
+		chancesLeft(o, v) <= s.p.SlotEndRounds
+	if slotEnd {
+		reserve = 0
+	}
 	avail = float64(free-v.wc*int64(v.holding+1)) - reserve - float64(k-1)*float64(v.wc)
 	applySlotCap := k >= 2 && g < k-1
 	if s.p.Slot1BudgetGuard {
 		applySlotCap = k >= 2 && (g < k-1 || (g <= 2 && left > k+2))
+	}
+	if slotEnd {
+		applySlotCap = false
 	}
 	if applySlotCap {
 		// When we still need another store, keep at least (1 - FirstStoreBudgetFrac) of spendable cash.
