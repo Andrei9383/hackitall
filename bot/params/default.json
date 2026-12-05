@@ -35,6 +35,8 @@
   "guardLossLimit": 0,
   "hiddenWindowSnipe": true,
   "hiddenTargetMs": 175,
+  "snipeTailLead": true,
+  "snipeTailMarginMs": 75,
   "auctionShelfCap": true,
   "auctionOptV2": true,
   "auctionHorizon": 70,

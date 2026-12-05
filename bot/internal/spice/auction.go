@@ -381,6 +381,9 @@ func (s *Spice) hiddenSnipeLead(o *core.Obs) int64 {
 		oneWay = 0.5 * s.rttMs
 	}
 	lead := int64(math.Round(oneWay*s.p.SnipeRTTMult)) + s.p.HiddenTargetMs
+	if s.p.SnipeTailLead {
+		lead = s.snipeTail(oneWay, lead)
+	}
 	if s.p.SnipeFailsafeN > 0 && s.snipeMisses >= s.p.SnipeFailsafeN {
 		lead += int64(s.snipeMisses-s.p.SnipeFailsafeN+1) * 150
 	}
@@ -396,6 +399,149 @@ func (s *Spice) hiddenSnipeLead(o *core.Obs) int64 {
 	if lead < 120 {
 		lead = 120
 	}
+	return lead
+}
+
+// ---------------------------------------------------------------- card #65: tail-aware lead
+
+const (
+	// broadcastPollMs: the server sends auction events from its auction poll, every auctionPollIntervalMs
+	// (250 ms by default; not in the player API), on the same grid the rounds open on (SimulationEngine.auctionTick).
+	broadcastPollMs = 250.0
+	// netRTTSamples: bid round trips kept for the high quantile.
+	netRTTSamples = 8
+	// jitterCapMs: the broadcast jitter assumed when their arrival phases are spread over the whole poll period
+	// (the phase only resolves jitter up to ~200 ms: beyond, it is "a lot").
+	jitterCapMs = 400.0
+	// minPhasePairs: sum of n(n-1) over rounds needed before the broadcast jitter is used (8 samples in a round).
+	minPhasePairs = 56
+)
+
+// netStats is what the decisive bid's timing knows about the network beyond the RTT mean (s.rttMs).
+//
+// Broadcast jitter: auction events leave the server on its poll grid (every broadcastPollMs, the grid the
+// rounds open on: start = EndsAt - RoundSeconds), so the arrival phase (NowMs - start) mod poll is the same
+// for every event on a calm network and spreads out with jitter. The spread is measured per round (a clock
+// re-calibration between rounds only shifts the phase) and pooled: rho^2 = sum(|S_r|^2 - n_r) / sum(n_r(n_r-1))
+// estimates |E e^(i phase)|^2 without the small-sample bias; for a jitter uniform on [0, J], rho = sinc(pi J / poll).
+type netStats struct {
+	rtt []float64 // last bid round trips, ms, oldest first
+
+	round    int64   // round whose phases are being summed (0 = none)
+	sc, ss   float64 // sums of cos and sin of its phases
+	n        int
+	num, den float64 // finished rounds: sum(|S|^2 - n), sum(n(n-1))
+}
+
+// observeBroadcast records the arrival phase of the auction event this call answers.
+func (s *Spice) observeBroadcast(o *core.Obs) {
+	if o.Why != core.WhyAuction || o.Set.RoundSeconds <= 0 || len(o.Open) == 0 {
+		return
+	}
+	r := &o.Open[0]
+	for i := range o.Open {
+		if o.Open[i].ID < r.ID {
+			r = &o.Open[i]
+		}
+	}
+	if r.EndsAtMs <= 0 || o.NowMs <= 0 || o.NowMs > r.EndsAtMs+2000 {
+		return
+	}
+	n := &s.net
+	if r.ID != n.round {
+		if n.n > 1 {
+			n.num += n.sc*n.sc + n.ss*n.ss - float64(n.n)
+			n.den += float64(n.n * (n.n - 1))
+		}
+		n.round, n.sc, n.ss, n.n = r.ID, 0, 0, 0
+	}
+	start := r.EndsAtMs - int64(o.Set.RoundSeconds)*1000
+	ph := math.Mod(float64(o.NowMs-start), broadcastPollMs)
+	a := 2 * math.Pi * ph / broadcastPollMs
+	n.sc += math.Cos(a)
+	n.ss += math.Sin(a)
+	n.n++
+}
+
+// jitter is the broadcast arrival jitter (width of a uniform spread, ms) and whether enough was seen.
+func (n *netStats) jitter() (float64, bool) {
+	num, den := n.num, n.den
+	if n.n > 1 {
+		num += n.sc*n.sc + n.ss*n.ss - float64(n.n)
+		den += float64(n.n * (n.n - 1))
+	}
+	if den < minPhasePairs {
+		return 0, false
+	}
+	rho2 := num / den
+	if rho2 <= 0.25*0.25 {
+		return jitterCapMs, true // sinc(0.8 pi) = 0.234: spread over the whole period
+	}
+	rho := math.Sqrt(math.Min(rho2, 1))
+	lo, hi := 0.0, 0.8*broadcastPollMs // sinc(pi J / poll) decreases on this range
+	for i := 0; i < 40; i++ {
+		mid := (lo + hi) / 2
+		x := math.Pi * mid / broadcastPollMs
+		if v := math.Sin(x) / x; v > rho {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return (lo + hi) / 2, true
+}
+
+func (n *netStats) addRTT(rtt float64) {
+	n.rtt = append(n.rtt, rtt)
+	if len(n.rtt) > netRTTSamples {
+		n.rtt = n.rtt[len(n.rtt)-netRTTSamples:]
+	}
+}
+
+// rttQuantile is the nearest-rank q-quantile of the recent bid round trips (0 when there are none).
+func (n *netStats) rttQuantile(q float64) float64 {
+	if len(n.rtt) == 0 {
+		return 0
+	}
+	x := append([]float64(nil), n.rtt...)
+	sort.Float64s(x)
+	k := int(math.Ceil(q*float64(len(x)))) - 1
+	return x[max(0, min(k, len(x)-1))]
+}
+
+// snipeTail (card #65) turns the card #60 lead (hidden = oneWay x SnipeRTTMult + HiddenTargetMs, oneWay the
+// RTT/2 mean or a prior) into a tail-aware one: lead = max(on time, hidden), where
+//   - on time = a high one-way estimate + SnipeTailMarginMs (the clock's error). High one-way = the p90 of the
+//     recent bid RTT/2, at least mean + 0.4 x broadcast jitter and fastest + 0.9 x jitter (uniform jitter J:
+//     p90 = mean + 0.4 J = base + 0.9 J); before any bid RTT, prior + 0.9 x jitter;
+//   - hidden is capped at mean + (poll - 20 ms): with a slow but steady network the median arrival stays
+//     after the last broadcast poll instead of 0.5 x mean earlier.
+//
+// On a calm network the on-time term is smaller than the card #60 lead and nothing changes; with jitter the
+// lead covers its tail (arriving on time first, hidden when the window allows it).
+func (s *Spice) snipeTail(oneWay float64, hidden int64) int64 {
+	jit, haveJit := s.net.jitter()
+	var high float64
+	if s.rttMs > 0 {
+		capped := int64(math.Round(oneWay + broadcastPollMs - 20))
+		hidden = min(hidden, max(capped, s.p.HiddenTargetMs))
+		high = 0.5 * s.net.rttQuantile(0.9)
+		if haveJit {
+			// Uniform jitter J over a base L: p90 = L + 0.9 J = mean + 0.4 J; the fastest bid bounds L from
+			// above, and a mean of a few samples can be low.
+			high = math.Max(high, math.Max(oneWay+0.4*jit, 0.5*s.net.rttQuantile(0)+0.9*jit))
+		}
+	} else {
+		high = oneWay
+		if haveJit {
+			high += 0.9 * jit
+		}
+	}
+	if haveJit {
+		s.rep["net_jitter_ms"] = math.Round(jit)
+	}
+	lead := max(hidden, int64(math.Round(high))+s.p.SnipeTailMarginMs)
+	s.rep["snipe_lead_ms"] = float64(lead)
 	return lead
 }
 
@@ -415,6 +561,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 	if len(o.Open) == 0 || len(o.Stores) == 0 {
 		return nil, 0
 	}
+	s.observeBroadcast(o) // card #65
 	v := s.auctionView(o, ix)
 	s.guardObserve(o, ix, &v) // card #49 rule 3
 	if s.p.AuctionOptV2 {
@@ -583,6 +730,7 @@ func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 			} else {
 				s.rttMs = 0.7*s.rttMs + 0.3*rtt
 			}
+			s.net.addRTT(rtt)
 			s.rep["bid_rtt_ms"] = s.rttMs
 		}
 	}
@@ -626,6 +774,9 @@ func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 		b.dead = true
 		s.snipeMisses++
 		s.rep["snipe_expired"]++
+		if len(s.net.rtt) <= 1 {
+			s.rep["snipe_expired_first"]++ // sent before any bid RTT was known (this result is the first)
+		}
 	default: // STORE_LIMIT_REACHED, INSUFFICIENT_FUNDS, WRONG_PHASE, ...
 		b.dead = true
 	}

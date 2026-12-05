@@ -54,7 +54,7 @@ func TestV2HiddenWindowLead(t *testing.T) {
 		{"two genuine expiries widen by 150", 10, 140, 105 + 175 + 150, 2},
 		{"three expiries widen by 300", 10, 140, 105 + 175 + 300, 3},
 	} {
-		s := mustNew(t, "")
+		s := mustNew(t, `{"snipeTailLead": false}`) // card #60's formula; card #65's tail: TestTailLead*
 		o.Set.RoundSeconds = tc.roundS
 		s.rttMs, s.snipeMisses = tc.rtt, tc.failure
 		if got := s.effectiveSnipeLead(o, 500); got != tc.want {
@@ -62,7 +62,7 @@ func TestV2HiddenWindowLead(t *testing.T) {
 		}
 	}
 	// Never below 120 ms.
-	s := mustNew(t, `{"hiddenTargetMs": 0}`)
+	s := mustNew(t, `{"hiddenTargetMs": 0, "snipeTailLead": false}`)
 	o.Set.RoundSeconds = 10
 	if got := s.effectiveSnipeLead(o, 500); got != 120 {
 		t.Errorf("floor: lead %d, want 120", got)
