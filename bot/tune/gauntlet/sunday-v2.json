@@ -1,0 +1,7 @@
+[
+{"name": "v2/scrim-t24", "trialfield": "trialfield-scrim-t24", "ticks": [500], "weight": 1},
+{"name": "v2/scrim-t26", "trialfield": "trialfield-scrim-t26", "ticks": [500], "weight": 1},
+{"name": "v2/sunday", "trialfield": "trialfield-sunday-v2", "ticks": [500], "weight": 1},
+{"name": "v2/sunday-sniper", "trialfield": "trialfield-sunday-v2-sniper", "ticks": [500], "weight": 1},
+{"name": "v2/sunday-scrim", "trialfield": "trialfield-sunday-v2-scrim", "ticks": [500], "weight": 1}
+]
