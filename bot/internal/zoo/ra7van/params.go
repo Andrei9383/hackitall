@@ -1,6 +1,7 @@
 // Package ra7van is a port of team Ra7van's public Spice Rush bot (github.com/Ra7van/HackITall, Python package
 // spicebot/spicebot, HEAD ccc7270, 2026-12-05 15:17 local; the strategy code is unchanged since ce74410, 14:21) to
-// the core contract, as a zoo opponent (card #102). Read with cat/grep only: their code was never run here. File and
+// the core contract, as a zoo opponent (card #102). Their code was run once, locally in a loopback-only
+// sandbox, only to check this port against it (report team/reports/2026-12-05-rival-ra7van.md, section 3). File and
 // line references in comments are to their spicebot/spicebot/*.py at ccc7270.
 //
 // What it does (strategie/02_PLAN_IMPLEMENTARE.md):
