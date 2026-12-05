@@ -18,7 +18,7 @@ func TestLadderDefaultsOff(t *testing.T) {
 	if off := parseFile(t, "../../params/ladder-off.json"); off != p {
 		t.Fatal("ladder-off.json is not the defaults")
 	}
-	for _, bad := range []string{`{"ladderPrice": 3}`, `{"ladderPrice": -1}`, `{"rivalCond": 6}`, `{"ladderOrders": -1}`} {
+	for _, bad := range []string{`{"ladderPrice": 3}`, `{"ladderPrice": -1}`, `{"rivalCond": 7}`, `{"ladderOrders": -1}`} {
 		if _, err := ParseParams([]byte(bad)); err == nil {
 			t.Errorf("%s must be refused", bad)
 		}
@@ -187,5 +187,21 @@ func TestFitPhase(t *testing.T) {
 	}
 	if st := ld.stats(); !st.phOK || st.phC > -1 {
 		t.Fatalf("phase effect not found: %+v", st)
+	}
+}
+
+// A rival that bids a fixed share of its cash shows it on its first win; its next bid follows its cash.
+func TestRivalCondOwnCashShare(t *testing.T) {
+	s := mustNew(t, `{"rivalCond": 6}`)
+	ld := s.ladderState()
+	ld.wins = []ladderWin{{name: "r1", stores: 0, price: 66_000, q: 300, cash: 88_000},
+		{name: "r2", stores: 0, price: 20_000, q: 200, cash: 100_000}}
+	r1 := &core.Team{Name: "r1", Stores: 1, Balance: 22_000}
+	if bid, _, ok := s.ladderRivalBid(r1, []float64{220}, 70, 100); !ok || math.Abs(bid-0.75*22_000) > 1e-6 {
+		t.Fatalf("own share x cash now: %.0f ok %v", bid, ok)
+	}
+	r3 := &core.Team{Name: "r3", Stores: 0, Balance: 100_000}
+	if _, _, ok := s.ladderRivalBid(r3, nil, 70, 100); ok {
+		t.Fatal("no win yet: auction v2's bid")
 	}
 }

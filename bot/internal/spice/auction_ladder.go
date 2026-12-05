@@ -32,6 +32,10 @@ import (
 //   5 = the room's top bid as a function of customers and of the room's phase (the share of rivals that own a
 //   store): log price = a + b log customers + c phase, fitted on the rivals' wins; in the ladder walk the phase
 //   rises when a rival takes its first store (rivals with no store are taken to win first).
+//   6 = a rival's own share of its cash: a rival that won a round before bids the median of its own price /
+//   cash-before times the cash it holds now (in the ladder walk, the cash left after each win); a rival with no
+//   win yet keeps auction v2's bid. Learned from the closed rounds only (a sealed sniper that bids a fixed share
+//   of its balance shows it on its first win).
 //
 // LadderProbe (offline evaluation only, bot/cmd/auctioneval): nil in play.
 
@@ -59,6 +63,7 @@ type tst struct {
 
 // ladderWin is a round a rival won: its stores and cash before, the price, the store's expected customers.
 type ladderWin struct {
+	name   string
 	stores int
 	cash   float64
 	price  float64
@@ -120,6 +125,8 @@ var ladderModels = []struct {
 	{"SI", ladderModel{rival: 4, walk: 2}},
 	{"MP", ladderModel{rival: 5}},
 	{"SP", ladderModel{rival: 5, walk: 2}},
+	{"M6", ladderModel{rival: 6}},
+	{"S6", ladderModel{rival: 6, walk: 2}},
 }
 
 func (s *Spice) ladderState() *ladder {
@@ -214,7 +221,7 @@ func (s *Spice) ladderObserve(o *core.Obs, ix *index, v *auctionView) {
 		if q <= 0 || !ok {
 			continue
 		}
-		lw := ladderWin{stores: before.stores, cash: float64(before.cash), price: float64(bid), q: q}
+		lw := ladderWin{name: name, stores: before.stores, cash: float64(before.cash), price: float64(bid), q: q}
 		if rm, ok := ld.roomAt[r.ID]; ok && rm[1] > 0 {
 			lw.infl, lw.phase = rm[0]/rm[1], rm[2]
 		}
@@ -274,7 +281,8 @@ type ladderStats struct {
 	nLambda    int
 	phA, phB   float64 // log price = phA + phB log customers + phC phase (phC within [-3, 0.5])
 	phC        float64
-	phOK       bool // at least 6 wins
+	phOK       bool               // at least 6 wins
+	ownShare   map[string]float64 // rival -> median price / cash-before of its own wins
 }
 
 func (ld *ladder) stats() *ladderStats {
@@ -311,6 +319,16 @@ func (ld *ladder) stats() *ladderStats {
 		st.share[k], st.nshare[k] = median(share[k]), len(share[k])
 	}
 	st.lambda, st.nLambda = median(lam), len(lam)
+	own := map[string][]float64{}
+	for _, w := range ld.wins {
+		if w.cash > 0 && w.name != "" {
+			own[w.name] = append(own[w.name], w.price/w.cash)
+		}
+	}
+	st.ownShare = make(map[string]float64, len(own))
+	for k, xs := range own {
+		st.ownShare[k] = median(xs)
+	}
 	if n := float64(len(xs)); n >= 4 {
 		var sx, sy, sxx, sxy float64
 		for i := range xs {
@@ -368,7 +386,7 @@ func fitPhase(x, p, y []float64) (a, b, c float64, ok bool) {
 // rivalBidModel: one rival's bid on a store (q customers) under rival model `model`, given its store count and
 // cash; ok = false when the model has too little data (auction v2's bid applies). ownMed = the median of its
 // own prices per customer (0 = none; all made before it held a store).
-func (s *Spice) rivalBidModel(model, stores int, cash, ownMed, room, q float64) (bid float64, ok bool) {
+func (s *Spice) rivalBidModel(model int, name string, stores int, cash, ownMed, room, q float64) (bid float64, ok bool) {
 	if q <= 0 {
 		return 0, false
 	}
@@ -412,6 +430,10 @@ func (s *Spice) rivalBidModel(model, stores int, cash, ownMed, room, q float64) 
 		if st.phOK {
 			return math.Exp(st.phA + st.phB*math.Log(q) + st.phC*ld.phaseNow), true
 		}
+	case 6:
+		if sh, ok := st.ownShare[name]; ok && cash > 0 && !math.IsInf(cash, 1) {
+			return sh * cash, true
+		}
 	}
 	return 0, false
 }
@@ -423,7 +445,7 @@ func (s *Spice) ladderRivalBid(t *core.Team, own []float64, room, q float64) (bi
 	if m.rival == 0 {
 		return 0, false, false
 	}
-	bid, ok = s.rivalBidModel(m.rival, t.Stores, float64(t.Balance), median(own), room, q)
+	bid, ok = s.rivalBidModel(m.rival, t.Name, t.Stores, float64(t.Balance), median(own), room, q)
 	return bid, len(own) > 0, ok
 }
 
@@ -503,7 +525,7 @@ func (s *Spice) ladderPrices(o *core.Obs, ix *index, v *auctionView, m ladderMod
 		base = append(base, riv{name: t.Name, slots: maxS - t.Stores, stores: t.Stores, cash: cash, ownMed: median(w.ppc[t.Name])})
 	}
 	bidOf := func(r *riv, it *item) float64 {
-		b, ok := s.rivalBidModel(m.rival, r.stores, r.cash, r.ownMed, room, it.q)
+		b, ok := s.rivalBidModel(m.rival, r.name, r.stores, r.cash, r.ownMed, room, it.q)
 		if !ok {
 			switch {
 			case r.ownMed > 0 && it.q > 0:
