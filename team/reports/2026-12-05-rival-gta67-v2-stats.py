@@ -168,7 +168,8 @@ def main() -> int:
     c.add_argument("--league-bin")
     argv = sys.argv[1:]
     # on the lab every --grid parameter arrives as LAB_PARAM_<NAME> (ticks is read above)
-    argv += [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_") and k != "LAB_PARAM_TICKS"
+    known = {"SUITE", "COPIES", "FIELD", "GAMES", "SEED", "JITTER", "CLOCK_SKEW", "RIVALS"}  # others (job=...) are labels
+    argv += [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_") and k[10:] in known
              for x in (f"--{k[10:].lower().replace('_', '-')}", v)]
     a = ap.parse_args(argv)
     return {"cells": cells}[a.cmd](a)
