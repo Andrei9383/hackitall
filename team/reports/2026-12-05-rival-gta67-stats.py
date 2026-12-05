@@ -1,19 +1,19 @@
 """Numbers for a rival report (card #76): how a rival's rooms change our score, and what happens to prices in the
 zones we share with it. Stdlib only; reads league JSONL files.
 
-    python3 arena/rivalstats.py rooms DIR [--us spice]
+    python3 team/reports/2026-12-05-rival-gta67-stats.py rooms DIR [--us spice]
         DIR = a gauntlet --out directory (control-T<T>.jsonl, <room>-T<T>.jsonl). Per T and room, paired with the
         control room on the same games: our total-score change with its 95 % interval, mean paired change, DNQ,
         games below -25 %, mean rank, the 3 worst games and their cause (gauntlet.classify); and how the rival's
         own houses score against the houses they replace in control (vanilla-opus-v2).
 
-    python3 arena/rivalstats.py zones ROOM.jsonl CONTROL.jsonl [--us spice-1] [--rival gta67]
+    python3 team/reports/2026-12-05-rival-gta67-stats.py zones ROOM.jsonl CONTROL.jsonl [--us spice-1] [--rival gta67]
         Two league runs with --trace on the same seeds (the rival's room and control). Per tick, price / reservation
         and rating of: our stores that share a zone with a rival store, the rival's stores in those zones, our
         other stores; and our stores in the same games of control. A downward spiral shows as our shared-zone price
         falling tick after tick towards cost while control stays put.
 
-    python3 arena/rivalstats.py pair --room LINEUP --control LINEUP --games 200 --trace-games 24 --seed S --ticks T
+    python3 team/reports/2026-12-05-rival-gta67-stats.py pair --room LINEUP --control LINEUP --games 200 --trace-games 24 --seed S --ticks T
         Plays both lineups (finals preset, map visible) into $LAB_OUTPUT_DIR/pair, then rooms + leagueagg + zones.
         Without --room/--control: the gauntlet room of --gauntlet-room and the gauntlet control.
 """
@@ -25,7 +25,7 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "arena"))
 import gauntlet as G  # noqa: E402
 
 
