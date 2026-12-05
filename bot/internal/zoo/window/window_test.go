@@ -106,13 +106,14 @@ func TestDrillWindow(t *testing.T) {
 	for _, a := range acts {
 		if a.Kind == core.Sign && a.Tag == "bulk" && a.Supplier == 1 && a.Price == 20 {
 			qty += a.Qty
-			if a.Dur != 2 {
-				t.Fatalf("duration %d, want 2 (0.3 x cap 5, at least 2)", a.Dur)
+			if a.Dur != 3 {
+				t.Fatalf("duration %d, want 3 (0.3 x cap 5, at least 3)", a.Dur)
 			}
 		}
 	}
-	if qty != 380 {
-		t.Fatalf("cornered %d, want the 380 spare: %+v", qty, acts)
+	want := min(380, int(0.3*float64(o.Balance)/(20*3))) // the spare, or 30 % of the cash for 3 ticks at 20
+	if qty != want {
+		t.Fatalf("cornered %d, want %d (spare 380, cash bound): %+v", qty, want, acts)
 	}
 	ty := map[string]int{}
 	for _, m := range b.Marks() {
@@ -121,13 +122,15 @@ func TestDrillWindow(t *testing.T) {
 	if ty["window"] != 1 || ty["corner"] != 1 {
 		t.Fatalf("marks %v", ty)
 	}
-	acts, _ = b.Act(at(23))
-	for _, a := range acts {
-		if a.Kind == core.Sign && a.Tag == "bulk" {
-			t.Fatalf("cornered again before the contracts end: %+v", a)
+	for _, tick := range []int64{23, 24} {
+		acts, _ = b.Act(at(tick))
+		for _, a := range acts {
+			if a.Kind == core.Sign && a.Tag == "bulk" {
+				t.Fatalf("cornered again at %d before the contracts end: %+v", tick, a)
+			}
 		}
 	}
-	b.Act(at(24))
+	b.Act(at(25))
 	if ty := b.Marks(); len(ty) != 1 || ty[0]["type"] != "corner" {
 		t.Fatalf("no second corner at the end of the first: %v", ty)
 	}
@@ -135,7 +138,7 @@ func TestDrillWindow(t *testing.T) {
 	if e := edges(b.Marks()); len(e) != 1 || e[0] != "end" {
 		t.Fatalf("end mark %v", e)
 	}
-	// Cash bound: 0.3 x 7000 / (20 x 2) = 52 units.
+	// Cash bound: 0.3 x 7000 / (20 x 3) = 35 units.
 	b = newBot(t, "cornerer-window", "")
 	o = at(22)
 	o.Balance = 7000
@@ -146,7 +149,7 @@ func TestDrillWindow(t *testing.T) {
 			qty += a.Qty
 		}
 	}
-	if qty != 52 {
+	if qty != 35 {
 		t.Fatalf("cornered %d with 7k cash", qty)
 	}
 }
@@ -166,6 +169,48 @@ func TestPlaysLikeTheDecoy(t *testing.T) {
 		for i := range got {
 			if got[i] != want[i] {
 				t.Fatalf("%s: %+v vs decoy %+v", name, got[i], want[i])
+			}
+		}
+	}
+}
+
+// Corner contracts are hidden from the decoy, and one still queued a tick after signing is cancelled by the seat.
+func TestCornerContractsHidden(t *testing.T) {
+	b := newBot(t, "cornerer-window", "")
+	b.Act(at(20))
+	o := at(22)
+	acts, _ := b.Act(o)
+	var signs []core.Action
+	for _, a := range acts {
+		if a.Tag == "bulk" {
+			signs = append(signs, a)
+		}
+	}
+	if len(signs) == 0 {
+		t.Fatal("no corner")
+	}
+	o = at(23)
+	for i, a := range signs {
+		o.Contracts = append(o.Contracts, core.Contract{ID: int64(100 + i), SupplierID: a.Supplier, StoreID: a.Store, Qty: a.Qty,
+			Price: a.Price, Duration: a.Dur, StartTick: -1, EndTick: 22 + int64(a.Dur), Status: core.Queued})
+	}
+	acts, _ = b.Act(o)
+	cancels := 0
+	for _, a := range acts {
+		if a.Kind == core.Cancel {
+			if a.Tag != "bulk" {
+				t.Fatalf("the decoy cancelled a corner contract: %+v", a)
+			}
+			cancels++
+		}
+	}
+	if cancels != len(signs) {
+		t.Fatalf("%d cancels for %d queued corner contracts", cancels, len(signs))
+	}
+	if acts, _ = b.Act(o); len(acts) > 0 {
+		for _, a := range acts {
+			if a.Kind == core.Cancel {
+				t.Fatalf("cancelled twice: %+v", a)
 			}
 		}
 	}

@@ -40,7 +40,7 @@ type Params struct {
 	CheapMarkup float64 `json:"cheapMarkup"` // price window: price = ceil(CheapMarkup x the cheapest listed drill)
 	Zone        string  `json:"zone"`        // price window: the zone by name ("" = most rival stores)
 
-	DrillDurFrac float64 `json:"drillDurFrac"` // drill window: contracts run this share of the cap (at least 2 ticks)
+	DrillDurFrac float64 `json:"drillDurFrac"` // drill window: contracts run this share of the cap (at least 3 ticks)
 	DrillCash    float64 `json:"drillCash"`    // drill window: one signing takes at most this share of the cash
 	DrillPremium int64   `json:"drillPremium"` // drill window: offered price = listed + this
 
@@ -73,11 +73,13 @@ type Bot struct {
 	d          *decoy.Bot
 
 	open, done bool
-	zone       int64           // price window: the zone
-	zoneStores []int64         // price window: its stores in that zone at the start
-	sent       map[int64]int64 // price window: store -> cheap price sent
-	cornerEnd  int64           // drill window: tick its corner contracts end
-	drill      int64           // drill window: the drill it corners
+	zone       int64              // price window: the zone
+	zoneStores []int64            // price window: its stores in that zone at the start
+	sent       map[int64]int64    // price window: store -> cheap price sent
+	cornerEnd  int64              // drill window: tick its corner contracts end
+	corners    map[cornerKey]bool // drill window: the contracts it signed (hidden from the decoy)
+	cancelled  map[int64]bool     // drill window: corner contracts it cancelled
+	drill      int64              // drill window: the drill it corners
 	marks      []map[string]any
 	c          map[string]float64
 }
@@ -91,7 +93,8 @@ func New(name, kind string, p Params) (*Bot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s play: %w", name, err)
 	}
-	return &Bot{name: name, kind: kind, p: p, d: d, sent: map[int64]int64{}, c: map[string]float64{}}, nil
+	return &Bot{name: name, kind: kind, p: p, d: d, sent: map[int64]int64{}, corners: map[cornerKey]bool{},
+		cancelled: map[int64]bool{}, c: map[string]float64{}}, nil
 }
 
 func register(name, kind string) {
@@ -156,8 +159,44 @@ func (b *Bot) Bounds(o *core.Obs) (start, stop, end int64, ok bool) {
 func (b *Bot) Open() bool { return b.open }
 
 // Act implements core.Strategy.
+// cornerKey identifies a corner contract in the contracts event (which carries no tag).
+type cornerKey struct {
+	supplier, store, price, submit int64
+	qty, dur                       int
+}
+
+func keyOf(c core.Contract) cornerKey {
+	return cornerKey{c.SupplierID, c.StoreID, c.Price, c.EndTick - int64(c.Duration), c.Qty, c.Duration}
+}
+
+// hideCorners: the decoy does not see the corner contracts (it would count them as cover and cancel the queued
+// ones as its own); the seat itself cancels a corner contract still queued a tick after signing (a queued
+// contract expires at its end with nothing back; a cancel returns 80 %).
+func (b *Bot) hideCorners(o *core.Obs) (*core.Obs, []core.Action) {
+	if len(b.corners) == 0 {
+		return o, nil
+	}
+	view := *o
+	view.Contracts = nil
+	var acts []core.Action
+	for _, c := range o.Contracts {
+		if !b.corners[keyOf(c)] {
+			view.Contracts = append(view.Contracts, c)
+			continue
+		}
+		if c.Status == core.Queued && o.Why == core.WhyTick && o.Tick > c.EndTick-int64(c.Duration) && !b.cancelled[c.ID] {
+			b.cancelled[c.ID] = true
+			b.c["cornerCancels"]++
+			acts = append(acts, core.Action{Kind: core.Cancel, Contract: c.ID, Tag: "bulk"})
+		}
+	}
+	return &view, acts
+}
+
 func (b *Bot) Act(o *core.Obs) ([]core.Action, int64) {
-	acts, wake := b.d.Act(o)
+	view, own := b.hideCorners(o)
+	acts, wake := b.d.Act(view)
+	acts = append(own, acts...)
 	if o.Phase != core.Playing || b.done {
 		return acts, wake
 	}
@@ -349,9 +388,11 @@ func (b *Bot) drillWindow(o *core.Obs, stop int64) []core.Action {
 	if cp <= 0 {
 		return nil
 	}
-	dur := max(2, int(math.Round(b.p.DrillDurFrac*float64(cp))))
+	// At least 3 ticks: a 2-tick contract still queued is seen a tick late and has expired before the cancel lands
+	// (rehearsal 3: "Contract already EXPIRED").
+	dur := max(3, int(math.Round(b.p.DrillDurFrac*float64(cp))))
 	dur = min(dur, cp, int(stop-o.Tick)+1)
-	if dur < 2 {
+	if dur < 3 {
 		return nil
 	}
 	price := sp.Price + b.p.DrillPremium
@@ -372,6 +413,7 @@ func (b *Bot) drillWindow(o *core.Obs, stop int64) []core.Action {
 		}
 		left -= q
 		acts = append(acts, core.Action{Kind: core.Sign, Supplier: sp.ID, Store: m.ID, Qty: q, Price: price, Dur: dur, Tag: "bulk"})
+		b.corners[cornerKey{sp.ID, m.ID, price, o.Tick, q, dur}] = true
 	}
 	b.cornerEnd = o.Tick + int64(dur)
 	b.c["corners"]++

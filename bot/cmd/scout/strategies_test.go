@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -120,5 +122,23 @@ func TestEveryStrategyOnTheWire(t *testing.T) {
 				t.Errorf("start record %v", start)
 			}
 		})
+	}
+}
+
+// The example params files the seats launcher points at (arena/seat-params) build their strategies.
+func TestSeatParamsExamples(t *testing.T) {
+	files, _ := filepath.Glob("../../../arena/seat-params/*.json")
+	if len(files) == 0 {
+		t.Skip("no arena/seat-params next to this module")
+	}
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := strings.TrimSuffix(filepath.Base(f), ".json")
+		if _, err := buildStrategy(name, string(data), 1); err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
 	}
 }

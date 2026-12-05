@@ -1,0 +1,7 @@
+# Seats for a rehearsal against the local server (arena/scout_seats.sh --local --seats arena/seats-local.example).
+# Keys: the local demo teams (spicerush/README.md section 2). The names are placeholders, not the real ones.
+alpha-key-0000000100000000000000 decoy Placeholder Prime
+beta-key-00000000200000000000000 prober Placeholder v3
+gamma-key-0000000300000000000000 dumper-window Placeholder Mk2
+delta-key-0000000400000000000000 cornerer-window Placeholder Nova
+epsilon-key-00000050000000000000 bargain Placeholder Atlas

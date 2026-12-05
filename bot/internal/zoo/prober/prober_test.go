@@ -142,7 +142,7 @@ func TestPlays(t *testing.T) {
 		if a.Kind == core.Bid {
 			t.Fatalf("bid in PLAYING: %+v", a)
 		}
-		if a.Kind == core.SetPrice && a.Price != 28 { // 1.55 x 18
+		if a.Kind == core.SetPrice && a.Price != 32 { // 1.8 x 18
 			t.Fatalf("price %d", a.Price)
 		}
 	}

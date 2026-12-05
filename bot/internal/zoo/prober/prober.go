@@ -39,11 +39,13 @@ type Params struct {
 	Play decoy.Params `json:"play"` // the game after the auction (the decoy's auction is never used)
 }
 
-// Defaults: caps 10-60 %, steps of 1.5 %, opens at 2 %; the game plays at 1.55x the cheapest drill with
+// Defaults: caps 10-60 %, steps of 1.5 %, opens at 2 %; the game plays at 1.8x the cheapest drill with
 // smaller refills than the decoy.
 func Defaults() Params {
 	play := decoy.Defaults()
-	play.Markup, play.QtyShelf, play.SalesCover, play.MinTopUp, play.HighStock = 1.55, 0.2, 1.0, 0.2, 0.45
+	// 1.8x: with the decoy's FallbackMargin 1.25 it may still buy from drills up to 1.44x the cheapest when the
+	// cheap ones are crowded (at 1.55x a crowded room starved its shelves: rehearsal 1, card #126).
+	play.Markup, play.QtyShelf, play.MinTopUp, play.HighStock = 1.8, 0.2, 0.2, 0.45
 	return Params{CapLo: 0.10, CapHi: 0.60, Open: 0.02, Step: 0.015, ReactMs: 400, LastMs: 600, Reserve: 0.08, Play: play}
 }
 

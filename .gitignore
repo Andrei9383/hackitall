@@ -16,3 +16,6 @@ house-*.jsonl
 bot/scout
 bot/house
 bot/scoutreport
+# card #126: seat files hold API keys
+arena/seats*.txt
+*.seats
