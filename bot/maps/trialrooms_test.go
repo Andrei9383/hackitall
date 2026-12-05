@@ -25,7 +25,14 @@ func TestTrialRooms(t *testing.T) {
 		"trialfield-sunday-trial":     {2000, 10, "trial", 1, 1, 0, 0},
 		"trialfield-sunday-finals40":  {2000, 10, "finals40", 1, 1, 0, 0},
 		"trialfield-sunday-triallike": {2000, 10, "triallike", 1, 1, 0, 0},
+		// card #143
+		"trialfield-scrim-t24":        {2000, 10, "trial-t24", 0, 0, 1, 0},
+		"trialfield-scrim-t26":        {2000, 10, "trial-t26", 0, 0, 0, 0},
+		"trialfield-sunday-v2":        {2000, 10, "trial,triallike,finals40,trial-scrim", 0, 0, 0, 0},
+		"trialfield-sunday-v2-sniper": {2000, 10, "trial,triallike,finals40,trial-scrim", 0, 0, 0, 0},
+		"trialfield-sunday-v2-scrim":  {2000, 10, "trial-scrim", 0, 0, 0, 0},
 	}
+	size := map[string]int{"trialfield-scrim-t24": 11, "trialfield-scrim-t26": 12} // + us = the real 12 / 13 houses
 	rooms := TrialRooms()
 	if len(rooms) != len(want) {
 		t.Fatalf("%d rooms, want %d: %v", len(rooms), len(want), TrialRoomNames())
@@ -35,8 +42,15 @@ func TestTrialRooms(t *testing.T) {
 		if !ok {
 			t.Fatalf("unexpected room %s", r.Name)
 		}
-		if r.FieldSize() != 19 {
-			t.Errorf("%s: field of %d houses, want 19 (+ us = 20): %s", r.Name, r.FieldSize(), r.Lineup())
+		want := 19
+		if n, ok := size[r.Name]; ok {
+			want = n
+		}
+		if r.FieldSize() != want {
+			t.Errorf("%s: field of %d houses, want %d (+ us): %s", r.Name, r.FieldSize(), want, r.Lineup())
+		}
+		if (r.Set == "scrim") != (strings.Contains(r.Name, "scrim") || strings.Contains(r.Name, "-v2")) {
+			t.Errorf("%s: set %q", r.Name, r.Set)
 		}
 		c := r.Config
 		if c.PlayingTicks != 500 || c.TickIntervalMs != w.tickMs || c.AuctionRoundDurationSeconds != w.roundS ||
@@ -55,6 +69,16 @@ func TestTrialRooms(t *testing.T) {
 		}
 		if count["trial-apex"] != w.apex || count["trial-ph-bench"] != w.bench || count["absent"] != w.idle || count["trial-ph-ladder43"] != w.ladder3 {
 			t.Errorf("%s: field %s", r.Name, r.Lineup())
+		}
+		if r.Set == "scrim" {
+			if strings.HasPrefix(r.Name, "trialfield-sunday") && (r.Preset != "finals" || count["ra7van-scrim"] != 1 ||
+				count["trial-regular-s2"] != 1 || count["trial-ph-bench-r"]+count["trial-ph-sniper-r"] != 1) {
+				t.Errorf("%s: preset %q, field %s", r.Name, r.Preset, r.Lineup())
+			}
+			if !strings.HasPrefix(r.Name, "trialfield-sunday") && r.Preset != "" {
+				t.Errorf("%s: preset %q", r.Name, r.Preset)
+			}
+			continue
 		}
 		if strings.HasPrefix(r.Name, "trialfield-sunday") && (r.Preset != "finals" || count["vanilla-gemini-v3"] != 3 || count["ra7van-trial"] != 1) {
 			t.Errorf("%s: preset %q, field %s", r.Name, r.Preset, r.Lineup())

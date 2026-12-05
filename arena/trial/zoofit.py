@@ -42,7 +42,22 @@ SEATS = {
     "g2": dict(_COMMON, **{"Team B 6": "idle"}),  # Team B 6 did not start in G2
     "g3": dict(_COMMON, **{"Team B 6": "trial-ph-ladder43"}),
 }
-EXCLUDED = {"g2": {"Team B 6"}, "g3": set()}  # seats left out of the real statistics (DNS)
+# Card #143: the rival-hosted scrimmages (team/reports/trial/scout{1,2}-profile.json; display name -> zoo label as
+# seated in league --room trialfield-scrim-t24 / -t26, bot/maps/trialrooms.go). Our decoy's seat "Yolooo 1" is
+# `decoy` (run the fidelity rooms with --lineup decoy); in S1 ph0en1x's decoy is seated as `decoy` too.
+SEATS["s1"] = {
+    "Andrei 1": "trial-andrei", "Andrei 2": "trial-andrei", "Andrei 3": "trial-andrei",
+    "Diana 1": "trial-regular-s1", "Wildcard 2": "trial-regular-s1", "Diana 2": "trial-regular-r",
+    "Moto 1": "trial-moto1", "Moto 2": "trial-moto2", "ioan 1": "trial-teamd",
+    "EduardNita 1": "decoy", "Yolooo 1": "decoy", "Wildcard 1": "absent",
+}
+SEATS["s2"] = {
+    "Diana 1": "trial-regular-s2", "Wildcard 2": "trial-regular-s2", "Diana 2": "trial-regular-r",
+    "Andrei 2": "trial-andrei-s2", "Andrei 1": "trial-andrei", "Andrei 3": "trial-andrei",
+    "Moto 2": "trial-moto2-s2", "Moto 1": "trial-moto1", "Ra7van 1": "ra7van-scrim", "Ra7van 2": "ra7van-scrim",
+    "Wildcard 1": "trial-wildcard1", "EduardNita 1": "trial-ph-ladder-r", "Yolooo 1": "decoy",
+}
+EXCLUDED = {"g2": {"Team B 6"}, "g3": set(), "s1": {"Wildcard 1"}, "s2": set()}  # seats left out of the real statistics (DNS)
 LABEL_ORDER = ["trial-diana", "trial-apex", "trial-regular", "trial-ph-sniper", "trial-ph-bench", "trial-ph-mid",
                "trial-ph-weak", "trial-ph-ladder", "trial-ph-ladder43", "ra7van-trial", "trial-teamd", "trial-teame"]
 
@@ -453,9 +468,15 @@ def main(argv=None):
     ap.add_argument("--sim", required=True, help="league --fingerprint JSON (compared with G2 when --sim-g3 is given)")
     ap.add_argument("--sim-g3", help="league --fingerprint JSON of the G3 room")
     ap.add_argument("--md", action="store_true", help="Markdown tables, ready for a report")
+    ap.add_argument("--scrim", action="store_true", help="card #143: compare with the scrimmages instead: real = "
+                    "scout1/scout2-profile.json (S1 t24 / S2 t26), --sim = room trialfield-scrim-t24, --sim-g3 = -t26")
     a = ap.parse_args(argv)
     try:
-        real2, real3 = Real(load(a.real_g2), "g2"), Real(load(a.real_g3), "g3")
+        if a.scrim:
+            d = REPO / "team" / "reports" / "trial"
+            real2, real3 = Real(load(d / "scout1-profile.json"), "s1"), Real(load(d / "scout2-profile.json"), "s2")
+        else:
+            real2, real3 = Real(load(a.real_g2), "g2"), Real(load(a.real_g3), "g3")
         sim = Sim(load(a.sim))
         sim3 = Sim(load(a.sim_g3)) if a.sim_g3 else None
     except (OSError, ValueError) as e:
@@ -464,7 +485,10 @@ def main(argv=None):
     if not sim.games or (sim3 is not None and not sim3.games):
         print("zoofit: no games in the fingerprint file", file=sys.stderr)
         return 1
-    sys.stdout.write(report(real2, real3, sim, sim3, a.md))
+    out = report(real2, real3, sim, sim3, a.md)
+    if a.scrim:
+        out = out.replace("real trial houses", "real scrimmage houses").replace("G2", "S1").replace("G3", "S2")
+    sys.stdout.write(out)
     return 0
 
 

@@ -176,6 +176,9 @@ func trialRooms() []*Room {
 func trialfieldRooms() []*Room {
 	var out []*Room
 	for _, tr := range maps.TrialRooms() {
+		if tr.Set != "" {
+			continue // card #143's scrim rooms: --rooms trialscrim
+		}
 		w := 1.0
 		switch {
 		case tr.Name == "trialfield-sunday":
@@ -184,6 +187,31 @@ func trialfieldRooms() []*Room {
 			w = 1.0 / 3
 		}
 		out = append(out, trialfieldRoom(tr, w))
+	}
+	return out
+}
+
+// trialscrimRooms: card #143's rooms (bot/maps/trialrooms.go, Set "scrim"): the two scrimmage lineups (t24, t26)
+// and the Sunday v2 mix, which rotates four suites (here four rooms of a quarter of the weight each, as
+// trialfieldRooms does), with the bench and the sniper as ph0en1x at half weight each.
+func trialscrimRooms() []*Room {
+	var out []*Room
+	for _, tr := range maps.TrialRooms() {
+		if tr.Set != "scrim" {
+			continue
+		}
+		switch tr.Name {
+		case "trialfield-sunday-v2", "trialfield-sunday-v2-sniper":
+			for _, s := range tr.Suites {
+				t := tr
+				t.Name, t.Suites = tr.Name+"@"+s, []string{s}
+				out = append(out, trialfieldRoom(t, 0.5/float64(len(tr.Suites))))
+			}
+		case "trialfield-sunday-v2-scrim":
+			continue // = the trial-scrim quarter above
+		default:
+			out = append(out, trialfieldRoom(tr, 1))
+		}
 	}
 	return out
 }
@@ -214,8 +242,10 @@ func builtinRooms(name string) ([]*Room, error) {
 		return trialRooms(), nil
 	case "trialfield":
 		return trialfieldRooms(), nil
+	case "trialscrim":
+		return trialscrimRooms(), nil
 	}
-	return nil, fmt.Errorf("--rooms %q: want default, finals, diverse, trial or trialfield (or --room file.json)", name)
+	return nil, fmt.Errorf("--rooms %q: want default, finals, diverse, trial, trialfield or trialscrim (or --room file.json)", name)
 }
 
 type episode struct {
