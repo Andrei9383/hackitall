@@ -37,6 +37,18 @@ when the two entries and binaries are the same the games are played once and the
 
     python3 arena/gauntlet.py --us spice@bot/params/guard.json --baseline spice --rooms whale,allin,sniper
 
+Diverse rooms (card #105): a room named diverse-finals40 or diverse-likely seats only US and lets the league draw a
+Sunday-like field per game (league --room: 15-23 distinct jittered houses from rival ports, strong unknowns, LLM
+one-shots and weak/faulty bots, a network class per house; its own suite, finals40 or likely). Judge them by the A/B
+rows (us vs the baseline in the same diverse games); their "room vs control" change compares another field (and, for
+diverse-likely, other maps), so it is not a paired effect of the room.
+
+    python3 arena/gauntlet.py --us spice@bot/params/x.json --baseline spice --rooms diverse-finals40,diverse-likely
+    python3 arena/gauntlet.py --us spice@bot/params/x.json --baseline spice --suite likely --rooms diverse
+
+"diverse" in --rooms is the diverse room of --suite (diverse-finals40 or diverse-likely): control and diverse room then
+play the same maps.
+
 --jitter and --clock-skew are passed to the league (network stress for auction-timing changes; default: the
 preset's).
 
@@ -65,6 +77,7 @@ DEFAULT_ROOMS = ["kamikaze", "unpriced", "blitz", "dumper", "pebble", "cornerer"
                  "creeper", "capholder", "follower", "flipper", "allin", "pulse", "oscillator", "warrior", "jammer",
                  "mirror"]
 CONTROL = "control"
+DIVERSE = ("diverse-finals40", "diverse-likely")  # league --room: a Sunday-like field drawn per game (card #105)
 MIRROR = "mirror"
 FILLER = "vanilla-opus-v2"  # the strategy an adversary replaces in the room (5 of them in control)
 TAIL = -0.25                # a game below this paired change counts in the tail
@@ -88,8 +101,18 @@ def us_entry(us: str) -> tuple[str, str]:
     return entry, name
 
 
+def diverse_room(suite: str) -> str:
+    """The diverse room that plays `suite`'s maps (--rooms diverse)."""
+    room = f"diverse-{suite}"
+    if room not in DIVERSE:
+        raise SystemExit(f"--rooms diverse: no diverse room plays suite {suite!r} (have {', '.join(DIVERSE)})")
+    return room
+
+
 def lineup(room: str, us: str) -> str:
     entry, _ = us_entry(us)
+    if room in DIVERSE:
+        return f"{entry}:1"
     if room == CONTROL:
         mid = f"{FILLER}:5"
     elif room == MIRROR:
@@ -390,7 +413,8 @@ def stem(room: str, t: int) -> str:
 def run_room(exe: Path, room: str, t: int, a, out: Path, workers: int, us: str | None = None, prefix: str = "") -> Path:
     """Play one room with `us` (default --us) in our seat; prefix names the output files (base- for the baseline)."""
     path = out / f"{prefix}{stem(room, t)}.jsonl"
-    cmd = [str(exe), "--lineup", lineup(room, us or a.us), "--suite", a.suite, "--preset", a.preset, "--ticks", str(t),
+    where = ["--room", room] if room in DIVERSE else ["--suite", a.suite]
+    cmd = [str(exe), "--lineup", lineup(room, us or a.us), *where, "--preset", a.preset, "--ticks", str(t),
            "--games", str(a.games), "--seed", str(a.seed), "--workers", str(workers), "--out", str(path)]
     if not a.map_hidden:
         cmd.append("--map-visible")
@@ -434,6 +458,7 @@ def main(argv: list[str] | None = None) -> int:
     ticks = [int(x) for x in a.ticks.split(",") if x.strip()]
     rooms = DEFAULT_ROOMS if a.rooms == "all" else [r.strip() for r in a.rooms.split(",") if r.strip()]
     rooms = [r for r in rooms if r != CONTROL]
+    rooms = [diverse_room(a.suite) if r == "diverse" else r for r in rooms]
     workers = a.workers or int(os.environ.get("LAB_CPUS") or 0) or os.cpu_count() or 1
     par = max(1, min(a.parallel, workers))
     if a.out:

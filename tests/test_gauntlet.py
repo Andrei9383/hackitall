@@ -235,3 +235,29 @@ def test_network_flags_reach_league(tmp_path, monkeypatch):
     a.jitter, a.clock_skew = None, None
     g.run_room(Path("/x/league"), "control", 50, a, tmp_path, 1)
     assert "--jitter" not in seen[0] and "--clock-skew" not in seen[0]
+
+
+def test_diverse_rooms_seat_only_us_and_pass_room(tmp_path, monkeypatch):
+    seen = []
+
+    class P:
+        returncode, stdout, stderr = 0, "", ""
+
+    monkeypatch.setattr(g.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or P())
+    assert g.lineup("diverse-finals40", "spice") == "spice:1"
+    a = g.argparse.Namespace(us="spice", suite="finals40", preset="finals", games=2, seed=1, map_hidden=False,
+                             jitter=None, clock_skew=None)
+    g.run_room(Path("/x/league"), "diverse-likely", 500, a, tmp_path, 1)
+    cmd = seen[0]
+    assert cmd[cmd.index("--room") + 1] == "diverse-likely" and "--suite" not in cmd
+    assert cmd[cmd.index("--lineup") + 1] == "spice:1"
+    seen.clear()
+    g.run_room(Path("/x/league"), "control", 500, a, tmp_path, 1)
+    assert "--room" not in seen[0] and seen[0][seen[0].index("--suite") + 1] == "finals40"
+
+
+def test_diverse_alias_follows_suite():
+    assert g.diverse_room("likely") == "diverse-likely"
+    assert g.diverse_room("finals40") == "diverse-finals40"
+    with pytest.raises(SystemExit):
+        g.diverse_room("trap")

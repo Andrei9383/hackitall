@@ -101,6 +101,7 @@ type house struct {
 	strat    core.Strategy
 	lat      int64
 	skew     int64 // its clock minus the server's
+	jit      int64 // its message jitter, ms (0 = Options.JitterMs)
 	bidSent  int64 // driver: when it last sent a bid (server time), -1e9 before the first
 	obsAt    int64 // last delivery of each message stream (they stay in order)
 	actAt    int64
