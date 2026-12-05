@@ -2,6 +2,7 @@ package spice
 
 import (
 	"math"
+	"slices"
 	"sort"
 
 	"hackitall/bot/internal/core"
@@ -697,11 +698,55 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 		}
 		alts = append(alts, alt{st: x, pi: s.v2Pi(ix, v, x)})
 	}
-	sort.SliceStable(alts, func(a, b int) bool { return alts[a].pi < alts[b].pi })
+	slices.SortStableFunc(alts, func(a, b alt) int {
+		if a.pi < b.pi {
+			return -1
+		}
+		if a.pi > b.pi {
+			return 1
+		}
+		return 0
+	})
 	g := left - 1 - F
 	if g < 0 {
 		g = 0
 	}
+	// Precompute rival per-customer medians once for all non-leftover alternatives (avoids sorting
+	// rival slices inside the per-alternative loop).
+	type rivalMed struct {
+		ppc    float64
+		hasOwn bool
+		cash   float64
+	}
+	var rivalMeds []rivalMed
+	var room float64
+	if len(alts) > g {
+		w := s.v2State()
+		room = median(w.room)
+		maxS := maxStores(o)
+		minBidI := maxInt64(o.Set.MinBid, 1)
+		rivalMeds = make([]rivalMed, 0, len(o.Teams))
+		for i := range o.Teams {
+			t := &o.Teams[i]
+			if !bidder(o, t) || maxS-t.Stores <= 0 {
+				continue
+			}
+			cash := math.Inf(1)
+			if v.ri.known {
+				if t.Balance < minBidI {
+					continue
+				}
+				cash = float64(t.Balance)
+			}
+			rm := rivalMed{cash: cash}
+			if own := w.ppc[t.Name]; len(own) > 0 {
+				rm.ppc = median(own)
+				rm.hasOwn = true
+			}
+			rivalMeds = append(rivalMeds, rm)
+		}
+	}
+	sb := o.Set.StartingBalance
 	for i := range alts {
 		a := &alts[i]
 		a.price, a.w = minBid, 1
@@ -709,8 +754,29 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 			continue // a guaranteed leftover: the minimum bid
 		}
 		a.w = 1 // full opportunity cost of the reference alternative (no uncancelled H*pi leakage)
-		if rs := s.v2Rivals(o, ix, v, a.st, H, a.pi); len(rs) > 0 {
-			a.price = math.Max(minBid, rs[0].bid)
+		if len(rivalMeds) > 0 {
+			q := s.m.expectedCustomers(ix, a.st, v.closed)
+			prior := 0.35 * H * a.pi
+			if sb > 0 {
+				prior = math.Min(prior, 0.45*float64(sb))
+			}
+			topBid := 0.0
+			for j, rv := range rivalMeds {
+				var bid float64
+				switch {
+				case rv.hasOwn && q > 0:
+					bid = rv.ppc * q
+				case room > 0 && q > 0:
+					bid = room * q
+				default:
+					bid = prior
+				}
+				bid = math.Min(bid, rv.cash)
+				if j == 0 || bid > topBid {
+					topBid = bid
+				}
+			}
+			a.price = math.Max(minBid, topBid)
 		}
 	}
 	k := maxStores(o) - v.holding

@@ -20,7 +20,21 @@ type storeEval struct {
 	nZones      int
 }
 
-func (s *Strategy) evaluateStore(o *core.Obs, storeID int64) storeEval {
+type evalCtx struct {
+	wi         *worldIndex
+	resPrice   float64
+	minCost    int64
+	effCost    float64
+	pProfit    int64
+	T          int
+	effTicks   int
+	unitMargin float64
+	avgCust    float64
+}
+
+func (s *Strategy) newEvalCtx(o *core.Obs) *evalCtx {
+	wi := s.worldIdx(o)
+	wi.ensureAuction(o)
 	resPrice, minCost := s.reservationPrice(o)
 	maxDur := s.effectiveMaxDur(o)
 	effCost := float64(minCost+1) * s.effUnitCostMult(maxDur)
@@ -28,39 +42,47 @@ func (s *Strategy) evaluateStore(o *core.Obs, storeID int64) storeEval {
 	if pProfit <= minCost {
 		pProfit = minCost + 1
 	}
+	T := s.effectivePlayingTicks(o)
+	unitMargin := float64(pProfit) - effCost
+	if unitMargin < 1 {
+		unitMargin = 1
+	}
+	return &evalCtx{
+		wi:         wi,
+		resPrice:   resPrice,
+		minCost:    minCost,
+		effCost:    effCost,
+		pProfit:    pProfit,
+		T:          T,
+		effTicks:   maxInt(1, T-2),
+		unitMargin: unitMargin,
+		avgCust:    wi.mapAvgCust / math.Max(0.25, wi.buyProb),
+	}
+}
 
-	custs, zids, hasRivals := s.estimateCustomersByZone(o, storeID, true)
+func (s *Strategy) evaluateStore(o *core.Obs, storeID int64) storeEval {
+	return s.evaluateStoreCtx(o, storeID, s.newEvalCtx(o))
+}
+
+func (s *Strategy) evaluateStoreCtx(o *core.Obs, storeID int64, ctx *evalCtx) storeEval {
+	wi := ctx.wi
+	var cbuf [4]int
+	var zbuf [4]int64
+	custs, zids, hasRivals := s.estimateCustomersWithIdx(o, storeID, true, wi, cbuf[:0], zbuf[:0])
 	totalCust := 0
 	for _, c := range custs {
 		totalCust += c
 	}
 
-	ownedZones := make(map[int64]int)
-	storeByID := make(map[int64]core.Store, len(o.Stores))
-	for _, st := range o.Stores {
-		storeByID[st.ID] = st
-	}
-	for _, ms := range o.Mine {
-		if st, ok := storeByID[ms.ID]; ok {
-			for _, zid := range st.Zones {
-				ownedZones[zid]++
-			}
-		}
-	}
-	zoneByID := make(map[int64]core.Zone, len(o.Zones))
-	for _, z := range o.Zones {
-		zoneByID[z.ID] = z
-	}
-
-	T := s.effectivePlayingTicks(o)
+	T := ctx.T
 	isOverlap := false
 	completesMonopoly := false
 	effCust := 0.0
 	for i, c := range custs {
 		mult := 1.0
-		if i < len(zids) && zids[i] > 0 && ownedZones[zids[i]] > 0 {
-			z := zoneByID[zids[i]]
-			if allZonesKnown(o) && len(z.Stores) > 0 && ownedZones[zids[i]]+1 >= len(z.Stores) {
+		if i < len(zids) && zids[i] > 0 && wi.ownedZones[zids[i]] > 0 {
+			z := wi.zoneByID[zids[i]]
+			if wi.mapFull && len(z.Stores) > 0 && wi.ownedZones[zids[i]]+1 >= len(z.Stores) {
 				completesMonopoly = true
 				mult = 1.08
 			} else {
@@ -75,12 +97,12 @@ func (s *Strategy) evaluateStore(o *core.Obs, storeID int64) storeEval {
 		effCust += float64(c) * mult
 	}
 
-	estUnits := s.willingForCusts(custs, pProfit, resPrice)
+	estUnits := s.willingForCusts(custs, ctx.pProfit, ctx.resPrice)
 	if totalCust > 0 && effCust != float64(totalCust) {
 		estUnits = int(math.Round(float64(estUnits) * (effCust / float64(totalCust))))
 	}
 	shelf := 0
-	if st, ok := storeByID[storeID]; ok {
+	if st, ok := wi.storeByID[storeID]; ok {
 		shelf = st.Shelf
 	}
 	if shelf > 0 && estUnits > shelf {
@@ -90,21 +112,13 @@ func (s *Strategy) evaluateStore(o *core.Obs, storeID int64) storeEval {
 		estUnits = 10
 	}
 
-	unitMargin := float64(pProfit) - effCost
-	if unitMargin < 1 {
-		unitMargin = 1
-	}
-
-	effTicks := maxInt(1, T-2)
 	ratingUpside := 1.0
 	if hasRivals && T >= 100 {
 		ratingUpside = 1.0 + math.Min(0.28, float64(T-80)/800.0)
 	}
-	grossProfit := int64(math.Round(float64(estUnits) * unitMargin * float64(effTicks) * ratingUpside))
+	grossProfit := int64(math.Round(float64(estUnits) * ctx.unitMargin * float64(ctx.effTicks) * ratingUpside))
 
-	buyProb := auctionBuyProb(o)
-	avgCust := mapAvgCustomers(o) / math.Max(0.25, buyProb)
-	qualRatio := effCust / math.Max(1.0, avgCust)
+	qualRatio := effCust / math.Max(1.0, ctx.avgCust)
 	isSuper := qualRatio >= 1.24 || (len(zids) >= 2 && qualRatio >= 1.10)
 	isMega := qualRatio >= 1.50 || (len(zids) >= 2 && qualRatio >= 1.38)
 	if isOverlap && !completesMonopoly && qualRatio < 1.45 {
@@ -261,12 +275,13 @@ func (s *Strategy) handleAuction(o *core.Obs, resEv resultEvents) ([]core.Action
 	}
 
 	// Compute robust market clearing prices from closed sold rounds (excluding early whale blowouts!).
+	evCtx := s.newEvalCtx(o)
 	var closedPrices []int64
 	var paidPerCusts []float64
 	for i, cr := range o.Closed {
 		if cr.Winner != "" && cr.PricePaid > 0 {
 			closedPrices = append(closedPrices, cr.PricePaid)
-			evClosed := s.evaluateStore(o, cr.StoreID)
+			evClosed := s.evaluateStoreCtx(o, cr.StoreID, evCtx)
 			// Any high bid (>=18% startingBalance) that was already visible on a poll before close
 			// (no late snipe raised it) is a passive early whale (e.g. ref) — exclude from marketPpc!
 			isEarlyWhale := (s.roundEarlyHighBid[cr.ID] >= cr.PricePaid || s.roundLastHighBid[cr.ID] >= cr.PricePaid) &&
@@ -324,7 +339,7 @@ func (s *Strategy) handleAuction(o *core.Obs, resEv resultEvents) ([]core.Action
 	}
 
 	// When MapVisible is true, rank all remaining unowned stores accurately.
-	mapFull := allZonesKnown(o)
+	mapFull := evCtx.wi.mapFull
 	var unopenedProfits []int64
 	var unopenedCusts []float64
 	if mapFull {
@@ -338,7 +353,7 @@ func (s *Strategy) handleAuction(o *core.Obs, resEv resultEvents) ([]core.Action
 		}
 		for _, st := range o.Stores {
 			if st.Owner == "" && !openSet[st.ID] && !closedSet[st.ID] {
-				ev := s.evaluateStore(o, st.ID)
+				ev := s.evaluateStoreCtx(o, st.ID, evCtx)
 				unopenedProfits = append(unopenedProfits, ev.grossProfit)
 				unopenedCusts = append(unopenedCusts, ev.estCust)
 			}
@@ -361,7 +376,7 @@ func (s *Strategy) handleAuction(o *core.Obs, resEv resultEvents) ([]core.Action
 		if !r.Open || (r.Leader == o.Me && o.Me != "") {
 			continue
 		}
-		ev := s.evaluateStore(o, r.StoreID)
+		ev := s.evaluateStoreCtx(o, r.StoreID, evCtx)
 
 		// Anti-unsold bargain check: on tight maps (scarcity >= 1.08) or later in the auction,
 		// never let a decent store vanish with NO_BIDS when we still need to qualify!
