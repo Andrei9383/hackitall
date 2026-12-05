@@ -1,0 +1,227 @@
+package spice
+
+import (
+	"math"
+	"testing"
+
+	"hackitall/bot/internal/core"
+)
+
+// Card #131 (auction_dominant.go): a dominant store, on hand-built sales.
+
+const domAll = `{"domLiftMax": 0.95, "domRatioLo": 2, "domRatioHi": 4, "domKeepRatio": 3, "domFullBid": true}`
+
+// domWorld: saleWorld plus zone D (3,000 people) served by store 1 alone (shelf 3,000), and three more rivals
+// (r4-r6) so that every store is fought for: 12 rival slots for 10 stores, no guaranteed leftover.
+func domWorld(onSale int64) *core.Obs {
+	o := crowd(saleWorld(onSale))
+	o.Zones = append(o.Zones, core.Zone{ID: 4, Name: "D", Population: 3000, Stores: []int64{1}})
+	o.Stores[0].Zones = []int64{1, 2, 4}
+	o.Stores[0].Shelf = 3000
+	return o
+}
+
+// crowd adds rivals r4-r6 with 100k and two free slots each.
+func crowd(o *core.Obs) *core.Obs {
+	for _, n := range []string{"r4", "r5", "r6"} {
+		o.Teams = append(o.Teams, core.Team{Name: n, Balance: 100_000})
+	}
+	return o
+}
+
+func TestDomParams(t *testing.T) {
+	p := DefaultParams()
+	if p.DomLiftMax != 0 || p.DomKeepRatio != 0 || p.DomFullBid {
+		t.Fatalf("card #131 switches must be off by default: %+v", p)
+	}
+	if d := parseFile(t, "../../params/default.json"); d != p {
+		t.Fatal("default.json differs from DefaultParams()")
+	}
+	for _, bad := range []string{`{"domLiftMax": -0.1}`, `{"domLiftMax": 1.2}`, `{"domRatioLo": 0.5}`,
+		`{"domRatioLo": 3, "domRatioHi": 2}`, `{"domKeepRatio": -1}`, `{"domKeepRatio": 0.5}`} {
+		if _, err := ParseParams([]byte(bad)); err == nil {
+			t.Errorf("%s must be refused", bad)
+		}
+	}
+	for _, f := range []string{"c131-dom.json", "c131-dom-x.json", "c131-dom-g.json"} {
+		parseFile(t, "../../params/"+f)
+	}
+}
+
+func TestDomShare(t *testing.T) {
+	s := mustNew(t, domAll)
+	for _, tc := range []struct{ rho, want float64 }{{1, 0.5}, {2, 0.5}, {3, 0.725}, {4, 0.95}, {40, 0.95},
+		{math.Inf(1), 0.95}} {
+		if got := s.domShare(tc.rho); math.Abs(got-tc.want) > 1e-9 {
+			t.Errorf("rho %.1f: share %.3f, want %.3f", tc.rho, got, tc.want)
+		}
+	}
+	if got := mustNew(t, "").domShare(10); got != 0.5 {
+		t.Errorf("off: share %.3f, want FirstStoreBudgetFrac", got)
+	}
+	if domRho(10, 0) != math.Inf(1) || domRho(0, 0) != 1 || domRho(6, 3) != 2 {
+		t.Error("domRho")
+	}
+}
+
+func TestDomTop(t *testing.T) {
+	s := mustNew(t, domAll)
+	o := domWorld(3)
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	top, rho := s.domTop(o, ix, &v)
+	if top != 1 || rho < 4 {
+		t.Fatalf("domWorld: top %d rho %.2f, want store 1 and rho >= 4", top, rho)
+	}
+	// Store 1 sold: the two-zone store 2 is the best of the rest, ahead of the one-zone stores but not by 3x.
+	sold(o, 1, "r1", 50_000)
+	ix = newIndex(o)
+	v = s.auctionView(o, ix)
+	if top, rho = s.domTop(o, ix, &v); top != 2 || rho >= 3 {
+		t.Fatalf("store 1 sold: top %d rho %.2f", top, rho)
+	}
+	// saleWorld (no dominant store).
+	o = crowd(saleWorld(3))
+	ix = newIndex(o)
+	v = s.auctionView(o, ix)
+	if _, rho = s.domTop(o, ix, &v); rho >= 2 {
+		t.Fatalf("saleWorld: rho %.2f, want < 2", rho)
+	}
+}
+
+// Without a dominant store every switch is a no-op: the cap of every store is main's.
+func TestDomNoOpBalanced(t *testing.T) {
+	for id := int64(1); id <= 10; id++ {
+		o := crowd(saleWorld(id))
+		main, dom := mustNew(t, ""), mustNew(t, domAll)
+		ix := newIndex(o)
+		vm, vd := main.auctionView(o, ix), dom.auctionView(o, ix)
+		if a, b := main.bidCap(o, ix, &vm, &o.Open[0]), dom.bidCap(o, ix, &vd, &o.Open[0]); a != b {
+			t.Errorf("store %d: main cap %d, dominance cap %d", id, a, b)
+		}
+		if dom.domKeep(o, ix, &vd, &o.Open[0]) {
+			t.Errorf("store %d: kept", id)
+		}
+	}
+}
+
+// Lift: no store yet, the dominant store on sale: its cap rises from half the cash for two stores to 0.95.
+func TestDomLift(t *testing.T) {
+	o := domWorld(1)
+	main, dom := mustNew(t, ""), mustNew(t, `{"domLiftMax": 0.95}`)
+	ix := newIndex(o)
+	vm, vd := main.auctionView(o, ix), dom.auctionView(o, ix)
+	spend := float64(o.Balance - 2*vm.wc)
+	cm, cd := main.bidCap(o, ix, &vm, &o.Open[0]), dom.bidCap(o, ix, &vd, &o.Open[0])
+	if float64(cm) > 0.5*spend+1 {
+		t.Fatalf("main: cap %d above the first-store budget %.0f", cm, 0.5*spend)
+	}
+	// Within 0.95 x the cash for two stores and what the cheapest alternative's predicted price leaves.
+	if float64(cd) < 0.75*spend || float64(cd) > 0.95*spend+1 {
+		t.Fatalf("lift: cap %d, want 0.75-0.95 x %.0f", cd, spend)
+	}
+	if dom.rep["aguard_dom_lift"] != 1 {
+		t.Fatal("lift not counted")
+	}
+}
+
+// Reserve: no store yet, a small store on sale while the dominant one is still to come: it may take only what the
+// dominant store's share leaves.
+func TestDomReserve(t *testing.T) {
+	o := domWorld(3)
+	main, dom := mustNew(t, ""), mustNew(t, `{"domLiftMax": 0.95}`)
+	ix := newIndex(o)
+	vm, vd := main.auctionView(o, ix), dom.auctionView(o, ix)
+	spend := float64(o.Balance - 2*vm.wc)
+	cm, cd := main.bidCap(o, ix, &vm, &o.Open[0]), dom.bidCap(o, ix, &vd, &o.Open[0])
+	if float64(cd) > 0.05*spend+1 || cd >= cm {
+		t.Fatalf("reserve: cap %d (main %d), want <= 0.05 x %.0f", cd, cm, spend)
+	}
+	if dom.rep["aguard_dom_reserve"] != 1 {
+		t.Fatal("reserve not counted")
+	}
+	// The dominant store sold: main's cap again.
+	sold(o, 1, "r1", 90_000)
+	ix = newIndex(o)
+	vm, vd = main.auctionView(o, ix), dom.auctionView(o, ix)
+	if a, b := main.bidCap(o, ix, &vm, &o.Open[0]), dom.bidCap(o, ix, &vd, &o.Open[0]); a != b {
+		t.Fatalf("dominant store sold: main %d, dominance %d", a, b)
+	}
+}
+
+// bidsAtSnipe: the bids spice sends on the open round at its snipe time.
+func bidsAtSnipe(s *Spice, o *core.Obs) []core.Action {
+	o.NowMs = o.Open[0].EndsAtMs - s.effectiveSnipeLead(o, cooldownMs(o))
+	acts, _ := s.Act(o)
+	return kinds(acts, core.Bid)
+}
+
+// Keep: holding one store with one free slot left, no bid on a small store while the dominant one is to come.
+// Store 2 (two zones) is sold first, so that what is left besides store 1 are one-zone stores, as on m3.
+func TestDomKeep(t *testing.T) {
+	keep := `{"domKeepRatio": 3}`
+	held := func(onSale int64) *core.Obs {
+		o := domWorld(onSale)
+		sold(o, 2, "r2", 30_000)
+		sold(o, 3, "us", 10_000)
+		return o
+	}
+	if b := bidsAtSnipe(mustNew(t, ""), held(4)); len(b) != 1 {
+		t.Fatalf("main: one store held, store 4 on sale: bids %v", b)
+	}
+	s := mustNew(t, keep)
+	if b := bidsAtSnipe(s, held(4)); len(b) != 0 {
+		t.Fatalf("keep: bid on store 4 with the dominant store to come: %v", b)
+	}
+	if s.rep["aguard_dom_keep"] != 1 {
+		t.Fatal("keep not counted")
+	}
+	// The dominant store itself: bid.
+	if b := bidsAtSnipe(mustNew(t, keep), held(1)); len(b) != 1 {
+		t.Fatalf("keep: no bid on the dominant store: %v", b)
+	}
+	// The dominant store sold to a rival: bid again.
+	o := held(4)
+	sold(o, 1, "r1", 90_000)
+	if b := bidsAtSnipe(mustNew(t, keep), o); len(b) != 1 {
+		t.Fatalf("keep, dominant store sold: bids %v", b)
+	}
+	// No store owned: never kept (DNQ).
+	o = domWorld(4)
+	sold(o, 2, "r2", 30_000)
+	if b := bidsAtSnipe(mustNew(t, keep), o); len(b) != 1 {
+		t.Fatalf("keep, no store owned: bids %v", b)
+	}
+}
+
+// Full bid: on the dominant store the decisive bid is the cap, whatever the room's crumbs predict.
+func TestDomFullBid(t *testing.T) {
+	setup := func() *core.Obs {
+		o := domWorld(1)
+		sold(o, 5, "r2", 200) // the room's history: small stores sold for 200
+		sold(o, 6, "r3", 200)
+		lead(o, "r1", 10_000)
+		return o
+	}
+	for _, tc := range []struct {
+		params string
+		full   bool
+	}{{`{"domLiftMax": 0.95}`, false}, {`{"domLiftMax": 0.95, "domFullBid": true}`, true}} {
+		s := mustNew(t, tc.params)
+		o := setup()
+		o.NowMs = o.Open[0].EndsAtMs - 9_000 // the round opens: the closed rounds are digested, no bid yet
+		if acts, _ := s.Act(o); len(kinds(acts, core.Bid)) != 0 {
+			t.Fatalf("%s: bid at the round's start: %v", tc.params, acts)
+		}
+		ix := newIndex(o)
+		v := s.auctionView(o, ix)
+		c := s.bidCap(o, ix, &v, &o.Open[0])
+		b := bidsAtSnipe(s, o)
+		if len(b) != 1 {
+			t.Fatalf("%s: bids %v", tc.params, b)
+		}
+		if got := b[0].Amount; (got == c) != tc.full {
+			t.Fatalf("%s: bid %d, cap %d", tc.params, got, c)
+		}
+	}
+}
