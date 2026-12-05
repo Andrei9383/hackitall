@@ -17,10 +17,13 @@ import (
 	"hackitall/bot/internal/zoo/rusher"
 )
 
-// Defaults: the rusher's parameters with spice as the brain (re-tuned values, see the report).
+// Defaults: the rusher's parameters with spice as the brain, re-tuned (team/reports/2026-12-05-zoo-families.md;
+// strong 20-house field, finals40 + likely, T = 500, 192 games per point, 24 points in two stages): ceiling
+// 58 % of the start, raises of 25 %: 2.56 M, rank 3.3 of 20 (the rusher with vanilla-gemini-v2: 2.13 M).
 func Defaults() rusher.Params {
 	p := rusher.Defaults()
 	p.Base = "spice"
+	p.Share, p.Window, p.Step, p.LastMs, p.QFull = 0.58, 0.6, 0.25, 600, 2.0
 	return p
 }
 

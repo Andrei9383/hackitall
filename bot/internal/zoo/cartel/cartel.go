@@ -69,11 +69,12 @@ type Params struct {
 	MaxWrites  int     `json:"maxWrites"`
 }
 
-// Defaults: the card's description (tranches 10-25 units, listed + ~3..7 on 18-24 drills, duration = cap,
-// <= 45 k in the auction) with the self-tune of the report (team/reports/2026-12-05-zoo-families.md).
+// Defaults: the card's description (tranches 10-25 units, <= 45 k in the auction) with the best point of the
+// self-tune (team/reports/2026-12-05-zoo-families.md: 24 points, 192 games each): premium 5-25 % (the card's
+// listed + 3..7 = bot/params/zoo/cartel-card.json), half the cap, no shelf floor.
 func Defaults() Params {
 	return Params{Base: "spice", AuctionShare: 0.45, StoreShare: 0.3, QMin: 0.4, QFull: 1.5, LeadMs: 1200, Desperate: 4, DesperateShare: 0.5,
-		Overbuy: 1.0, ShelfShare: 0.3, TrancheMin: 10, TrancheMax: 25, PremLo: 0.15, PremHi: 0.35, Band: 0.1, DurFrac: 1.0,
+		Overbuy: 1.0, ShelfShare: 0, TrancheMin: 10, TrancheMax: 25, PremLo: 0.05, PremHi: 0.25, Band: 0.1, DurFrac: 0.5,
 		LockBudget: 0.9, Keep: 0.02, MinRenew: 5, StuckTicks: 2, MaxLive: 240, MaxWrites: 150}
 }
 

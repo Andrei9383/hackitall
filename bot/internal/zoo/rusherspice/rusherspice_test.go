@@ -26,13 +26,14 @@ func TestRegisteredWithSpiceBrain(t *testing.T) {
 	}
 }
 
-// The rusher's auction: opens at 0.6 x the 50,000 ceiling on a two-zone store (zootest.Auction).
+// The rusher's auction: opens at 0.6 x the ceiling on a two-zone store (zootest.Auction): int(0.58 x 100,000)
+// = 57,999 (float), int(0.6 x 57,999) = 34,799.
 func TestRusherAuction(t *testing.T) {
 	s, _ := core.New("rusher-spice", nil, 1)
 	o := zootest.Auction(9000)
 	acts, _ := s.Act(o)
 	a := zootest.RequireBid(t, o, acts)
-	if a.Amount != 30_000 {
-		t.Fatalf("opening bid %d, want 30,000", a.Amount)
+	if a.Amount != 34_799 {
+		t.Fatalf("opening bid %d, want 34,799", a.Amount)
 	}
 }

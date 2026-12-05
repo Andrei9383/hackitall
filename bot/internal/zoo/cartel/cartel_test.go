@@ -36,7 +36,7 @@ func signs(acts []core.Action) []core.Action {
 // Tranches: 10..25 units, duration = the cap, offered at listed x 1.15..1.35 on the cheapest drill
 // (18: 21..24; band 10 % keeps it to the cheapest one while it has room).
 func TestTranches(t *testing.T) {
-	b := newBot(t, `{"shelfShare":0.5}`)
+	b := newBot(t, `{"shelfShare":0.5,"premLo":0.15,"premHi":0.35,"durFrac":1}`)
 	o := playing()
 	acts := b.Plan(o)
 	ss := signs(acts)
@@ -65,7 +65,7 @@ func TestTranches(t *testing.T) {
 
 // Renewal: an ACTIVE tranche at endTick-1 is cancelled and signed again (same drill, store, units) in one call.
 func TestRenewal(t *testing.T) {
-	b := newBot(t, `{"shelfShare":0}`)
+	b := newBot(t, `{"shelfShare":0,"durFrac":1}`)
 	o := playing()
 	o.Tick = 9
 	o.Contracts = []core.Contract{{ID: 7, SupplierID: 1, StoreID: 2, Qty: 20, Price: 22, Duration: 5, StartTick: 6,
@@ -89,7 +89,7 @@ func TestRenewal(t *testing.T) {
 
 // The game's last ticks: no renewal with MinRenew (5) or fewer ticks left.
 func TestNoRenewalAtTheEnd(t *testing.T) {
-	b := newBot(t, `{"shelfShare":0,"overbuy":0.01}`)
+	b := newBot(t, `{"shelfShare":0,"overbuy":0.01,"durFrac":1}`)
 	o := playing()
 	o.Tick = 46
 	o.Contracts = []core.Contract{{ID: 7, SupplierID: 1, StoreID: 2, Qty: 20, Price: 22, Duration: 5, StartTick: 43,

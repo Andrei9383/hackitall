@@ -43,10 +43,12 @@ type Params struct {
 	Reserve      float64 `json:"reserve"`      // cash kept per store for its first contracts, share of the starting cash
 }
 
-// Defaults: see the report (team/reports/2026-12-05-zoo-families.md) for the self-tune.
+// Defaults: the best point of its self-tune (team/reports/2026-12-05-zoo-families.md; strong 20-house field,
+// finals40 + likely, T = 500, 192 games per point, 48 points in two stages): 2.74 M, rank 2.7 of 20, the best
+// house after spice. The card's 77 k snipe / 15 k anchor is bot/params/zoo/barbell-card.json (2.49 M).
 func Defaults() Params {
-	return Params{Base: "spice", AnchorShare: 0.15, AnchorQ: 0.8, AnchorWindow: 0.6, AnchorLeadMs: 1500,
-		SnipeShare: 0.77, SnipeQ: 1.5, TopK: 3, SnipeRelax: 0.75, SnipeLeadMs: 50, Desperate: 2, Reserve: 0.02}
+	return Params{Base: "spice", AnchorShare: 0.2, AnchorQ: 0.8, AnchorWindow: 0.6, AnchorLeadMs: 1500,
+		SnipeShare: 0.55, SnipeQ: 1.5, TopK: 1, SnipeRelax: 0.75, SnipeLeadMs: 50, Desperate: 2, Reserve: 0.02}
 }
 
 // defaultOneWayMs is the one-way latency assumed before a bid's round trip was measured.

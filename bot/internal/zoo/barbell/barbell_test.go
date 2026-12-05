@@ -28,7 +28,7 @@ func bidOf(acts []core.Action) (int64, bool) {
 // zootest.Auction: store 2 (two zones, 700 population, the best store left) is open, 100k cash, start 100k.
 // Reserve 2 % = 2,000 per store: spendable 100,000 - 2,000 = 98,000.
 func TestSnipeAmountAndTiming(t *testing.T) {
-	b := newBot(t, "")
+	b := newBot(t, `{"snipeShare":0.77,"anchorShare":0.15}`)
 	o := zootest.Auction(5000)
 	if !b.IsTarget(o, 2) {
 		t.Fatal("store 2 (two zones, the best store left) is not a snipe target")
@@ -45,13 +45,13 @@ func TestSnipeAmountAndTiming(t *testing.T) {
 		t.Fatalf("wake %d, want %d (deadline - 150 ms)", wake, want)
 	}
 	o = zootest.Auction(150)
-	if amt, ok := bidOf(newBot(t, "").actAuction(o)); !ok || amt != 77_000 {
+	if amt, ok := bidOf(newBot(t, `{"snipeShare":0.77,"anchorShare":0.15}`).actAuction(o)); !ok || amt != 77_000 {
 		t.Fatalf("snipe %d (%v), want 77,000 at deadline - 150 ms", amt, ok)
 	}
 	// the cash left caps it: 60,000 - 2,000 reserve
 	o = zootest.Auction(150)
 	o.Balance = 60_000
-	if amt, _ := bidOf(newBot(t, "").actAuction(o)); amt != 58_000 {
+	if amt, _ := bidOf(newBot(t, `{"snipeShare":0.77,"anchorShare":0.15}`).actAuction(o)); amt != 58_000 {
 		t.Fatalf("snipe with 60k cash %d, want 58,000", amt)
 	}
 }
@@ -64,7 +64,7 @@ func (b *bot) actAuction(o *core.Obs) []core.Action {
 // A one-zone store of 200 population is no snipe target; as an anchor (customers >= 0.8 x typical) it gets
 // at most 15 % of the starting cash, and never the money kept for the snipe.
 func TestAnchor(t *testing.T) {
-	b := newBot(t, `{"anchorQ":0}`)
+	b := newBot(t, `{"anchorQ":0,"snipeShare":0.77,"anchorShare":0.15}`)
 	o := zootest.Auction(1500)
 	o.Open[0].StoreID = 4
 	if b.IsTarget(o, 4) {
@@ -79,14 +79,14 @@ func TestAnchor(t *testing.T) {
 	}
 	// cash 90,000: 88,000 spendable - 77,000 for the snipe = 11,000
 	o.Balance = 90_000
-	if amt := newBot(t, "").AnchorAmount(o); amt != 11_000 {
+	if amt := newBot(t, `{"snipeShare":0.77,"anchorShare":0.15}`).AnchorAmount(o); amt != 11_000 {
 		t.Fatalf("anchor with 90k cash %d, want 11,000", amt)
 	}
 	// outbid above its cap: no bid
 	o = zootest.Auction(1500)
 	o.Open[0].StoreID = 4
 	o.Open[0].HighBid = 15_000
-	if acts, _ := newBot(t, `{"anchorQ":0}`).Act(o); len(acts) > 0 {
+	if acts, _ := newBot(t, `{"anchorQ":0,"snipeShare":0.77,"anchorShare":0.15}`).Act(o); len(acts) > 0 {
 		if amt, ok := bidOf(acts); ok {
 			t.Fatalf("anchor bid %d over a high bid at its cap", amt)
 		}
@@ -95,7 +95,7 @@ func TestAnchor(t *testing.T) {
 
 // The round trip of a bid replaces the assumed latency.
 func TestMeasuredLatency(t *testing.T) {
-	b := newBot(t, "")
+	b := newBot(t, `{"snipeShare":0.77}`)
 	o := zootest.Auction(150)
 	acts := b.actAuction(o)
 	a, ok := bidOf(acts)
@@ -108,5 +108,17 @@ func TestMeasuredLatency(t *testing.T) {
 	b.results(&r)
 	if ow := b.oneWay(); ow != 150 {
 		t.Fatalf("one-way %d ms after a 300 ms round trip, want 150", ow)
+	}
+}
+
+// The tuned defaults: snipe 55 k, anchor 20 k (min(20,000, 98,000 - 55,000)).
+func TestDefaults(t *testing.T) {
+	b := newBot(t, "")
+	o := zootest.Auction(150)
+	if amt := b.SnipeAmount(o); amt != 55_000 {
+		t.Fatalf("snipe %d, want 55,000", amt)
+	}
+	if amt := b.AnchorAmount(o); amt != 20_000 {
+		t.Fatalf("anchor %d, want 20,000", amt)
 	}
 }
