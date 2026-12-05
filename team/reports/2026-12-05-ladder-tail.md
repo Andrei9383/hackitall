@@ -1,6 +1,6 @@
 # Card #113: ladder-sq's left tail in the all-in room
 
-Branch `card/113`, built on main 66feb34. ladder-sq = `bot/params/ladder-sq.json` = `{"ladderPrice": 2, "rivalCond": 2}`
+Branch `card/113`, built on main 66feb34 (main 43bcb49 merged in at the end). ladder-sq = `bot/params/ladder-sq.json` = `{"ladderPrice": 2, "rivalCond": 2}`
 (card #78). Question for I18 (making it the default): where does its fatter left tail come from (allin room -4.0 %,
 17 vs 7 games below -25 %, #86 run 6690), and can a fix remove it without losing the mean gains?
 
@@ -102,6 +102,8 @@ the fix off, for spice's defaults **and** for ladder-sq. Cells: control, warrior
 faulty-crash, gta67, rusher, rusher-mild, rusher-strong (likely), likely T=200, scenarios. Base vs branch identical
 32/32 in all 22 cells; branch vs branch `--trace` identical 32/32 in all 22. Negative control (control vs warrior
 lineup, same games): 0/32 identical, so the comparison is not vacuous. **ALL IDENTICAL**.
+After `lab sync` (merge of main 43bcb49, which brought #96, #102, #106), the check was run again against 43bcb49 (lab
+#7219, branch 948cadb, seed 113600): again ALL IDENTICAL, 44 of 44 comparisons at 32/32, negative control 0/32.
 
 ## 5. Lab cells
 
