@@ -115,6 +115,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=100500)
     ap.add_argument("--us", default="spice+spice@bot/params/ladder-sq.json")
     ap.add_argument("--ticks", type=int, default=500)
+    ap.add_argument("--tag", default="", help="ignored (labels a lab run)")
     argv = sys.argv[1:] + [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_")
                            for x in (f"--{k[10:].lower().replace('_', '-')}", v)]
     a = ap.parse_args(argv)
