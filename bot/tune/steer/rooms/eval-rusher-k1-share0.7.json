@@ -1,0 +1,68 @@
+[
+ {
+  "name": "finals40/T400",
+  "lineup": "rusher@tune/steer/params/rusher-share0.7.json:1+covaliu:1+gta67-v3:1+ra7van-v2:1+vanilla-gemini-v3:3+vanilla-opus-v3:2+vanilla-gemini-v2:3+vanilla-gemini:2+vanilla-opus:1+sniper:1+whale:1+creeper:1+vanilla-opus-v2:1",
+  "preset": "finals",
+  "suite": "finals40",
+  "ticks": [
+   400
+  ],
+  "mapVisible": true,
+  "weight": 1
+ },
+ {
+  "name": "finals40/T500",
+  "lineup": "rusher@tune/steer/params/rusher-share0.7.json:1+covaliu:1+gta67-v3:1+ra7van-v2:1+vanilla-gemini-v3:3+vanilla-opus-v3:2+vanilla-gemini-v2:3+vanilla-gemini:2+vanilla-opus:1+sniper:1+whale:1+creeper:1+vanilla-opus-v2:1",
+  "preset": "finals",
+  "suite": "finals40",
+  "ticks": [
+   500
+  ],
+  "mapVisible": true,
+  "weight": 2
+ },
+ {
+  "name": "finals40/T600",
+  "lineup": "rusher@tune/steer/params/rusher-share0.7.json:1+covaliu:1+gta67-v3:1+ra7van-v2:1+vanilla-gemini-v3:3+vanilla-opus-v3:2+vanilla-gemini-v2:3+vanilla-gemini:2+vanilla-opus:1+sniper:1+whale:1+creeper:1+vanilla-opus-v2:1",
+  "preset": "finals",
+  "suite": "finals40",
+  "ticks": [
+   600
+  ],
+  "mapVisible": true,
+  "weight": 1
+ },
+ {
+  "name": "likely/T400",
+  "lineup": "rusher@tune/steer/params/rusher-share0.7.json:1+covaliu:1+gta67-v3:1+ra7van-v2:1+vanilla-gemini-v3:3+vanilla-opus-v3:2+vanilla-gemini-v2:3+vanilla-gemini:2+vanilla-opus:1+sniper:1+whale:1+creeper:1+vanilla-opus-v2:1",
+  "preset": "finals",
+  "suite": "likely",
+  "ticks": [
+   400
+  ],
+  "mapVisible": true,
+  "weight": 1
+ },
+ {
+  "name": "likely/T500",
+  "lineup": "rusher@tune/steer/params/rusher-share0.7.json:1+covaliu:1+gta67-v3:1+ra7van-v2:1+vanilla-gemini-v3:3+vanilla-opus-v3:2+vanilla-gemini-v2:3+vanilla-gemini:2+vanilla-opus:1+sniper:1+whale:1+creeper:1+vanilla-opus-v2:1",
+  "preset": "finals",
+  "suite": "likely",
+  "ticks": [
+   500
+  ],
+  "mapVisible": true,
+  "weight": 2
+ },
+ {
+  "name": "likely/T600",
+  "lineup": "rusher@tune/steer/params/rusher-share0.7.json:1+covaliu:1+gta67-v3:1+ra7van-v2:1+vanilla-gemini-v3:3+vanilla-opus-v3:2+vanilla-gemini-v2:3+vanilla-gemini:2+vanilla-opus:1+sniper:1+whale:1+creeper:1+vanilla-opus-v2:1",
+  "preset": "finals",
+  "suite": "likely",
+  "ticks": [
+   600
+  ],
+  "mapVisible": true,
+  "weight": 1
+ }
+]

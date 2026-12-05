@@ -33,6 +33,7 @@ type outcome struct {
 	watch float64 // --watch: mean score of the opponents running the watched strategy (0 if none)
 	nw    int     // how many opponents ran it
 	wdnq  float64 // share of them classified (no store, ...)
+	wrank float64 // their mean rank
 }
 
 // tunedStrategy is the strategy whose parameters are searched and which plays house "us" (--strategy).
@@ -159,6 +160,7 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 				h := res.Houses[to]
 				o.watch += float64(h.Score)
 				o.nw++
+				o.wrank += float64(h.Rank)
 				if h.Class != "" {
 					o.wdnq++
 				}
@@ -167,6 +169,7 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 		if o.nw > 0 {
 			o.watch /= float64(o.nw)
 			o.wdnq /= float64(o.nw)
+			o.wrank /= float64(o.nw)
 		}
 	}
 	return o, nil

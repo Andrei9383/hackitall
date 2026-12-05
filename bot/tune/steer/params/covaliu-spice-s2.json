@@ -1,0 +1,13 @@
+{
+    "Alpha": 0.5841,
+    "AuctionReserve": 3083,
+    "FailsafeFrac": 0.2659,
+    "OpenOnly": false,
+    "RatingWeight": 2.0584,
+    "ScarceShareBase": 0.4419,
+    "ScarceShareHi": 0.5672,
+    "ShareBase": 1.4107,
+    "ShareHi": 0.9484,
+    "ShareLo": 0.1838,
+    "SkipQuantile": 0.851
+}

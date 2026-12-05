@@ -109,6 +109,7 @@ type cmpRow struct {
 	us, usCI    float64
 	rank, dnq   float64
 	watch, wdnq float64
+	wrank       float64
 	nw          int
 }
 
@@ -123,6 +124,7 @@ func cmpSummary(o []outcome) cmpRow {
 		}
 		r.watch += x.watch
 		r.wdnq += x.wdnq
+		r.wrank += x.wrank
 		r.nw += x.nw
 	}
 	r.n = len(o)
@@ -135,6 +137,7 @@ func cmpSummary(o []outcome) cmpRow {
 	r.dnq /= nf
 	r.watch /= nf
 	r.wdnq /= nf
+	r.wrank /= nf
 	return r
 }
 
@@ -162,10 +165,10 @@ func printCompare(labels []string, eps []*episode, outs [][]outcome) {
 			}
 			return o
 		}
-		fmt.Printf("\n[%s] n=%d\n%-28s %11s %9s %6s %6s %11s %6s\n", key, len(is), "file", "us", "±95%", "rank", "dnq%", "watch", "wdnq%")
+		fmt.Printf("\n[%s] n=%d\n%-28s %11s %9s %6s %6s %11s %6s %6s\n", key, len(is), "file", "us", "±95%", "rank", "dnq%", "watch", "wdnq%", "wrank")
 		for f, l := range labels {
 			r := cmpSummary(pick(f))
-			fmt.Printf("%-28s %11.0f %9.0f %6.2f %6.1f %11.0f %6.1f\n", l, r.us, r.usCI, r.rank, 100*r.dnq, r.watch, 100*r.wdnq)
+			fmt.Printf("%-28s %11.0f %9.0f %6.2f %6.1f %11.0f %6.1f %6.2f\n", l, r.us, r.usCI, r.rank, 100*r.dnq, r.watch, 100*r.wdnq, r.wrank)
 			if key == "ALL" {
 				fmt.Printf("LAB_METRIC us_%s=%.0f\n", metricName(l), r.us)
 			}
