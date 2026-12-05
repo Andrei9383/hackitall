@@ -1,7 +1,8 @@
 // Package live drives a core.Strategy against the organizers' server: SSE in, REST out.
 //
 // One goroutine (Run's loop) owns the World and calls the strategy; a worker goroutine sends the actions
-// in order and reports each outcome back to the loop; the client's stream goroutine reads SSE and reconnects.
+// (see worker for the order) and reports the outcomes back to the loop; the client's stream goroutine reads
+// SSE and reconnects; the per-tick GET /suppliers runs in its own goroutine and hands its answer to the loop.
 // The call order is the one in team/contracts/bot-core.md.
 package live
 
@@ -11,6 +12,8 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -36,8 +39,12 @@ type Driver struct {
 
 	bidCooldownMs atomic.Int64 // copy of Set.BidCooldownMs for the worker
 
-	actCh chan core.Action
-	resCh chan core.Result
+	actCh chan []core.Action // one strategy call's actions per element
+	resCh chan []core.Result // one dispatched group's outcomes per element, in action order
+	supCh chan supResult
+
+	blockMu      sync.Mutex // worker side: Retry-After pause shared by the parallel senders
+	blockedUntil time.Time
 
 	results []core.Result // waiting for the next strategy call
 	wakeAt  int64         // server ms; 0 = none
@@ -52,6 +59,11 @@ type Driver struct {
 	gotZone       bool
 	gotMarket     bool
 	gotContracts  bool
+	gotSuppliers  bool
+	supInFlight   bool      // an async GET /suppliers has not answered yet
+	supSeq        int64     // last GET /suppliers issued
+	supApplied    int64     // newest GET /suppliers applied to the World
+	lastCloseAt   time.Time // local receive time of the last CLOSED auction event of a round we saw open
 	lastTickAt    time.Time
 	pollUntil     time.Time
 	pollNext      time.Time
@@ -66,8 +78,9 @@ func New(opt Options) *Driver {
 		c:     client.New(opt.Server, opt.APIKey),
 		clock: &Clock{},
 		log:   NewEventLog(opt.LogDir),
-		actCh: make(chan core.Action, 4096),
-		resCh: make(chan core.Result, 4096),
+		actCh: make(chan []core.Action, 4096),
+		resCh: make(chan []core.Result, 4096),
+		supCh: make(chan supResult, 16),
 	}
 	d.c.OnResponse = d.clock.Observe
 	d.resetGame()
@@ -90,6 +103,7 @@ func (d *Driver) resetGame() {
 	d.tickDelivered, d.pendingTick = -1, -1
 	d.mapTried, d.probed = false, false
 	d.shelfFetched = map[int64]bool{}
+	d.lastCloseAt = time.Time{}
 }
 
 // Run plays until ctx is cancelled or (with ExitOnFinish) the game finishes.
@@ -129,17 +143,10 @@ func (d *Driver) Run(ctx context.Context) error {
 				return ctx.Err()
 			}
 			d.handleEvent(ctx, ev)
-		case r := <-d.resCh:
-			d.handleResult(ctx, r)
-			for more := true; more; {
-				select {
-				case r := <-d.resCh:
-					d.handleResult(ctx, r)
-				default:
-					more = false
-				}
-			}
-			d.call(ctx, core.WhyResults)
+		case s := <-d.supCh:
+			d.onSuppliers(ctx, s)
+		case rs := <-d.resCh:
+			d.onResults(ctx, rs)
 		case <-timer.C:
 			d.handleTimers(ctx)
 		case <-watchdog.C:
@@ -204,7 +211,10 @@ func (d *Driver) refresh(ctx context.Context, full bool) {
 	if me, err := d.c.Me(ctx); err == nil {
 		d.w.ApplyMe(me)
 	}
-	if ss, err := d.c.Suppliers(ctx); err == nil {
+	d.supSeq++
+	seq := d.supSeq
+	if ss, err := d.c.Suppliers(ctx); err == nil && seq > d.supApplied {
+		d.supApplied = seq
 		d.w.ApplySuppliers(ss)
 		d.log.Write("rest", "suppliers", ss)
 	}
@@ -347,6 +357,7 @@ func (d *Driver) probeDuration(ctx context.Context) {
 
 func (d *Driver) handleEvent(ctx context.Context, ev client.RawEvent) {
 	if ev.Name == "" {
+		d.lastCloseAt = time.Time{} // a round seen first after a reconnect may have been open for seconds
 		slog.Info("stream connected")
 		d.log.Write("driver", "connected", nil)
 		d.refresh(ctx, true)
@@ -368,7 +379,7 @@ func (d *Driver) handleEvent(ctx context.Context, ev client.RawEvent) {
 		if json.Unmarshal(ev.Data, &a) != nil {
 			return
 		}
-		d.onAuction(ctx, &a)
+		d.onAuction(ctx, &a, eventTime(ev))
 	case "market":
 		var m client.MarketEvent
 		if json.Unmarshal(ev.Data, &m) == nil {
@@ -388,7 +399,20 @@ func (d *Driver) handleEvent(ctx context.Context, ev client.RawEvent) {
 			d.gotZone = true
 		}
 	}
-	if d.pendingTick >= 0 && d.gotMarket && d.gotContracts && d.gotZone {
+	d.maybeDeliver(ctx)
+}
+
+// eventTime is when the stream goroutine read the event (not when the loop got to it).
+func eventTime(ev client.RawEvent) time.Time {
+	if ev.LocalMs > 0 {
+		return time.UnixMilli(ev.LocalMs)
+	}
+	return time.Now()
+}
+
+// maybeDeliver calls the strategy for the pending tick once all of its data is in.
+func (d *Driver) maybeDeliver(ctx context.Context) {
+	if d.pendingTick >= 0 && d.gotMarket && d.gotContracts && d.gotZone && d.gotSuppliers {
 		d.deliverTick(ctx)
 	}
 }
@@ -429,15 +453,57 @@ func (d *Driver) onTick(ctx context.Context, t *client.TickEvent) {
 	d.lastTickAt = now
 	d.probeDuration(ctx) // joined mid-game (restart): learn the cap before the next call
 	d.pendingTick = t.Tick
-	d.gotZone, d.gotMarket, d.gotContracts = false, false, false
+	d.gotZone, d.gotMarket, d.gotContracts, d.gotSuppliers = false, false, false, false
 	wait := 400 * time.Millisecond
 	if d.w.Set.TickMs > 0 {
 		wait = time.Duration(d.w.Set.TickMs*35/100) * time.Millisecond
 	}
 	d.tickDeadline = now.Add(wait)
-	if ss, err := d.c.Suppliers(ctx); err == nil {
-		d.w.ApplySuppliers(ss)
-		d.log.Write("rest", "suppliers", ss) // drill load per tick, for arena/roundlog.py
+	d.fetchSuppliers(ctx, t.Tick)
+}
+
+// supResult is the answer to one asynchronous GET /suppliers.
+type supResult struct {
+	tick, seq int64
+	ss        []client.Supplier
+	err       error
+}
+
+// fetchSuppliers starts GET /suppliers for a tick without blocking the loop: the tick's SSE events are read
+// meanwhile, and the strategy is called once both are in (or at the tick deadline). At most one request is in
+// flight: when the previous one has not answered yet, the server is slow and this tick does not wait for it.
+func (d *Driver) fetchSuppliers(ctx context.Context, tick int64) {
+	if d.supInFlight {
+		d.gotSuppliers = true
+		return
+	}
+	d.supInFlight = true
+	d.supSeq++
+	seq := d.supSeq
+	go func() {
+		rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ss, err := d.c.Suppliers(rctx)
+		cancel()
+		select {
+		case d.supCh <- supResult{tick: tick, seq: seq, ss: ss, err: err}:
+		case <-ctx.Done():
+		}
+	}()
+}
+
+// onSuppliers applies an async GET /suppliers answer (on the loop goroutine, which owns the World).
+func (d *Driver) onSuppliers(ctx context.Context, s supResult) {
+	d.supInFlight = false
+	if s.err == nil && s.seq > d.supApplied {
+		d.supApplied = s.seq
+		d.w.ApplySuppliers(s.ss)
+		d.log.Write("rest", "suppliers", s.ss) // drill load per tick, for arena/roundlog.py
+	} else if s.err != nil {
+		slog.Debug("GET /suppliers failed", "err", s.err)
+	}
+	if s.tick == d.pendingTick {
+		d.gotSuppliers = true // also on error: waiting longer would not help
+		d.maybeDeliver(ctx)
 	}
 }
 
@@ -450,8 +516,13 @@ func (d *Driver) deliverTick(ctx context.Context) {
 	d.call(ctx, core.WhyTick)
 }
 
-func (d *Driver) onAuction(ctx context.Context, a *client.AuctionEvent) {
+// freshOpenWindow: the OPEN event of the next round follows the previous round's CLOSED event within the same
+// server auctionTick, i.e. milliseconds apart; anything later is not a round that opened just now.
+const freshOpenWindow = time.Second
+
+func (d *Driver) onAuction(ctx context.Context, a *client.AuctionEvent, recv time.Time) {
 	d.sawLive = true
+	d.calibrate(a, recv)
 	if _, ok := d.w.storeByNm[a.StoreName]; !ok {
 		d.refresh(ctx, false) // a store we have not seen: reload the map
 	} else if d.w.Phase == core.Lobby {
@@ -487,10 +558,34 @@ func (d *Driver) onAuction(ctx context.Context, a *client.AuctionEvent) {
 	d.call(ctx, core.WhyAuction)
 }
 
+// calibrate feeds the clock with the first OPEN event of a round that opened right after the previous round
+// closed (see Clock.ObserveRoundOpen). The first round of an auction and rounds first seen after a
+// (re)connect are skipped: their opening instant is unknown.
+func (d *Driver) calibrate(a *client.AuctionEvent, recv time.Time) {
+	r, seen := d.w.rounds[a.RoundId]
+	if !strings.EqualFold(a.Status, "OPEN") {
+		if seen && r.Open { // a round we watched close live
+			d.lastCloseAt = recv
+		}
+		return
+	}
+	if seen || d.lastCloseAt.IsZero() {
+		return
+	}
+	if dt := recv.Sub(d.lastCloseAt); dt < 0 || dt > freshOpenWindow {
+		return
+	}
+	if d.clock.ObserveRoundOpen(a.EndsAtEpochMs, d.w.Set.RoundSeconds, recv) {
+		d.log.Write("driver", "clock-open", map[string]int64{"round": a.RoundId, "offset": d.clock.Offset(),
+			"unc": d.clock.Uncertainty(), "rtt": d.clock.RTT()})
+	}
+}
+
 func (d *Driver) handleTimers(ctx context.Context) {
 	now := time.Now()
 	if d.pendingTick >= 0 && !now.Before(d.tickDeadline) {
-		d.log.Write("driver", "tick-timeout", map[string]bool{"zone": d.gotZone, "market": d.gotMarket, "contracts": d.gotContracts})
+		d.log.Write("driver", "tick-timeout", map[string]bool{"zone": d.gotZone, "market": d.gotMarket,
+			"contracts": d.gotContracts, "suppliers": d.gotSuppliers})
 		d.deliverTick(ctx)
 	}
 	if !d.pollNext.IsZero() && !now.Before(d.pollNext) {
@@ -520,16 +615,47 @@ func (d *Driver) handleTimers(ctx context.Context) {
 
 // ---------------------------------------------------------------- strategy calls
 
-func (d *Driver) handleResult(ctx context.Context, r core.Result) {
+// onResults takes every outcome that is ready, re-reads the balance at most once (for all the accepted
+// cancels among them: one GET /me per cancel blocked the loop for a round trip each) and calls the strategy.
+func (d *Driver) onResults(ctx context.Context, rs []core.Result) {
+	needMe := d.handleResults(rs)
+	for more := true; more; {
+		select {
+		case rs := <-d.resCh:
+			needMe = d.handleResults(rs) || needMe
+		default:
+			more = false
+		}
+	}
+	if needMe {
+		d.refreshMe(ctx)
+	}
+	d.call(ctx, core.WhyResults)
+}
+
+// handleResults records a group of outcomes; it reports whether the balance must be re-read (an accepted
+// cancel: the refund is the server's to compute). The caller reads it once for everything it drained.
+func (d *Driver) handleResults(rs []core.Result) (needMe bool) {
+	for _, r := range rs {
+		if d.handleResult(r) {
+			needMe = true
+		}
+	}
+	return needMe
+}
+
+func (d *Driver) refreshMe(ctx context.Context) {
+	if me, err := d.c.Me(ctx); err == nil {
+		d.w.ApplyMe(me)
+	}
+}
+
+func (d *Driver) handleResult(r core.Result) (needMe bool) {
 	if r.OK {
 		if id := d.w.NoteAccepted(r.Action); id > 0 {
 			r.ContractID = id
 		}
-		if r.Action.Kind == core.Cancel {
-			if me, err := d.c.Me(ctx); err == nil { // the refund is the server's to compute
-				d.w.ApplyMe(me)
-			}
-		}
+		needMe = r.Action.Kind == core.Cancel
 	}
 	if r.Code == "DURATION_LIMIT" && r.Limit > 0 {
 		d.w.Set.MaxContractDur = r.Limit
@@ -538,14 +664,21 @@ func (d *Driver) handleResult(ctx context.Context, r core.Result) {
 		}
 	}
 	d.results = append(d.results, r)
+	return needMe
 }
 
 func (d *Driver) drainResults(ctx context.Context) {
 	deadline := time.After(2 * time.Second)
+	needMe := false
+	defer func() {
+		if needMe {
+			d.refreshMe(ctx)
+		}
+	}()
 	for {
 		select {
-		case r := <-d.resCh:
-			d.handleResult(ctx, r)
+		case rs := <-d.resCh:
+			needMe = d.handleResults(rs) || needMe
 		case <-deadline:
 			return
 		default:
@@ -576,12 +709,12 @@ func (d *Driver) call(ctx context.Context, why core.Why) {
 	if d.w.Phase == core.Finished {
 		return
 	}
-	for _, a := range acts {
-		select {
-		case d.actCh <- a:
-		case <-ctx.Done():
-			return
-		}
+	if len(acts) == 0 {
+		return
+	}
+	select {
+	case d.actCh <- slices.Clone(acts):
+	case <-ctx.Done():
 	}
 }
 
@@ -614,45 +747,158 @@ func whyName(w core.Why) string {
 
 // ---------------------------------------------------------------- actions
 
-// worker sends the actions in order: bids respect the cooldown, every write respects Retry-After.
+const (
+	maxParallelSends = 8   // concurrent requests per phase (like fetchStores)
+	maxBatch         = 512 // actions taken from the queue at once
+)
+
+// worker sends the actions. It takes everything queued (one or more strategy calls) and dispatches it:
+//   - bids one at a time, in order, at least bidCooldownMs+25ms apart (the server rate-limits them);
+//   - the other actions between two bids form a group, sent in two parallel phases: first every Cancel and
+//     SetPrice, then, once those have all answered, every Sign. Refunds of cancelled contracts are on the
+//     books before the new contracts debit cash, and new prices are live at once. Signs of one group race
+//     each other on the server (cash, supplier capacity): the strategy must not rely on their order.
+//
+// Every request waits out a Retry-After pause (RATE_LIMITED). Each group's outcomes reach the loop in one
+// message, in the order of the actions, so the strategy sees them in one results call.
 func (d *Driver) worker(ctx context.Context) {
-	var lastBid, blockedUntil time.Time
+	var lastBid time.Time
 	for {
-		var a core.Action
+		var batch []core.Action
 		select {
 		case <-ctx.Done():
 			return
-		case a = <-d.actCh:
+		case batch = <-d.actCh:
 		}
-		if w := time.Until(blockedUntil); w > 0 {
-			sleepCtx(ctx, w)
-		}
-		if a.Kind == core.Bid {
-			cd := time.Duration(d.bidCooldownMs.Load()) * time.Millisecond
-			if cd <= 0 {
-				cd = 500 * time.Millisecond
+	drain:
+		for len(batch) < maxBatch {
+			select {
+			case more := <-d.actCh:
+				batch = append(batch, more...)
+			default:
+				break drain
 			}
-			if w := time.Until(lastBid.Add(cd + 25*time.Millisecond)); w > 0 { // margin: the server admits on its own clock
-				sleepCtx(ctx, w)
-			}
-			lastBid = time.Now()
 		}
-		rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err := d.send(rctx, a)
-		cancel()
-		r := toResult(a, err)
-		if r.Code == "RATE_LIMITED" {
-			blockedUntil = time.Now().Add(time.Duration(r.RetryMs) * time.Millisecond)
-		}
-		d.log.Write("action", kindName(a.Kind), r)
-		if !r.OK {
-			slog.Debug("action refused", "kind", kindName(a.Kind), "code", r.Code, "msg", r.Msg)
-		}
-		select {
-		case d.resCh <- r:
-		case <-ctx.Done():
+		if !d.dispatch(ctx, batch, &lastBid) {
 			return
 		}
+	}
+}
+
+// dispatch sends one batch (see worker); false once ctx is done.
+func (d *Driver) dispatch(ctx context.Context, batch []core.Action, lastBid *time.Time) bool {
+	var group []core.Action
+	for _, a := range batch {
+		if a.Kind != core.Bid {
+			group = append(group, a)
+			continue
+		}
+		if len(group) > 0 {
+			if !d.deliver(ctx, d.sendGroup(ctx, group)) {
+				return false
+			}
+			group = nil
+		}
+		if !d.deliver(ctx, []core.Result{d.sendBid(ctx, a, lastBid)}) {
+			return false
+		}
+	}
+	if len(group) > 0 {
+		return d.deliver(ctx, d.sendGroup(ctx, group))
+	}
+	return true
+}
+
+func (d *Driver) deliver(ctx context.Context, rs []core.Result) bool {
+	select {
+	case d.resCh <- rs:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// sendBid sends one bid after the cooldown since the previous one.
+func (d *Driver) sendBid(ctx context.Context, a core.Action, lastBid *time.Time) core.Result {
+	d.waitUnblocked(ctx)
+	cd := time.Duration(d.bidCooldownMs.Load()) * time.Millisecond
+	if cd <= 0 {
+		cd = 500 * time.Millisecond
+	}
+	if w := time.Until(lastBid.Add(cd + 25*time.Millisecond)); w > 0 { // margin: the server admits on its own clock
+		sleepCtx(ctx, w)
+	}
+	*lastBid = time.Now()
+	return d.sendOne(ctx, a)
+}
+
+// sendGroup sends Cancels and SetPrices in parallel, then Signs in parallel; results in action order.
+func (d *Driver) sendGroup(ctx context.Context, group []core.Action) []core.Result {
+	res := make([]core.Result, len(group))
+	var first, second []int
+	for i, a := range group {
+		if a.Kind == core.Sign {
+			second = append(second, i)
+		} else {
+			first = append(first, i)
+		}
+	}
+	d.sendParallel(ctx, group, first, res)
+	d.sendParallel(ctx, group, second, res)
+	return res
+}
+
+func (d *Driver) sendParallel(ctx context.Context, group []core.Action, idx []int, res []core.Result) {
+	if len(idx) == 1 {
+		d.waitUnblocked(ctx)
+		res[idx[0]] = d.sendOne(ctx, group[idx[0]])
+		return
+	}
+	sem := make(chan struct{}, maxParallelSends)
+	var wg sync.WaitGroup
+	for _, i := range idx {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			d.waitUnblocked(ctx) // after a RATE_LIMITED answer, the requests not yet sent wait
+			res[i] = d.sendOne(ctx, group[i])
+		}()
+	}
+	wg.Wait()
+}
+
+// sendOne sends one action and records a Retry-After pause.
+func (d *Driver) sendOne(ctx context.Context, a core.Action) core.Result {
+	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	err := d.send(rctx, a)
+	cancel()
+	r := toResult(a, err)
+	if r.Code == "RATE_LIMITED" {
+		d.blockFor(time.Duration(r.RetryMs) * time.Millisecond)
+	}
+	d.log.Write("action", kindName(a.Kind), r)
+	if !r.OK {
+		slog.Debug("action refused", "kind", kindName(a.Kind), "code", r.Code, "msg", r.Msg)
+	}
+	return r
+}
+
+func (d *Driver) blockFor(w time.Duration) {
+	until := time.Now().Add(w)
+	d.blockMu.Lock()
+	if until.After(d.blockedUntil) {
+		d.blockedUntil = until
+	}
+	d.blockMu.Unlock()
+}
+
+func (d *Driver) waitUnblocked(ctx context.Context) {
+	d.blockMu.Lock()
+	until := d.blockedUntil
+	d.blockMu.Unlock()
+	if w := time.Until(until); w > 0 {
+		sleepCtx(ctx, w)
 	}
 }
 
