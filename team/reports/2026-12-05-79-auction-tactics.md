@@ -3,7 +3,7 @@
 Research card C3/C4 of `research/2026-12-05-web-research.md`, checked against the engine, our code and the zoo before
 anything was swept. Seeds 79000-79295 (sim sweep, 96 games per cell), real engine 79501-79504 and 79509-79516.
 
-**Summary.** Keep `hiddenTargetMs` at 175 and keep `drainBids` off.
+**Summary.** Keep `hiddenTargetMs` at 175; the budget drain was measured negative and removed from spice.
 - The research claims were wrong in the details that matter: the engine never lets the earlier of two snipes win
   on timing (the larger amount wins; order only breaks exact ties), and spice's decisive bid lands ~207 ms before
   the deadline in the sim (~185 ms on the real engine at localhost), not ~60 ms.
@@ -175,13 +175,17 @@ Our bid results (`auctionstats.py --live`, 5864-5871): default: no ROUND_EXPIRED
 deadline at localhost, 101-195 ms through the proxy. HT60 at localhost fires at the 120 ms floor (answers ~127 ms
 before). HT60 through the proxy: answers as late as 2 ms before the deadline, 2 ROUND_EXPIRED in 8 games and up to
 4 BID_TOO_LOW per game. Both point estimates for HT60 are negative and the mechanism (late answers, expiries) is
-the one the sim shows under jitter. The HT350 run (4 games, no covaliu) does not show the sim's -22 %; 4 single
-games cannot overturn 960 paired room-games, but it is the one place where the real engine and the sim disagree.
+the one the sim shows under jitter. The HT350 run (4 games, no covaliu, +4.3 % [-6.7, +15.2]) is within the
+real engine's noise and does not contradict the sim's -22 %: per #81 (`team/reports/2026-12-05-noise-floor.md`,
+item 6) a real-engine match varies ~15 % from timing alone, so 8 matches resolve only ~15 % and 4 even less; the
+sim's 960 paired room-games decide. The same caveat applies to the HT60 rows above.
 
 ## C3 budget drain
 
 Built behind `drainBids` (default false; `bot/internal/spice/auction_drain.go`, hooks in `auction.go`, params at the
-end of `params.go`, tests in `auction_drain_test.go`). On a store where spice's rival model (`v2Rivals`: each
+end of `params.go`, tests in `auction_drain_test.go`, variants `bot/params/c3-drain*.json`). After the measurement
+the code was removed from spice (commit c2f3673, as #77 did with its experiment); it is reproducible at a05aa3e and
+every later card/79 commit up to 9deb852 (the runs below used 7b9c62f and 633a6a7). On a store where spice's rival model (`v2Rivals`: each
 rival's own price per customer, clamped to its cash, only rivals with a free slot) predicts a rival bid of at least
 `drainEdge` (1.25) x our own cap, while more than `drainMinLeftFrac` (half) of the round is left, spice bids once
 `min(drainFrac x predicted bid, drainCapFrac x our cap)`, never above our cap, only if that rival has at least
@@ -226,16 +230,18 @@ their score in the drain arm vs the same house in the same game of the baseline 
   is seen leading early and counted as visible (0.59-0.68 drains per game in the covaliu rooms).
 
 Verdict: a negative result. Budget drain costs us 0.5-1.7 % at its most careful setting and helps the rivals it
-targets; keep `drainBids` false.
+targets. Removed from spice (see above).
 
 ## Method notes
 
-- On the lab, `--grid` parameters `seed`, `jitter` and `clock_skew` of league runs were dropped from the stored
-  parameters from ~12:40 on (shown and kept before: sub 15; gone from sub 17 on), and runs that then had the same
-  `us`/`ticks`/`suite` replaced each other, so the network cells first cancelled one another. The runs above carry
-  the seed and network in `--cmd` and keep network cells apart with equivalent paths in `us`
-  (`bot/params/x.json`, `./bot/params/x.json`, `bot/./params/x.json`); every run's log header states its seed and
-  network.
+- A lab submission replaces the earlier runs of the card whose stored parameters are identical (documented), and
+  my first network cells collided that way: cells that differ only in something outside the stored parameters
+  replace each other. Keep every value that varies between cells in `--grid`. The runs above instead carry the seed
+  and network in `--cmd` and keep the cells apart with equivalent paths in `us` (`bot/params/x.json`,
+  `./bot/params/x.json`, `bot/./params/x.json`); every run's log header states its seed and network.
+- The sim/league bid log (`--bid-log` / `$LEAGUE_BID_LOG`, off by default) changes no game:
+  `team/reports/79/identity_check.py` (copy of #81's check) plays the same cells with main and with this branch
+  (identical field for field) and with the log on (identical once the `log` field is dropped).
 - Totals are paired: (sum us - sum base) / sum base over the same games, interval from per-game differences; mean
   of per-game ratios is never used. Run logs hold the per-room rows; `python3 arena/auctionstats.py DIR` reproduces
   them from a gauntlet output.
