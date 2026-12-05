@@ -9,5 +9,8 @@
   "guardMu": 0.1,
   "guardAlphaMax": 0.8,
   "guardCompTol": 0.25,
-  "guardReach": true
+  "guardReach": true,
+  "guardHeldStrict": false,
+  "guardEndReserve": 0,
+  "guardLossLimit": 0
 }

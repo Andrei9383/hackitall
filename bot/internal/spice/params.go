@@ -61,7 +61,9 @@ type Params struct {
 	// Consecutive late snipe misses (ROUND_EXPIRED / unrecoverable BID_TOO_LOW) before widening lead; 0 = off.
 	SnipeFailsafeN int `json:"snipeFailsafeN"`
 
-	// ---- auction guard (card #49, auction_guard.go): every rule is off by default ----
+	// ---- auction guard (card #49, auction_guard.go): rules 1, 2 and 3 are on by default (card #61: the
+	// defaults = bot/params/guard2.json); guard-r13.json = rules 1 and 3 only (the defaults of card #57),
+	// guard-off.json = every rule off ----
 
 	// Rule 1: panic only when the stores left could all go to rivals' free slots: with no store, stay calm
 	// while (stores left - rivals' free slots) >= GuardSlotMargin.
@@ -300,16 +302,16 @@ func DefaultParams() Params {
 		GuardSlotPanic:       true,
 		GuardSlotMargin:      2,
 		GuardFailsafeRounds:  3,
-		GuardDiscipline:      false,
+		GuardDiscipline:      true,
 		GuardWantTol:         0.1,
-		GuardDisciplineSlack: 0,
+		GuardDisciplineSlack: 1,
 		GuardRoomPrice:       true,
 		GuardMu:              0.1,
 		GuardAlphaMax:        0.8,
 		GuardCompTol:         0.25,
-		GuardReach:           false,
+		GuardReach:           true,
 		GuardHeldStrict:      false,
-		GuardEndReserve:      0,
+		GuardEndReserve:      5,
 		GuardLossLimit:       0,
 
 		HiddenWindowSnipe: true,
