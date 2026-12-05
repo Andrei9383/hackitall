@@ -72,9 +72,10 @@ func finalsRooms() []*Room {
 		{"gta67", "gta67:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
 		// "buys everything at first" (card #99): a tuned early store rush; 1 copy -3..-5 %, 4 copies -7..-15 % for spice
 		{"rusher", "rusher:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
-		// rival team Ra7van's public bot at 4847a8f (card #118): MPC pricer, cash-share cap, valuation v2; one copy
-		// -1.7 / -2.5 %, four copies -4.2 / -8.4 % for spice (old ra7van -0.4 / -1.7, -2.8 / -5.8)
-		{"ra7van", "ra7van-v2:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
+		// rival team Ra7van's public bot, fix-meci15 62ad816 (card #144; #118 had 4847a8f): MPC pricer, valuation v2,
+		// big-store budget, amount_v2; costs spice -3.6 % on average over 10 cells vs -2.7 % for ra7van-v2 (one copy
+		// finals40 -4.0 / likely -0.8 %, four copies -6.5 / -9.0 %)
+		{"ra7van", "ra7van-v3-fix:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", 1},
 	}
 	pres := []struct {
 		name string
