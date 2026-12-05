@@ -121,5 +121,11 @@
   "ladderOrders": 48,
   "rivalCond": 0,
   "costPremium": 1,
-  "premEvidence": false
+  "premEvidence": false,
+  "premValue": false,
+  "premValueEvidence": false,
+  "premSwitch": false,
+  "scarceOfferPremium": 1,
+  "scarceBusyPremium": 2,
+  "scarceMaxPremium": 6
 }

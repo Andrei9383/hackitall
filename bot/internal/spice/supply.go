@@ -102,6 +102,10 @@ type supplyX struct {
 	missTick map[int64]int64     // supplier -> tick of our last missed activation there (PremEvidence)
 	block    map[int64]int       // supplier -> units that got ahead of us at that miss, at least (PremEvidence)
 	signFree map[string]freeAt   // Sign tag -> what was free for it at the drill when it was signed (PremEvidence)
+
+	// card #101
+	swDone, swOn bool            // PremSwitch: decided (at the first supply call with drills), and the map is scarce
+	offLearn     map[int64]int64 // PremValueEvidence: supplier -> this tick's offer with the learned premium only
 }
 
 // freeAt: the free capacity a Sign saw at its drill (visible free minus what we placed there before it).
@@ -144,6 +148,7 @@ func (x *supplyX) init() {
 	x.overflowTick = map[int64]int64{}
 	x.offSrc, x.offBase, x.premTag = map[int64][2]string{}, map[int64]int64{}, map[string]string{}
 	x.missTick, x.block, x.signFree = map[int64]int64{}, map[int64]int{}, map[string]freeAt{}
+	x.offLearn = map[int64]int64{}
 }
 
 // live is a contract that will (or may) still deliver.
@@ -540,9 +545,9 @@ func (s *Spice) penKnown() bool {
 
 // ---------------------------------------------------------------- offers
 
-// clearingPrice: the listed price of the drill where the room's demand is covered when every house buys
-// from the cheapest drills first. Drills cheaper than it are contested.
-func (s *Spice) clearingPrice(o *core.Obs, ix *index) int64 {
+// servedPop: the population of the zones some house serves (a store there has an owner); all of it before
+// anyone owns a store.
+func servedPop(o *core.Obs, ix *index) int {
 	pop := 0
 	for i := range o.Zones {
 		z := &o.Zones[i]
@@ -556,7 +561,13 @@ func (s *Spice) clearingPrice(o *core.Obs, ix *index) int64 {
 	if pop == 0 {
 		pop = ix.totalPop
 	}
-	demand := float64(pop) * s.m.dpc * s.p.RoomDemandFrac
+	return pop
+}
+
+// clearingPrice: the listed price of the drill where the room's demand is covered when every house buys
+// from the cheapest drills first. Drills cheaper than it are contested.
+func (s *Spice) clearingPrice(o *core.Obs, ix *index) int64 {
+	demand := float64(servedPop(o, ix)) * s.m.dpc * s.p.RoomDemandFrac
 	sups := append([]core.Supplier(nil), o.Suppliers...)
 	sort.SliceStable(sups, func(a, b int) bool { return sups[a].Price < sups[b].Price })
 	cum := 0.0
@@ -567,6 +578,85 @@ func (s *Spice) clearingPrice(o *core.Obs, ix *index) int64 {
 		}
 	}
 	return sups[len(sups)-1].Price
+}
+
+// premSwitch (card #101, PremSwitch) decides once, at the first supply call that sees the drills, whether supply
+// is the binding constraint of this map: then the Scarce* premiums are in force for the whole game.
+//   - scarce: the drills' total capacity is below what the served population buys at the monopoly price over the
+//     clearing drill's cost, p* = (R + pc) / 2, i.e. pop x dpc x (R - pc) / (2R): even a room that sells at the
+//     monopoly price wants more than all the drills make, so every unit is fought over;
+//   - sliver: the clearing drill is further above the cheapest drill than below the reservation price
+//     (pc - min > R - pc): the room's demand overflows the cheap capacity onto drills where little margin is left,
+//     so losing the race for the cheap capacity costs more than the margin of what remains.
+func (s *Spice) premSwitch(o *core.Obs, ix *index, pc int64) {
+	x := &s.sx
+	if x.swDone || len(o.Suppliers) == 0 {
+		return
+	}
+	x.swDone = true
+	capTot := 0
+	for i := range o.Suppliers {
+		capTot += o.Suppliers[i].Capacity
+	}
+	r := s.m.reservation(ix)
+	if r <= 0 {
+		return
+	}
+	dMono := float64(servedPop(o, ix)) * s.m.dpc * math.Max(0, r-float64(pc)) / (2 * r)
+	scarce := float64(capTot) < dMono
+	sliver := float64(pc-ix.minPrice) > r-float64(pc)
+	x.swOn = scarce || sliver
+	s.rep["premium_switch_capdemand"] = float64(capTot) / math.Max(1, dMono)
+	if scarce {
+		s.rep["premium_switch_scarce"] = 1
+	}
+	if sliver {
+		s.rep["premium_switch_sliver"] = 1
+	}
+}
+
+// The premium sizes in force: the params', or the Scarce* ones on a map PremSwitch flagged (card #101).
+func (s *Spice) offerPrem() int64 {
+	if s.sx.swOn {
+		return s.p.ScarceOfferPremium
+	}
+	return s.p.OfferPremium
+}
+
+func (s *Spice) busyPrem() int64 {
+	if s.sx.swOn {
+		return s.p.ScarceBusyPremium
+	}
+	return s.p.BusyPremium
+}
+
+func (s *Spice) maxPrem() int64 {
+	if s.sx.swOn {
+		return s.p.ScarceMaxPremium
+	}
+	return s.p.MaxPremium
+}
+
+// valueCap (card #101, PremValue): the highest offer at which a contract of q units at sup still costs less
+// than what we would get instead: the cheapest other drill that shows room for q (usable free capacity after
+// what we place this call), is not avoided and is profitable (listed price <= mo), minus 1. ok = false when no
+// other drill qualifies: the alternative is no supply, worth the whole margin (maxOffer bounds the offer).
+func (s *Spice) valueCap(o *core.Obs, sup *core.Supplier, q int, mo int64, drills []drill,
+	usableOf func(*core.Supplier) int) (int64, bool) {
+	best := int64(-1)
+	for i := range drills {
+		sp := drills[i].sp
+		if sp.ID == sup.ID || s.avoid[sp.ID] > o.Tick || sp.Price > mo || usableOf(sp) < q {
+			continue
+		}
+		if best < 0 || sp.Price < best {
+			best = sp.Price
+		}
+	}
+	if best < 0 {
+		return 0, false
+	}
+	return maxInt64(sup.Price, best-1), true
 }
 
 // offer for a drill this tick (before the profitability cap). It also leaves, for this tick, the offer
@@ -595,10 +685,10 @@ func (s *Spice) offer(o *core.Obs, sp *core.Supplier, pc int64) int64 {
 	}
 	free := s.freeCancel()
 	if sp.Price <= pc {
-		up(s.p.OfferPremium, "offer")
+		up(s.offerPrem(), "offer")
 		if !free && sp.Price < pc && sp.Capacity > 0 && float64(sp.Used) >= s.p.BusyUtil*float64(sp.Capacity) {
 			// A busy contested drill: the crowd there offers +1/+2.
-			up(minInt64(s.p.BusyPremium, pc-sp.Price), "busy")
+			up(minInt64(s.busyPrem(), pc-sp.Price), "busy")
 		}
 	}
 	var t0 int64
@@ -608,17 +698,17 @@ func (s *Spice) offer(o *core.Obs, sp *core.Supplier, pc int64) int64 {
 	}
 	if !free && s.p.QueuedVisibility && sp.Queued > 0 {
 		// The game shows demand queued here: the drill is busy whatever the clearing price says.
-		up(s.p.BusyPremium, "queued")
+		up(s.busyPrem(), "queued")
 	}
 	base, baseSrc := prem, src
 	if !free {
 		up(x.bump[sp.ID], "bump")
 	}
-	if prem > s.p.MaxPremium {
-		prem = s.p.MaxPremium
+	if mp := s.maxPrem(); prem > mp {
+		prem = mp
 	}
-	if base > s.p.MaxPremium {
-		base = s.p.MaxPremium
+	if mp := s.maxPrem(); base > mp {
+		base = mp
 	}
 	if t0 > 0 && t0 >= prem {
 		prem, src = t0, "t0"
@@ -628,6 +718,13 @@ func (s *Spice) offer(o *core.Obs, sp *core.Supplier, pc int64) int64 {
 	}
 	x.offSrc[sp.ID] = [2]string{src, baseSrc}
 	x.offBase[sp.ID] = sp.Price + base
+	if s.p.PremValueEvidence {
+		learn := int64(0)
+		if !free {
+			learn = minInt64(x.bump[sp.ID], s.maxPrem())
+		}
+		x.offLearn[sp.ID] = sp.Price + learn
+	}
 	return sp.Price + prem
 }
 
@@ -685,13 +782,13 @@ func (s *Spice) noteMiss(o *core.Obs, c *core.Contract) {
 		}
 	}
 	if listed > 0 {
-		if prem := c.Price - listed; prem >= x.bump[c.SupplierID] && prem < s.p.MaxPremium {
+		if prem := c.Price - listed; prem >= x.bump[c.SupplierID] && prem < s.maxPrem() {
 			// Step toward the clearing price (bisection): a wide gap to the next tier is worth a big step.
 			next := prem + 1
 			if half := (prem + s.clearingPrice(o, newIndex(o)) - listed + 1) / 2; half > next {
 				next = half
 			}
-			x.bump[c.SupplierID] = minInt64(next, s.p.MaxPremium)
+			x.bump[c.SupplierID] = minInt64(next, s.maxPrem())
 			s.rep["offer_escalations"]++
 		}
 	}
@@ -946,6 +1043,7 @@ type drill struct {
 	contested bool
 	base      int64     // card #95: the offer without the learned premium
 	src       [2]string // what set offer / base (telemetry)
+	raw       int64     // card #101 (PremValue): the offer before the value cap (offer is capped for the drill order)
 }
 
 // signs: new contracts for the stores whose flow at tick+2 (the first tick a contract signed now can
@@ -965,6 +1063,9 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 	freedNow := x.freedTick == o.Tick
 
 	pc := s.clearingPrice(o, ix)
+	if s.p.PremSwitch {
+		s.premSwitch(o, ix, pc) // once: before the first offers
+	}
 	drills := make([]drill, 0, len(o.Suppliers))
 	for i := range o.Suppliers {
 		sp := &o.Suppliers[i]
@@ -979,12 +1080,44 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 			}
 		}
 		contested := sp.Price < pc || (s.p.QueuedVisibility && sp.Queued > 0)
-		drills = append(drills, drill{sp, off, contested, base, src})
+		drills = append(drills, drill{sp, off, contested, base, src, off})
 	}
 	if s.p.PremEvidence {
 		for tag, f := range x.signFree {
 			if f.tick < o.Tick-3 {
 				delete(x.signFree, tag) // activated (or long settled): no miss will read it
+			}
+		}
+	}
+	alloc := map[int64]int{}
+	// usable: the free capacity we may take at a drill: what is visible (less the demand queued ahead of us
+	// when the game shows it, plus what our own cancels freed this tick) minus the pebble margin.
+	usableOf := func(sp *core.Supplier) int {
+		vis := sp.Capacity - sp.Used
+		if s.p.QueuedVisibility && sp.Queued > 0 {
+			vis -= sp.Queued
+		}
+		freed := 0
+		if freedNow {
+			freed = x.freedCap[sp.ID]
+		}
+		free := vis + freed - alloc[sp.ID]
+		return free - int(math.Ceil(s.p.FreeSlack*float64(maxInt(0, free-freed))))
+	}
+	if s.p.PremValue {
+		// Card #101: the drill order uses the offers capped at the value of priority for a minimal contract (the cap
+		// at placement, with the real quantity and what we placed by then, is never tighter).
+		for i := range drills {
+			dr := &drills[i]
+			if dr.src[0] == "t0" || dr.offer <= dr.sp.Price {
+				continue
+			}
+			c, ok := s.valueCap(o, dr.sp, s.p.MinTranche, math.MaxInt64, drills, usableOf)
+			if ok && s.p.PremValueEvidence && x.offLearn[dr.sp.ID] < dr.offer {
+				dr.offer = x.offLearn[dr.sp.ID] // another drill has room: no flat premium
+			}
+			if ok && c < dr.offer {
+				dr.offer = c
 			}
 		}
 	}
@@ -1002,21 +1135,6 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 		}
 		return da.sp.ID < db.sp.ID
 	})
-	alloc := map[int64]int{}
-	// usable: the free capacity we may take at a drill: what is visible (less the demand queued ahead of us
-	// when the game shows it, plus what our own cancels freed this tick) minus the pebble margin.
-	usableOf := func(sp *core.Supplier) int {
-		vis := sp.Capacity - sp.Used
-		if s.p.QueuedVisibility && sp.Queued > 0 {
-			vis -= sp.Queued
-		}
-		freed := 0
-		if freedNow {
-			freed = x.freedCap[sp.ID]
-		}
-		free := vis + freed - alloc[sp.ID]
-		return free - int(math.Ceil(s.p.FreeSlack*float64(maxInt(0, free-freed))))
-	}
 
 	type want struct {
 		id       int64
@@ -1212,6 +1330,9 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 					d = maxDur
 				}
 				offer := dr.offer
+				if s.p.PremValue {
+					offer = dr.raw // capped per contract below
+				}
 				mo := s.maxOffer(pl, d)
 				if offer > mo {
 					offer = mo
@@ -1228,6 +1349,24 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 					if s.p.PremEvidence && dr.base < dr.offer && !s.bumpNeeded(sup, q, alloc[sup.ID]) {
 						// Card #95: it fits beside the crowd that queued us here: no learned premium.
 						off, src = minInt64(dr.base, mo), dr.src[1]
+					}
+					if s.p.PremValue && off > sup.Price && src != "t0" {
+						// Card #101: never pay a premium that makes this contract cost what another drill with room
+						// sells at; with no such drill (no supply instead) only the profitable price bounds it.
+						c, ok := s.valueCap(o, sup, q, mo, drills, usableOf)
+						if ok && s.p.PremValueEvidence && x.offLearn[sup.ID] < off {
+							// Another drill has room: a premium without evidence of a crowd here is not worth it.
+							s.rep["premium_valflat_n"]++
+							off, src = maxInt64(sup.Price, minInt64(x.offLearn[sup.ID], mo)), "bump"
+							if off == sup.Price {
+								src = "unc"
+							}
+						}
+						if ok && c < off {
+							s.rep["premium_valcap_n"]++
+							s.rep["premium_valcap_cut"] += float64(off - c)
+							off = c
+						}
 					}
 					a, cost, ok := s.contract(o, sup, w.id, q, off, budget, pl, total, known, maxDur)
 					if !ok {
