@@ -14,6 +14,7 @@ package spice_test
 // first 10 ticks (sign cost = price x qty x duration, as sent).
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand"
@@ -132,8 +133,16 @@ func ccHouses(t *testing.T, room string, gseed int64) []sim.House {
 	named := map[string]int{}
 	for _, en := range ccLineup(room) {
 		name, count := en[0].(string), en[1].(int)
+		var params json.RawMessage
+		if n, path, ok := strings.Cut(name, "@"); ok { // an adversary with params: covaliu@../../params/zoo/x.json
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name, params = n, raw
+		}
 		for k := 0; k < count; k++ {
-			s, err := core.New(name, nil, rng.Int63())
+			s, err := core.New(name, params, rng.Int63())
 			if err != nil {
 				t.Fatal(err)
 			}

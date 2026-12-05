@@ -7,8 +7,9 @@ import sys
 from pathlib import Path
 
 out = Path(sys.argv[1])
-for side, files in (("us", [p for p in out.glob("*.jsonl") if not p.name.startswith("base-")]),
-                    ("base", list(out.glob("base-*.jsonl")))):
+ours = sorted(p for p in out.glob("*.jsonl") if not p.name.startswith("base-"))
+groups = [("us", ours), ("base", sorted(out.glob("base-*.jsonl")))] + [(f"us:{p.stem}", [p]) for p in ours]
+for side, files in groups:
     cash, one, dnq = [], 0, 0
     for p in files:
         for line in p.open():
