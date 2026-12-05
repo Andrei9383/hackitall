@@ -607,6 +607,7 @@ func (s *Spice) premSwitch(o *core.Obs, ix *index, pc int64) {
 	sliver := float64(pc-ix.minPrice) > r-float64(pc)
 	x.swOn = scarce || sliver
 	s.rep["premium_switch_capdemand"] = float64(capTot) / math.Max(1, dMono)
+	s.rep["premium_switch_sliverratio"] = float64(pc-ix.minPrice) / math.Max(1, r-float64(pc))
 	if scarce {
 		s.rep["premium_switch_scarce"] = 1
 	}
