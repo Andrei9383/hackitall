@@ -291,6 +291,19 @@ type Params struct {
 	// mediocre stores) so we don't shade away top stores to unseen snipers.
 	RankAwarePart bool `json:"rankAwarePart"`
 
+	// ---- settings robustness (card #125); both inert at the server defaults (100k start, 2 stores) ----
+
+	// LowCashRef > 0: with a starting balance below it, the working capital the auction keeps per store (the
+	// map-derived reserve, absolute credits: 4-10k on finals40 maps) shrinks to wc x (startingBalance /
+	// LowCashRef)^LowCashWCExp. At or above LowCashRef, or with the balance unknown, it is unchanged.
+	LowCashRef   int64   `json:"lowCashRef"`
+	LowCashWCExp float64 `json:"lowCashWCExp"`
+	// SlotReserveCap: with more than 2 store slots per house, the cash v2Worth sets aside to fill our other slots
+	// at the rivals' predicted prices is at most (1 - FirstStoreBudgetFrac) of the spendable cash while we hold no
+	// store, and nothing once we hold one (then no FirstStoreBudgetFrac cap either: the next store may take all
+	// the spendable cash; every slot's working capital is still kept).
+	SlotReserveCap bool `json:"slotReserveCap"`
+
 	// ---- pricing robustness (card #83) ----
 
 	// Calibrate the hidden rating scales (stockoutPenaltyScale from the tick-1 drops, fulfillmentRewardScale
@@ -551,6 +564,10 @@ func DefaultParams() Params {
 		Slot1BudgetGuard: true,
 		RankAwarePart:    true,
 
+		LowCashRef:     100_000, // card #125: inert at the server default (100k start)
+		LowCashWCExp:   1,
+		SlotReserveCap: true, // card #125: inert at the server default (2 stores per house)
+
 		ScaleCalibrate: false,
 
 		WhaleFlagFrac:    0,
@@ -611,6 +628,7 @@ func (p Params) validate() error {
 		p.LadderFitFloor < 0, p.LadderFitFloor >= 1, math.IsNaN(p.LadderFitFloor), p.LadderFitScope < 0, p.LadderFitScope > 2,
 		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
 		math.IsNaN(p.TopLiftFrac),
+		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp),
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}

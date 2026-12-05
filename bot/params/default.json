@@ -106,6 +106,9 @@
   "highPenGuard": true,
   "slot1BudgetGuard": true,
   "rankAwarePart": true,
+  "lowCashRef": 100000,
+  "lowCashWCExp": 1,
+  "slotReserveCap": true,
 
   "scaleCalibrate": false,
   "rewardScalePrior": 0,
