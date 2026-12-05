@@ -55,7 +55,8 @@ margin below; in the simulation with lobby Date headers rounds 0-3 land 110-1600
 - **Margin** `--clock-drift-margin` (default 50 ms): with the model on, bids land 50 ms earlier than the hidden target.
 - **Date steps** `--clock-date-steps` (default true): with the model on, a Date header proving the server is
   already below the line (a step back we have not seen in an opening yet) moves the estimate down to the stepped
-  clock (+100 ms safety); a Date bound above the line moves it up. false = Date headers only ever make bids earlier.
+  clock, short by `--clock-step-safety` (default 50 ms); a Date bound above the line moves it up. false = Date
+  headers only ever make bids earlier.
 - **Unsteady margin** `--clock-unsteady-margin` (default 500 ms): before 3 fresh openings, once the Date bounds
   restarted (in the last 2 min: the server clock moved against ours), bids land 500 ms earlier. Never on a steady clock.
 - **Failsafe** (spice param `snipeMissWindow`, default 6): `snipeFailsafeN` (2) now counts the ROUND_EXPIRED misses
@@ -73,11 +74,13 @@ margin below; in the simulation with lobby Date headers rounds 0-3 land 110-1600
 
 - Synthetic sawtooth (4.5 %/s, -1.4 s step every 31 s, LAN jitter: 6 % of messages 60-90 ms late, else 0-7 ms; 40
   rounds; 6 seeds; lead = 1.5 x 20 + 175). From round 4: **0 late bids in 6 x 36 rounds** with or without Date
-  headers; non-step rounds within +-50 ms of the aim: 72/73 with Date headers (worst -72 ms: two late OPENs in a
-  row), 75/75 without (worst -32). Step rounds land early: ~+90-130 ms when a Date header caught the step, ~+1.3 s
-  when the step came after the last sample (the model never assumes a step it has not seen). Rounds 0-3 with
-  lobby Date headers: 0 late (unsteady margin). Old estimator, same simulation: 15-19 late of 36 per seed (worst
-  -414..-592 ms).
+  headers; non-step rounds within +-50 ms of the aim: 76/76 with Date headers (worst -14 ms), 75/75 without
+  (worst -32). Step rounds land early: by the step safety (+50 ms) and up to ~+130 when a Date header caught the
+  step, ~+1.3 s when the step came after the last sample (8 of 216 rounds; the model never assumes a step it has
+  not seen). Rounds 0-3 with a minute of lobby Date headers: 0 late (unsteady margin). Old estimator, same
+  simulation: 15-19 late of 36 per seed (worst -414..-592 ms).
+- Step sizes varying +-80 / +-150 ms around the known one (`TestClockDriftStepSizeVaries`, 12 seeds): 0 late of
+  432; rounds whose step a Date header caught land 294 / 291 ms before the deadline on average (min 136 / 71).
 - Steady clock (0 drift, three offsets, jitter 0-50 ms + 3 % spikes of 300-800 ms): the model never switches on;
   landing margins identical to the old estimator (`TestClockDriftSteadyBitIdentical`).
 - Slow drift -4.5 %/s, no steps: 0 late, 26/26 rounds within +-50 ms, with or without Date headers.
@@ -106,7 +109,62 @@ auction outcomes are biased against us in both variants alike; the timing number
 then see openings that do not move with the clock it measures; the emulation must stamp endsAt at the opening, as
 the engine does.)
 
-RESULTS_PLACEHOLDER
+Runs: 6 seeds x 2 matches (no faults: `--faults none`, plus the calm match), 20 houses, the 40-store finals map,
+10 s rounds, proxy 25-75 ms one way; old = main before #137 (e2e3f1a, `--bot-ref`), new = card/137 (7a60554 for
+seeds 1-3, 4378a82 with per-bid detail for seeds 5-7; both with the old 100 ms step safety). Lab runs #8996-9001,
+#9066-9071; steady control #9075/#9076.
+
+| sawtooth 4.5 %/s, 1.35 s step / 30 s | old | new |
+|---|---|---|
+| bids aimed at the deadline | 55 | 49 |
+| refused as late by the emulated host | **17 (31 %)** | **1 (2 %)** (seed 2, -196 ms; run without per-bid detail) |
+| clock error at send (estimate - host clock) | -467..+759 (p10 -320, p50 -128, p90 +353) | +6..+185 (p10 +30, p50 +54, p90 +148) |
+| ROUND_EXPIRED/closed seen by the bot | 23 | 9 |
+| of which emulation artifacts (on time for the host) | 5-6 | 8 |
+| stores at the end (cap 2) / rank 1 | 2 in 12/12 / 10 of 12 | 2 in 12/12 / 10 of 12 |
+| net worth, paired new - old per match | | +6.8k (95 % CI -11k..+25k, n = 12): no measurable outcome change |
+
+No DNQ in any match (our cap of 2 stores was always filled; rivals are not proxied, see limits). The new clock's
+error at send: +25..+68 ms on rounds without a step (the 50 ms drift margin), +131..+185 on rounds whose step a
+Date header caught (margin + the then 100 ms step safety). Steady control (constant +-300 ms offset, `--clock-saw
+0:30`): new bot drift model off in every round, 0 Date restarts, clock error -31..+6 ms, bids land 136-230 ms
+before the deadline, 0 expired; old bot -19..-3 ms, 0 expired. (rehearsal_pass=0 in all runs comes from the
+`no_blind_queue` strategy check, unrelated to the clock and failing for both bots.)
+
+**Landing margin, per component** (margin = spice's lead - one-way trip + clock error):
+
+| | spice lead | one way | clock error | landing |
+|---|---|---|---|---|
+| steady control #9075 | ~258 (1.5 x 55 + 175; broadcast jitter ~50 ms: no tail widening) | ~50 | -31..+6 | 136-230 |
+| sawtooth #9066/9068/9070, no step | ~490 (snipe tail: broadcast jitter at its 400 ms cap) | ~50 | +25..+68 | 457-516 |
+| same, step caught by a Date header | ~490 | ~50 | +131..+185 | 567-664 |
+
+The extra ~230 ms of lead in the sawtooth runs is an emulation artifact, not a clock margin: the real engine polls
+on true time while the bot's clock (rightly) runs at the host's rate, so the auction broadcasts' phases drift ~11 ms
+per 250 ms poll in the bot's time and spice's broadcast-jitter estimate saturates (snipeTail). Unit check, same
+broadcasts: bot clock at the poll grid's rate: jitter 50 ms, lead 258 ms; at 1.045x: jitter 400 ms, lead 490 ms.
+On the real host the engine's scheduler runs on the host clock (tick gaps of 1,905-1,911 ms = 2,000 / 1.047), so
+the new bot sees steady phases. Expected landing there (LAN, one way ~10 ms): ~225-230 ms before the deadline on
+rounds without a step (after the last broadcast poll at -250 ms: hidden), ~280 ms in rounds whose step a Date
+header caught (step safety 50 ms), ~1.5 s in the ~3 % of rounds where a step falls between the warm-up GET and the
+bid. (The old bot on the real host had the opposite: its clock ran at true rate against the host's poll grid, its
+tail lead saturated at ~490 ms, which hid part of its clock error: one reason the scrimmages saw 7 late of 23
+rather than the replay's count at a 190 ms lead.)
+
+**The clock's margins, cost vs benefit** (simulation, 12 seeds x 36 rounds, step sizes 1,450 +-80 / +-150 ms):
+
+| margin | applied | landing | late |
+|---|---|---|---|
+| drift margin 50 ms (`--clock-drift-margin`) | every round with the model on | ~225 ms (inside the hidden window) | covers model errors up to -83 ms (replay) |
+| step safety 100 ms (before) | rounds whose step a Date header caught (~1 in 3) | mean 343, min 187 / 121 | 0 |
+| **step safety 50 ms (default now)** | same | mean 294, min 136 / 71 | 0 |
+| step safety 0 | same | mean 244, min 86 / 20 | 0 (20 ms from late at +-150) |
+| unsteady margin 500 ms | first 3 rounds, only once Date bounds restarted | 350-1,600 ms | rounds 2-3 never late |
+
+The 50 ms step safety keeps 70+ ms of room at twice the step spread seen on the host; going to 0 would hide the
+step rounds' bids about half the time (landing ~245 vs the -250 poll) at the price of that room. The rehearsal
+measured +131..+185 ms clock error in caught step rounds with the old 100 ms: with 50 ms that is +81..+135, still
+early.
 
 ## 6. Residual risk
 
@@ -117,8 +175,8 @@ RESULTS_PLACEHOLDER
   never a clock sample): with under ~30 s of lobby, or after a restart mid-auction, its bid is likely late (as
   before #137). Mitigation: start the bot at least a minute before the auction. Rounds 2-3 rest on the unsteady
   margin and are safe in every simulation.
-- Two late OPEN events in a row tilt the line for one round (simulation: one round of 73 off by 72 ms, still
-  inside the round thanks to the 50 ms margin).
+- Two late OPEN events in a row on the drifting host tilt the line for one round (seen once in simulation: -72 ms,
+  still inside the round thanks to the 50 ms margin); two >= 250 ms late in a row would read as a step there.
 - Steps inside a round caught by neither a Date header nor an opening make that round's bid ~1.3 s early (safe,
   but a rival bidding later wins it). On the scrimmage host that was 1 round in 3 without Date headers; with Date
   headers (the bot polls REST during the auction), ~+100 ms.
@@ -130,7 +188,8 @@ protects the first round on a drifting host). First 3-4 auction rounds: bot.out 
 stepMs=...` when the server's clock drifts (the scrimmage host: driftPpm ~45000-50000, stepMs ~1400-1600). The log's
 `driver/clock-open` lines have `model` (1 = following the drift), `steps`, `jump`, `restarts`. Nothing to do when
 it is on and `python3 arena/auctionstats.py --live ...` shows no late ROUND_EXPIRED. If late misses appear anyway
-with model=1: restart with `--clock-drift-margin 150` (lands 100 ms earlier). If bids look early by ~1 s on many
+with model=1: restart with `--clock-drift-margin 150` (lands 100 ms earlier); late only in rounds right after a
+step: `--clock-step-safety 100`. If bids look early by ~1 s on many
 rounds (stepMs in the log far from the real step): `--clock-date-steps=false`. If the model switches on while the
 server's clock is known to be steady (no WARN expected, restarts=0 every line), or anything looks wrong:
 `--clock-drift=false` = the clock exactly as before #137. The failsafe can be put back to the old rule with
@@ -138,5 +197,7 @@ server's clock is known to be steady (no WARN expected, restarts=0 every line), 
 
 ## Recommended defaults
 
-`--clock-drift=true --clock-drift-margin=50 --clock-date-steps=true --clock-unsteady-margin=500`, spice
-`snipeMissWindow: 6` (all already the defaults).
+`--clock-drift=true --clock-drift-margin=50 --clock-date-steps=true --clock-step-safety=50
+--clock-unsteady-margin=500`, spice `snipeMissWindow: 6` (all already the defaults). The spice change is 6 lines in
+auction.go, 2 in spice.go, 4 in params.go plus snipemiss.go, in its own commit (e84eb49), so it can be dropped
+alone if it collides with #131/#135.
