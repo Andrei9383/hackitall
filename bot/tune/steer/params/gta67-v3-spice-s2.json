@@ -1,0 +1,16 @@
+{
+    "AucMarketMult": 2.1659,
+    "AucOffTop": 0.1803,
+    "AucSecondMult": 0.3971,
+    "AucShrink": 0.5869,
+    "AucTopFrac": 0.1439,
+    "BidAggression": 1.4012,
+    "BidStep": 0.2263,
+    "BudgetCap": 0.8277,
+    "LastShotJump": 0.2284,
+    "Picky": 0.6262,
+    "SharkAvoid": 1.1507,
+    "SnipeFrac": 0.0985,
+    "Undercut": 0.1685,
+    "ValueCap": 0.3024
+}
