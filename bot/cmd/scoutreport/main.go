@@ -6,12 +6,14 @@
 //
 //	scoutreport --log scrim.jsonl > scrim.md
 //	scoutreport --log a.jsonl,b.jsonl --log c.jsonl --out scrim.md     several seats in the same game: merged
+//	scoutreport --log scrim.jsonl --json scrim.json > scrim.md          also the claims as JSON (digest.go)
 //
 // Go rather than Python so that the parser is unit-tested with the rest of bot/ (go test ./...) and shares the
 // record format with the recorder (bot/internal/scoutlog).
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -24,6 +26,7 @@ func main() {
 	flag.Var(&logs, "log", "seat JSONL log; repeat it or separate with commas for several seats of the same game")
 	out := flag.String("out", "", "write the markdown here (default stdout)")
 	me := flag.String("me", "", "our team name, when the log does not say (spectator logs)")
+	js := flag.String("json", "", "also write the report's claims as JSON here (for arena/trial/scout_vs_host.py --report)")
 	flag.Parse()
 	logs = append(logs, flag.Args()...)
 	if len(logs) == 0 {
@@ -47,6 +50,16 @@ func main() {
 	}
 	room := AnalyzeAs(recs, bad, ours, len(logs))
 	md := room.Render()
+	if *js != "" {
+		b, err := json.MarshalIndent(room.Digest(), "", " ")
+		if err == nil {
+			err = os.WriteFile(*js, b, 0o644)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "scoutreport:", err)
+			os.Exit(1)
+		}
+	}
 	if *out == "" {
 		fmt.Print(md)
 		return
