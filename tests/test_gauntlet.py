@@ -151,7 +151,7 @@ def test_interval():
 def test_main_baseline_plays_once_when_identical(tmp_path, monkeypatch, capsys):
     calls = []
 
-    def fake_run(exe, room, t, a, out, workers, us=None, prefix=""):
+    def fake_run(exe, room, t, a, out, workers, us=None, prefix="", tick0="classic"):
         calls.append((str(exe), us, prefix, room))
         score = 1000 if prefix else 1100  # the baseline scores 1000, us 1100, in every room
         return write(out / f"{prefix}{g.stem(room, t)}.jsonl", [game(0, score), game(1, score)])
@@ -176,7 +176,7 @@ def test_main_baseline_plays_once_when_identical(tmp_path, monkeypatch, capsys):
 
 
 def test_main_without_baseline_has_no_ab(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(g, "run_room", lambda exe, room, t, a, out, workers, us=None, prefix="":
+    monkeypatch.setattr(g, "run_room", lambda exe, room, t, a, out, workers, us=None, prefix="", tick0="classic":
                         write(out / f"{g.stem(room, t)}.jsonl", [game(0, 1000)]))
     g.main(["--rooms", "whale", "--games", "1", "--workers", "1", "--league-bin", "/x/league", "--out", str(tmp_path)])
     out = capsys.readouterr().out
@@ -235,6 +235,24 @@ def test_network_flags_reach_league(tmp_path, monkeypatch):
     a.jitter, a.clock_skew = None, None
     g.run_room(Path("/x/league"), "control", 50, a, tmp_path, 1)
     assert "--jitter" not in seen[0] and "--clock-skew" not in seen[0]
+
+
+def test_set_and_tick0_flags_reach_league(tmp_path, monkeypatch):
+    seen = []
+
+    class P:
+        returncode, stdout, stderr = 0, "", ""
+
+    monkeypatch.setattr(g.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or P())
+    a = g.argparse.Namespace(us="spice", suite="finals40", preset="finals", games=2, seed=1, map_hidden=False,
+                             tick0_window=True, set=["contractCancelPenaltyPercent=100"])
+    g.run_room(Path("/x/league"), "control", 50, a, tmp_path, 1, tick0="fast")
+    cmd = seen[0]
+    assert cmd[cmd.index("--set") + 1] == "contractCancelPenaltyPercent=100"
+    assert "--tick0-window" in cmd and cmd[cmd.index("--tick0-fast") + 1] == "us"
+    seen.clear()
+    g.run_room(Path("/x/league"), "control", 50, a, tmp_path, 1)
+    assert "--tick0-window" in seen[0] and "--tick0-fast" not in seen[0]
 
 
 def test_diverse_rooms_seat_only_us_and_pass_room(tmp_path, monkeypatch):
