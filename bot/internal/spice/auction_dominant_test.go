@@ -62,7 +62,7 @@ func TestDomParams(t *testing.T) {
 			t.Errorf("%s must be refused", bad)
 		}
 	}
-	for _, f := range []string{"c131-dom.json", "c131-dom-x.json", "c131-dom-g.json", "c131-dom-lead.json", "c131-off.json"} {
+	for _, f := range []string{"c131-dom.json", "c131-dom-x.json", "c131-dom-g.json", "c131-dom-lead.json", "c131-off.json", "c131-dom-gl.json"} {
 		parseFile(t, "../../params/"+f)
 	}
 }
