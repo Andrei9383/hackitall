@@ -43,4 +43,69 @@ games); covaliu buys at 0.66, allin at 0.88: hence the 0.55 "big buy" share of p
   sale that is one of our two best by v2Pi gets cap max(cap, min(1.05 L, H x pi, 0.8 x the two-slot budget)) and a
   decisive bid of at least that. Rival-agnostic: only closed rounds' prices against our own bids.
 
-RESULTS_PLACEHOLDER
+## 3. Identity and breakage
+
+- Defaults = card/78, bit for bit: `team/reports/86/identity_check.py --base a37d66c` (card/78's tip), lab run 6681 at
+  349b578: 16 cells (spice default and ladder-sq x control, warrior, covaliu-notoken, allin, faulty-crash, gta67 at
+  T=500, suite likely T=200, scenarios), 32 games each, base vs branch and branch vs branch --trace all identical,
+  negative control (control vs warrior) differs: `identical=1`. Unit test `TestContestDefaultsOff`: no contest state
+  is kept with the defaults. RERUN_PLACEHOLDER
+- Real engine, every switch on (`c86-all.json`: liveRounds 5, topBuyers 2, holdLosses 2), sim 6695/6696 (seeds 1, 2,
+  T=50): both rank 1, 2 stores, no error.
+
+## 4. Results (fast engine, finals40, 128 paired games per room, seeds 86000+)
+
+Rooms: control + covaliu, covaliu-notoken, gta67, faulty-crash, faulty-noserve, faulty-timeout, allin, rusher (4 copies
+each replacing vanilla-opus-v2). `ab_total` = paired total-score change over all rooms with its 95 % CI; tails = games
+below -25 % against the baseline's control (us/base); DNQ 0 everywhere.
+
+**vs card/78 ladder-sq** (`--baseline spice@bot/params/ladder-sq.json`), T=500, seed 86000:
+
+| part | preset | run | ab_total [95 % CI] | tails us/base | rooms that move (total) |
+|---|---|---|---|---|---|
+| (a) liveness | c86-a | 6676 | **-0.89 %** [-1.44, -0.34] | 121/97 | allin -2.7 % [-4.6, -0.8], faulty-noserve -1.6 % [-2.9, -0.3], faulty-crash -1.1 %, covaliu-notoken -1.1 %, covaliu -0.8 % (tails 18/10) |
+| (b) top buyers, ladder only | c86-b | 6677 | +0.04 % [-0.12, +0.20] | 98/97 | allin +0.8 % [-0.6, +2.2], covaliu-notoken -0.4 % [-0.9, +0.1]; 5 rooms identical |
+| (b) + rule 2 reach | c86-b2 | 6678 | **-1.86 %** [-2.49, -1.23] | 147/97 | covaliu -8.0 % [-10.2, -5.8] (tails 37/10), allin -5.2 %, covaliu-notoken -4.0 %, gta67 -2.0 % |
+| (c) hold top-2 | c86-c | 6679 | -0.41 % [-0.84, +0.01] | 112/97 | covaliu -4.5 % [-6.8, -2.3] (tails 24/10), covaliu-notoken -0.9 % [-3.5, +1.7] (mean +1.9 %), allin +0.3 % [+0.0, +0.6] |
+| (c) held by the winners only | c86-cw | 6693 | CW_PLACEHOLDER |
+| a + b + c | c86-abc | 6680 | **-1.30 %** [-1.90, -0.70] | 126/97 | covaliu -5.6 % [-7.9, -3.3] (tails 29/10), covaliu-notoken -2.2 %, allin -1.8 %, faulty-noserve -1.4 % |
+
+MORE_PLACEHOLDER
+
+**vs main** (`--baseline spice`), T=500, seed 86000:
+
+| us | run | ab_total [95 % CI] | tails us/base | notes |
+|---|---|---|---|---|
+| ladder-sq (card/78) | 6690 | +0.57 % [-0.33, +1.47] | 86/84 | control +2.4 % [+1.0, +3.7]; allin -4.0 % [-6.5, -1.6] (tails 17/7) |
+| c86-b | 6691 | B1MAIN_PLACEHOLDER |
+
+## 5. Why each part fails or does nothing (replays and bid logs)
+
+- **(a)** Local bid-log study (auction86.py, 64 games, seed 86000, T=50, c86-a vs ladder-sq): overpay barely moves
+  (faulty-crash 32.0k vs 31.8k per game, gemini-v3 30.6k vs 31.6k) but spice loses more rounds after bidding (97 vs 88,
+  102 vs 86) and ends with fewer customers (559 vs 570, 554 vs 562). In the allin room the dormant rivals are the
+  all-in houses saving their cash for one top store: lost after bidding 92 vs 68, customers 521 vs 544, score -3.6 %.
+  A silent rival with a free slot and cash is as often a one-shot buyer waiting as a dead one, and spice cannot tell
+  "never bid" from "bid and lost" (it sees leaders and winners only). With 0-2 truly-silent uncontested wins per room
+  there was little to win and the shading loses real contests.
+- **(b) 1** raises the ladder price of the best stores left (all-in g20: v2Cap on the 235c store 1,216 -> 17,165, on
+  the 242c 0 -> 17,054), but rule 2 still vetoes the raise ("a better store is coming": vetoes 6 -> 12 in g20), so the
+  game ends as before (249 customers). Over 128 allin games 44 change; the clear auction changes are wins (g105: 396c +
+  396c instead of 396c + 100c; g73: 350c + 726c instead of 726c + 70c), the rest is downstream noise (g3: same stores at
+  the same prices, score 3.15M vs 2.40M). Net +0.8 % in allin, 0 elsewhere. Rusher's buys stay under the 0.55 share
+  (its ceiling is 50k): part (b) never fires there.
+- **(b) 2** feeds those prices to rule 2: vetoes fall from 527 to 189 in 64 covaliu games, spice buys earlier and
+  cheaper (overpay 35.5k vs 45.4k per game) but with fewer customers (502 vs 553): the veto is right on average even
+  when the top stores go to one-shot buyers, because after they fill their slots good stores sell cheaply.
+- **(c)** Extra tails are covaliu games. Replays (64 games, T=500, seed 86000): g55 base wins 263c + 316c at 38,974
+  each; the hold wins the same 263c store at 62,358 and keeps ~15.6k for the second slot (162c): -39 %. g33, g36, g5
+  are the same story (69.3k / 69.3k / 68.7k for a store bought at 43-45k in the base, then a 137-182c second store).
+  The four covaliu copies pay 66k once each and are left with ~34k: the "rival that can still pay L" the hold saw was
+  a gemini house that never bids that much. In covaliu-notoken it helps in some games (g42 +49 %, 474c -> 665c) and
+  costs in others (g29 -24 %): customers +5/game, overpay +2.1k/game at T=50.
+
+## 6. Recommendation
+
+Switch nothing on. Every part is off by default and stays off; the code is kept because it is inert at its defaults
+and gives later cards the hooks (a contest state per rival, the ladder post-processing and the hold).
+REC_PLACEHOLDER
