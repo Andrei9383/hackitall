@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -54,6 +55,30 @@ func runCompare(files []string, params json.RawMessage, n int, seed int64, maxTi
 	printCompare(labels, sets[0], outs)
 	printThroughput(ev, start)
 	return nil
+}
+
+// compareFiles reads --compare: files separated by commas or + (a lab grid value cannot hold a comma), each one
+// a path or a glob (expanded in sorted order; R0 sorts before lower-case labels).
+func compareFiles(spec string) ([]string, error) {
+	var out []string
+	for _, part := range strings.FieldsFunc(spec, func(r rune) bool { return r == ',' || r == '+' }) {
+		part = strings.TrimSpace(part)
+		if !strings.ContainsAny(part, "*?[") {
+			out = append(out, findFile(part))
+			continue
+		}
+		dir, pat := filepath.Split(part)
+		m, err := filepath.Glob(filepath.Join(findFile(filepath.Clean(dir)), pat))
+		if err != nil {
+			return nil, err
+		}
+		if len(m) == 0 {
+			return nil, fmt.Errorf("--compare %s: no file matches", part)
+		}
+		sort.Strings(m)
+		out = append(out, m...)
+	}
+	return out, nil
 }
 
 // samePairing: episode k of a and b is the same game but for the opponents' strategies.

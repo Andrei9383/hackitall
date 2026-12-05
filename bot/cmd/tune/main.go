@@ -65,7 +65,7 @@ func main() {
 	workers := flag.Int("workers", 0, "parallel games (default $LAB_CPUS, else all cores)")
 	strategy := flag.String("strategy", "spice", "the strategy tuned and seated as \"us\" (any registered name)")
 	objective := flag.String("objective", "", "ratio (spice's objective) | score (us's own mean total score); default ratio for spice, score otherwise")
-	compare := flag.String("compare", "", "comma list of room files with the same structure: play --base as us on each, "+
+	compare := flag.String("compare", "", "room files with the same structure (comma or + list; globs expand, sorted): play --base as us on each, "+
 		"on the same held-out episodes, and print paired total-score differences")
 	watch := flag.String("watch", "", "report the score of opponents running this strategy (with --compare)")
 	flag.Parse()
@@ -115,7 +115,9 @@ func main() {
 		if _, err := core.New(tunedStrategy, raw(base), 1); err != nil {
 			must(fmt.Errorf("--base %s: %w", *baseFile, err))
 		}
-		must(runCompare(strings.Split(*compare, ","), raw(base), *heldout, *seed, *maxTicks, *heldMaps, n))
+		files, err := compareFiles(*compare)
+		must(err)
+		must(runCompare(files, raw(base), *heldout, *seed, *maxTicks, *heldMaps, n))
 		return
 	}
 	space, err := loadSpace(*spaceFile)

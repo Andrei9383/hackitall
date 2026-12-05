@@ -113,3 +113,17 @@ func TestCompareRuns(t *testing.T) {
 		t.Error("compared rooms with different house counts")
 	}
 }
+
+func TestCompareFilesGlob(t *testing.T) {
+	files, err := compareFiles("tune/steer/rooms/eval-rusher-k1-*.json")
+	if err != nil || len(files) < 1 || !strings.HasSuffix(files[0], "eval-rusher-k1-R0.json") {
+		t.Fatalf("glob: %v %v", files, err)
+	}
+	two, err := compareFiles("tune/steer/rooms/eval-rusher-k1-R0.json+tune/steer/rooms/eval-rusher-k4-R0.json")
+	if err != nil || len(two) != 2 {
+		t.Fatalf("plus list: %v %v", two, err)
+	}
+	if _, err := compareFiles("tune/steer/rooms/nothing-*.json"); err == nil {
+		t.Fatal("empty glob accepted")
+	}
+}
