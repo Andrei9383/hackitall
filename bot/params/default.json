@@ -103,12 +103,5 @@
 
   "highPenGuard": true,
   "slot1BudgetGuard": true,
-  "rankAwarePart": true,
-  "drainBids": false,
-  "drainFrac": 0.6,
-  "drainCapFrac": 0.8,
-  "drainEdge": 1.25,
-  "drainMinLeftFrac": 0.5,
-  "drainRichMult": 2,
-  "drainStandalone": false
+  "rankAwarePart": true
 }

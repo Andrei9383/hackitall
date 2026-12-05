@@ -284,24 +284,6 @@ type Params struct {
 	// Scale unseen-rival participation in v2Amount by store rank (high on top remaining stores, low on
 	// mediocre stores) so we don't shade away top stores to unseen snipers.
 	RankAwarePart bool `json:"rankAwarePart"`
-
-	// ---- budget drain (card #79, auction_drain.go) ----
-
-	// Bid a floor early on a store a rich rival that raises the visible high is predicted to win well above our
-	// cap: it pays at least the floor, or we own the store at no more than DrainCapFrac x our cap.
-	DrainBids bool `json:"drainBids"`
-	// Floor = min(DrainFrac x the predicted winner's bid, DrainCapFrac x our cap).
-	DrainFrac    float64 `json:"drainFrac"`
-	DrainCapFrac float64 `json:"drainCapFrac"`
-	// Drain only when the predicted winner's bid is at least DrainEdge x our cap (we would not win it anyway).
-	DrainEdge float64 `json:"drainEdge"`
-	// Drain only with more than this fraction of the round left.
-	DrainMinLeftFrac float64 `json:"drainMinLeftFrac"`
-	// Drain only a rival whose cash is at least DrainRichMult x the floor.
-	DrainRichMult float64 `json:"drainRichMult"`
-	// Cap the floor by the store's own worth (H x pi) instead of the slot's opportunity-cost cap, and drain
-	// stores slot discipline would veto (the stress variant: more drains, more stores we did not want).
-	DrainStandalone bool `json:"drainStandalone"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -417,14 +399,6 @@ func DefaultParams() Params {
 		HighPenGuard:     true,
 		Slot1BudgetGuard: true,
 		RankAwarePart:    true,
-
-		DrainBids:        false,
-		DrainFrac:        0.6,
-		DrainCapFrac:     0.8,
-		DrainEdge:        1.25,
-		DrainMinLeftFrac: 0.5,
-		DrainRichMult:    2,
-		DrainStandalone:  false,
 	}
 }
 
@@ -460,9 +434,7 @@ func (p Params) validate() error {
 		p.HiddenTargetMs < 0, p.HiddenTargetMs > 2000, p.AuctionHorizon <= 0, p.SealedBidSigma <= 0,
 		p.WinProbPrior <= 0, p.WinProbPrior > 1,
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
-		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
-		p.DrainFrac <= 0, p.DrainCapFrac <= 0, p.DrainCapFrac > 1, p.DrainEdge < 1, p.DrainMinLeftFrac < 0.5,
-		p.DrainMinLeftFrac >= 1, p.DrainRichMult < 1:
+		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight):
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil
