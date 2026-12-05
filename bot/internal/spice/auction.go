@@ -605,6 +605,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 	}
 	s.observeBroadcast(o) // card #65
 	s.whaleFlagClosed(o)  // card #96
+	s.ladderGate(o)       // card #147
 	v := s.auctionView(o, ix)
 	s.guardObserve(o, ix, &v) // card #49 rule 3
 	if s.p.AuctionOptV2 {

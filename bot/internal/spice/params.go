@@ -380,6 +380,12 @@ type Params struct {
 	// ladderPrices when ladderPrice is 0). Holds with any ladderPrice.
 	LadderFitFloor float64 `json:"ladderFitFloor"`
 	LadderFitScope int     `json:"ladderFitScope"`
+	// LadderMinSph > 0 (card #147): the whole ladder (LadderPrice, RivalCond, the fit) is off for a game whose map has
+	// fewer than LadderMinSph stores per house when the auction starts (stores / houses at the first auction call,
+	// from the map: nothing hardcoded), and spice plays auction v2 as with ladderPrice 0 and rivalCond 0. Card #139:
+	// with 20 houses on the 24-26-store scrim maps the ladder gives up the second store twice as often (-2.7 %).
+	// 0 = the ladder always plays.
+	LadderMinSph float64 `json:"ladderMinSph"`
 
 	// ---- supply premiums (card #95) ----
 
@@ -679,6 +685,7 @@ func (p Params) validate() error {
 		p.WhaleFlagFrac < 0, p.WhaleFlagFrac >= 1, p.WhaleFlagCapMult < 0, p.WhaleFlagMaxSnipe < 0, p.WhaleFlagMinSnipe < 0,
 		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 7,
 		p.LadderFitFloor < 0, p.LadderFitFloor >= 1, math.IsNaN(p.LadderFitFloor), p.LadderFitScope < 0, p.LadderFitScope > 2,
+		p.LadderMinSph < 0, math.IsNaN(p.LadderMinSph),
 		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
 		math.IsNaN(p.TopLiftFrac),
 		p.DomLiftMax < 0, p.DomLiftMax > 1, math.IsNaN(p.DomLiftMax), p.DomRatioLo < 1, math.IsNaN(p.DomRatioLo),

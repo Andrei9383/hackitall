@@ -127,6 +127,7 @@
   "rivalCond": 0,
   "ladderFitFloor": 0,
   "ladderFitScope": 0,
+  "ladderMinSph": 0,
   "whaleFlagFrac": 0,
   "whaleFlagCapMult": 1.5,
   "whaleFlagMaxSnipe": 0,
