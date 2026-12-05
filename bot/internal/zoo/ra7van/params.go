@@ -144,6 +144,9 @@ type Params struct {
 	// games bid 283-1,300 ms before the end, the same moment for all six (the lead is drawn per round).
 	BidLeadLoMs float64 `json:"BidLeadLoMs"`
 	BidLeadHiMs float64 `json:"BidLeadHiMs"` // > 0: replaces SnipeMarginMs for the first bid of a round
+	// Scrim imitation (card #143, off by default; ra7van-scrim): the tick-0 ladder's shortest tranche (0 = theirs,
+	// max(LadderMinDuration, X/3)); the scrim S2 houses signed 6-11-tick opening contracts (trial: 14-21).
+	OpeningDFloor int `json:"OpeningDFloor"`
 
 	// v3 (card #144, file v3.go): their main 4fa67f4 and branch fix-meci15 62ad816. Every field keeps the v2
 	// behaviour at its zero value; the ra7van-v3 / ra7van-v3-fix presets set theirs.
@@ -227,6 +230,11 @@ const (
 	// ra7van-v3-fix: + branch fix-meci15 62ad816 with configs/fix_all.json (their game-15 fixes; sse_refresh has no
 	// effect in the sim, friendly_teams is for their own practice games and empty in competition).
 	presetV3Fix = `{"ClockDriftV3": true, "AmountV2": true, "ReserveV2": true, "BigStoreBudget": true, "RatingContest": true}`
+	// ra7van-scrim (card #143): Razvan Nord / Sud of the scrimmage "Scouting #2" (card #136, scout2.md 2.4): the
+	// same code with a newer auction setup: bidding from r6 / r9 of 26 (trial: after ~40 %), bids 1.0-1.4 s before
+	// the end, a tick-0 ladder of 6-11 ticks. Its caps (37,172 on store 1 = 0.57 x the 65,000 free; 55,816 = all
+	// of the free cash on store 2) are v2's own budget once it bids early enough to still have that cash.
+	presetScrim = `{"BidLeadLoMs": 1000, "BidLeadHiMs": 1400, "PatienceBonus": 0.15, "OpeningDFloor": 6}`
 )
 
 func init() {
@@ -242,6 +250,7 @@ func init() {
 	register("ra7van-trial", presetV2, presetTrial)
 	register("ra7van-v3", presetV2, presetV3)
 	register("ra7van-v3-fix", presetV2, presetV3, presetV3Fix)
+	register("ra7van-scrim", presetV2, presetScrim)
 }
 
 func register(name string, presets ...string) {
