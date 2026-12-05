@@ -168,7 +168,7 @@ off, 32 games from seed 100500, for spice and spice@ladder-sq. Cells: control, w
 faulty-crash, gta67, rusher, rusher-mild (finals40 T = 500), the strong field with one rusher (likely T = 500),
 likely T = 200 and `--scenarios`. Every house and every auction round is identical 32/32 in every cell, `--trace`
 too, and the negative control differs: **ALL IDENTICAL**. The bot/ diff of main vs cf9f16a (where this branch
-started) is empty, so every A/B above is against the bot that is on main.
+started) is empty, so every A/B above is against the bot that was on main. After the final `lab sync` (main 586a9c4, with #95's supply premiums) the check was rerun against that main: ALL IDENTICAL again (lab #6869). The A/Bs were not rerun on top of #95.
 
 **Real engine** (breakage only, `c100-all.json` = every switch on, 10 s rounds, lab sim #6823/#6824): both matches
 finished, rank 1 of 20, 2 stores, no errors.
