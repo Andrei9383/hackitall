@@ -314,6 +314,19 @@ type Params struct {
 	// Calibrate fulfillmentRewardScale from stores that were the only seller of their zones this tick (every
 	// other owned store's rating change says it sold nothing); use with ScaleCalibrate (learn.go).
 	RewardCalibrate bool `json:"rewardCalibrate"`
+
+	// ---- supply premiums (card #95) ----
+
+	// Premium over the listed price the world model assumes we pay per unit (unit cost, hence pricing, store
+	// values and the auction's working capital). Until card #95 this was OfferPremium itself; it is a separate
+	// number so that a change of the offers alone does not also move the auction.
+	CostPremium int64 `json:"costPremium"`
+	// PremEvidence: the learned premium of a drill (raised after a missed activation there) is evidence of a
+	// crowd at that drill's activation, and is paid only while the evidence holds: (1) within PremDecayTicks
+	// of our last miss there (then it is dropped, not decayed by one per PremDecayTicks), and (2) on a contract
+	// that would not fit beside the demand that got ahead of us at that miss (free capacity at its signing
+	// minus our quantity, plus one): a smaller one goes at the premium-free offer. Tick0Premium is separate.
+	PremEvidence bool `json:"premEvidence"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -433,6 +446,9 @@ func DefaultParams() Params {
 		RankAwarePart:    true,
 
 		ScaleCalibrate: false,
+
+		CostPremium:  1,
+		PremEvidence: false,
 	}
 }
 
@@ -457,7 +473,7 @@ func (p Params) validate() error {
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
 		p.FirstStoreBudgetFrac > 1, p.RivalVolFactor < 0, p.RepHorizonGame < 0, p.NoSaleRescue < 0, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
-		p.UncontestedPremium < 0, p.MaxPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
+		p.UncontestedPremium < 0, p.MaxPremium < 0, p.CostPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
 		p.FreeCancelPct < 0, p.FreeCancelPct > 100,
 		p.AuctionRefTicks < 0, p.OverlapDiscount < 0, p.OverlapDiscount > 1.5,

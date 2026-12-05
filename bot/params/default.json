@@ -116,5 +116,8 @@
   "noSaleDescent": false,
   "noSaleDescentAfter": 0,
   "noSaleBoundCap": false,
-  "rewardCalibrate": false
+  "rewardCalibrate": false,
+
+  "costPremium": 1,
+  "premEvidence": false
 }
