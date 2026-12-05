@@ -45,7 +45,8 @@ func untilBid(t *testing.T, s core.Strategy, mk func() *core.Obs) (core.Action, 
 
 func TestEveryFamilyRegistered(t *testing.T) {
 	for _, n := range []string{"trial-ph-bench", "trial-ph-sniper", "trial-ph-ladder", "trial-ph-ladder43", "trial-ph-mid",
-		"trial-ph-weak", "trial-diana", "trial-regular", "trial-apex", "trial-teamd", "trial-teame"} {
+		"trial-ph-weak", "trial-diana", "trial-regular", "trial-apex", "trial-teamd", "trial-teame",
+		"trial-andrei", "trial-moto2", "trial-moto1"} {
 		newT(t, n, "")
 	}
 }
@@ -208,5 +209,14 @@ func TestDianaCancelsAtEndTickMinus1(t *testing.T) {
 	acts := playing(t, s, o)
 	if c := find(acts, core.Cancel); len(c) != 1 || c[0].Contract != 9 {
 		t.Fatalf("diana cancels %+v, want contract 9", c)
+	}
+}
+
+// Andrei opens at round open on a 2-zone store: max(50, high x 1.4).
+func TestAndreiOpensLadder(t *testing.T) {
+	s := newT(t, "trial-andrei", "")
+	a, lead := untilBid(t, s, func() *core.Obs { return zootest.Auction(8000) })
+	if a.Amount != 140 || lead < 7000 {
+		t.Fatalf("andrei open %+v %d ms before the end, want 140 right away", a, lead)
 	}
 }

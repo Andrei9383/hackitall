@@ -110,6 +110,10 @@ func (b *bot) fire(o *core.Obs, r core.Round, rs *roundState, kind string) (core
 				return core.Action{}, false
 			}
 			amt = math.Ceil(high * b.p.RaiseMult)
+		case "andrei", "moto2":
+			amt = math.Max(float64(b.p.OpenFixed), math.Ceil(high*b.p.RaiseMult))
+		case "moto1":
+			amt = math.Max(math.Ceil(high*b.p.RaiseMult), b.p.OpenFrac*float64(o.Balance))
 		case "regular":
 			amt = math.Max(1, cap*b.value(rs.store)*b.p.OpenFrac)
 		case "mid":
@@ -129,6 +133,12 @@ func (b *bot) fire(o *core.Obs, r core.Round, rs *roundState, kind string) (core
 			break
 		}
 		amt = cap
+		if b.p.SnipeMult > 0 && kind == "final" {
+			if r.Leader == o.Me {
+				return core.Action{}, false
+			}
+			amt = math.Ceil(high * b.p.SnipeMult) // moto2: +1.3 % over the high in the last ~70 ms
+		}
 		if kind == "rescue" {
 			amt = math.Min(math.Max(high*1.05+1, 0.15*start), 0.5*start)
 		}
@@ -285,6 +295,30 @@ func (b *bot) plan(o *core.Obs, r core.Round, rs *roundState) {
 		rs.cap = b.uniform(p.FirstFracLo, p.FirstFracHi) * bal
 		opened := r.EndsAtMs - b.roundMs(o)
 		add("open", max(o.NowMs, opened+int64(b.uniform(p.OpenDelayLoMs, p.OpenDelayHiMs))))
+	case "andrei": // scrim S1: an open ladder from round open on the 2-zone stores only, answers outbids to ~0.82 x cash
+		if v < p.ValueMin {
+			break
+		}
+		rs.cap = b.uniform(p.FirstFracLo, p.FirstFracHi) * bal
+		opened := r.EndsAtMs - b.roundMs(o)
+		add("open", max(o.NowMs, opened+int64(b.uniform(p.OpenDelayLoMs, p.OpenDelayHiMs))))
+	case "moto2": // scrim S1: first bid 2-3 s before the end, small raises, a +1.3 % snipe ~70 ms before the end
+		if slot == 0 && v >= p.ValueMin {
+			rs.cap = b.uniform(p.FirstFracLo, p.FirstFracHi) * bal
+			add("open", b.sendAt(r.EndsAtMs, p.OpenLeadLoMs, p.OpenLeadHiMs))
+			final(p.LeadLoMs, p.LeadHiMs)
+		} else if slot > 0 && prog >= p.SecondProg && v < p.ValueMin {
+			rs.cap = b.uniform(p.SecondFracLo, p.SecondFracHi) * bal
+			add("open", b.sendAt(r.EndsAtMs, p.SecondLeadLoMs, p.SecondLeadHiMs))
+		}
+	case "moto1": // scrim S1: one jump bid per round, 0.64 x cash on the first 2-zone store, a token on a late leftover
+		if slot == 0 && v >= p.ValueMin {
+			rs.cap = b.uniform(p.FirstFracLo, p.FirstFracHi) * bal
+			add("open", b.sendAt(r.EndsAtMs, p.LeadLoMs, p.LeadHiMs))
+		} else if slot > 0 && prog >= p.SecondProg && r.HighBid == 0 {
+			rs.cap = b.uniform(p.SecondFracLo, p.SecondFracHi) * bal
+			add("final", b.sendAt(r.EndsAtMs, p.SecondLeadLoMs, p.SecondLeadHiMs))
+		}
 	case "teamd":
 		if p.BargainBelow > 0 {
 			add("bargain", b.sendAt(r.EndsAtMs, 400, 500))
