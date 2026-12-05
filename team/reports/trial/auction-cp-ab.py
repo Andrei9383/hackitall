@@ -54,10 +54,17 @@ COUNTERS = ("aguard_toplift", "aguard_slot2fill", "aguard_cpartner")
 VSETS = {
     "lift-cp": "spice,spice@params/c100-lift75.json,spice@params/c135-cp.json",
     "fill-all": "spice,spice@params/c135-fill.json,spice@params/c135-all.json",
+    "lifts": "spice,spice@params/c100-lift.json,spice@params/c100-lift75.json,spice@params/c135-lift80.json",
+    "rules": "spice,spice@params/c100-lift75.json,spice@params/c135-cp-lift75.json,spice@params/c135-fill-lift75.json,"
+             "spice@params/c135-all.json",
+    "lift": "spice,spice@params/c100-lift75.json",
 }
 TRIAL_ZOO11 = ("trial-ph-bench:1+trial-ph-sniper:1+trial-ph-ladder:1+ra7van-trial:2+trial-diana:2+trial-regular:1+"
                "trial-teamd:1+trial-teame:1+trial-apex:1")
 SCRIM_S1 = "trial-andrei:3+trial-moto2:1+trial-moto1:1+trial-regular:3+trial-teamd:1+trial-ph-weak:1+idle:1"
+# Scrim #2 (G5, t26, 13 houses; #136): teamA-v2 x3 (no imitation: trial-diana), andrei x3, moto x2, ra7van x2
+# (the newer one: ra7van-v2), wildcard1 (no imitation: trial-teame), ph0en1x.
+SCRIM_S2 = "trial-diana:3+trial-andrei:3+trial-moto2:1+trial-moto1:1+ra7van-v2:2+trial-teame:1+trial-ph-bench:1"
 ZOO11 = "vanilla-gemini-v3:2+vanilla-gemini-v2:2+vanilla-opus-v3:2+vanilla-opus-v2:2+sniper:1+whale:1+covaliu:1"
 # Named cells (a --cells entry may be one of these names); the scrimmage rooms are the 24-store, 12-house map of
 # card #134 with 11 rivals: trial-server imitations (card #132), the scrimmage's own families (card #138: Andrei x3,
@@ -68,6 +75,8 @@ NAMED = {
     "scrim-tf": "map@maps/trial/t24.json@" + TRIAL_ZOO11,
     "scrim-s1": "map@maps/trial/t24.json@" + SCRIM_S1,
     "scrim-zoo": "map@maps/trial/t24.json@" + ZOO11,
+    "scrim26-tf": "map@maps/trial/t26.json@" + TRIAL_ZOO11.replace("trial-regular:1", "trial-regular:2"),
+    "scrim26-s2": "map@maps/trial/t26.json@" + SCRIM_S2,
 }
 
 
