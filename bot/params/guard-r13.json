@@ -2,8 +2,15 @@
   "guardSlotPanic": true,
   "guardSlotMargin": 2,
   "guardFailsafeRounds": 3,
+  "guardDiscipline": false,
+  "guardWantTol": 0.1,
+  "guardDisciplineSlack": 0,
   "guardRoomPrice": true,
   "guardMu": 0.1,
   "guardAlphaMax": 0.8,
-  "guardCompTol": 0.25
+  "guardCompTol": 0.25,
+  "guardReach": false,
+  "guardHeldStrict": false,
+  "guardEndReserve": 0,
+  "guardLossLimit": 0
 }

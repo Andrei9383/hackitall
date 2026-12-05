@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"hackitall/bot/internal/core"
@@ -127,49 +128,67 @@ func parseFile(t *testing.T, path string) Params {
 	return p
 }
 
-// Card #57: rules 1 and 3 are on by default (= guard-r13.json), rule 2 and its switches are off; guard-off.json
-// is the rollback (every rule off = the defaults before #57); the partial files keep their meaning.
+// Card #61: rules 1, 2 and 3 are on by default (= guard2.json); guard-r13.json pins the defaults of card #57
+// (rules 1 and 3, rule 2 and its switches off); guard-off.json is the rollback (every rule off = the defaults
+// before #57); the other files pin every guard key, so they keep their meaning whatever the defaults are.
 func TestGuardDefaults(t *testing.T) {
 	p := DefaultParams()
-	if !p.GuardSlotPanic || p.GuardFailsafeRounds != 3 || !p.GuardRoomPrice || p.GuardDiscipline || p.GuardReach ||
-		p.GuardHeldStrict || p.GuardEndReserve != 0 || p.GuardLossLimit != 0 {
-		t.Fatalf("defaults: rules 1 and 3 on, rule 2 off: %+v", p)
+	if !p.GuardSlotPanic || p.GuardSlotMargin != 2 || p.GuardFailsafeRounds != 3 || !p.GuardDiscipline ||
+		p.GuardWantTol != 0.1 || p.GuardDisciplineSlack != 1 || !p.GuardRoomPrice || p.GuardMu != 0.1 ||
+		p.GuardAlphaMax != 0.8 || p.GuardCompTol != 0.25 || !p.GuardReach || p.GuardHeldStrict ||
+		p.GuardEndReserve != 5 || p.GuardLossLimit != 0 {
+		t.Fatalf("defaults: rules 1, 2 and 3 on (guard2.json): %+v", p)
 	}
-	if r13 := parseFile(t, "../../params/guard-r13.json"); !reflect.DeepEqual(r13, p) {
-		t.Fatalf("DefaultParams() differs from guard-r13.json: %+v", r13)
+	if g2 := parseFile(t, "../../params/guard2.json"); !reflect.DeepEqual(g2, p) {
+		t.Fatalf("DefaultParams() differs from guard2.json: %+v", g2)
+	}
+	// guard-r13.json = the defaults of card #57 (main before #61).
+	r13 := parseFile(t, "../../params/guard-r13.json")
+	old := p
+	old.GuardDiscipline, old.GuardDisciplineSlack, old.GuardReach, old.GuardEndReserve = false, 0, false, 0
+	if !reflect.DeepEqual(r13, old) {
+		t.Fatalf("guard-r13.json is not the two-rule set (rules 1 and 3): %+v", r13)
 	}
 	off := parseFile(t, "../../params/guard-off.json")
-	before := p
+	before := old
 	before.GuardSlotPanic, before.GuardFailsafeRounds, before.GuardRoomPrice = false, 0, false
 	if !reflect.DeepEqual(off, before) {
 		t.Fatalf("guard-off.json is not the defaults with every guard rule off: %+v", off)
 	}
-	if r3 := parseFile(t, "../../params/guard-r3.json"); !r3.GuardRoomPrice || r3.GuardSlotPanic ||
-		r3.GuardFailsafeRounds != 0 || r3.GuardDiscipline {
+	r3 := parseFile(t, "../../params/guard-r3.json")
+	only3 := before
+	only3.GuardRoomPrice = true
+	if !reflect.DeepEqual(r3, only3) {
 		t.Fatalf("guard-r3.json: rule 3 only: %+v", r3)
 	}
-	// guard.json and guard2.json (all rules) give the same parameters on the old defaults and on the new ones.
-	for _, name := range []string{"guard.json", "guard2.json"} {
-		path := "../../params/" + name
-		now := parseFile(t, path)
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		old := off
-		if err := json.Unmarshal(raw, &old); err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(now, old) {
-			t.Fatalf("%s changed meaning with the new defaults: %+v vs %+v", name, now, old)
-		}
-		if !now.GuardSlotPanic || !now.GuardDiscipline || !now.GuardRoomPrice || !now.GuardReach {
-			t.Fatalf("%s: every rule on expected: %+v", name, now)
+	g := parseFile(t, "../../params/guard.json")
+	all := p
+	all.GuardEndReserve = 0
+	if !reflect.DeepEqual(g, all) {
+		t.Fatalf("guard.json: every rule on, no end reserve: %+v", g)
+	}
+	// Every guard file pins all the guard keys: its meaning does not depend on DefaultParams().
+	keys := guardKeys()
+	for _, name := range []string{"guard2.json", "guard-r13.json", "guard-off.json", "guard-r3.json", "guard.json"} {
+		m := readParamsMap(t, "../../params/"+name)
+		for _, k := range keys {
+			if _, ok := m[k]; !ok {
+				t.Errorf("%s does not pin %s", name, k)
+			}
 		}
 	}
-	if g2 := parseFile(t, "../../params/guard2.json"); g2.GuardEndReserve < 1 {
-		t.Fatalf("guard2.json: rule 2 with the end reserve expected: %+v", g2)
+}
+
+// guardKeys: the JSON names of every Guard* parameter.
+func guardKeys() []string {
+	var keys []string
+	ty := reflect.TypeOf(Params{})
+	for i := 0; i < ty.NumField(); i++ {
+		if f := ty.Field(i); strings.HasPrefix(f.Name, "Guard") {
+			keys = append(keys, f.Tag.Get("json"))
+		}
 	}
+	return keys
 }
 
 // (a) filler/creeper game 17: four stores left (one on sale, three to come), no store yet, and the rivals
