@@ -77,7 +77,7 @@ def flag(argv: list[str], name: str, default: str) -> str:
 
 
 def run_one(exe: Path, room: str, t: int, arm: str, a, out: Path, workers: int) -> Path:
-    path = out / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', room)}-T{t}-{arm}.jsonl"
+    path = out / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', room)}-T{t}-{re.sub(r'[^A-Za-z0-9_.-]+', '_', arm)}.jsonl"
     cmd = [str(exe), "--lineup", lineup(room, arm), "--suite", a.suite, "--preset", "finals", "--map-visible",
            "--ticks", str(t), "--games", str(a.games), "--seed", str(a.seed), "--workers", str(workers),
            "--out", str(path)]
@@ -93,6 +93,12 @@ def run_one(exe: Path, room: str, t: int, arm: str, a, out: Path, workers: int) 
         raise SystemExit(f"league failed: {room} T={t} {arm} ({p.returncode}):\n{p.stderr[-2000:]}\n{' '.join(cmd)}")
     print(f"[league94] {room} T={t} {arm}: {time.time() - t0:.0f}s", file=sys.stderr, flush=True)
     return path
+
+
+def label(arm: str) -> str:
+    """A PG94 arm label: spice@/abs/x/ladder-sq-v2.json -> spice@ladder-sq-v2 (one token)."""
+    name, at, p = arm.partition("@")
+    return f"{name}@{Path(p).stem}" if at else name
 
 
 def records(path: Path, arm: str) -> dict[int, dict]:
@@ -210,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     print("PG94H suite seed jitter skew room T game map arm " + " ".join(FIELDS))
     for (room, t, arm) in jobs:
         for k, r in sorted(res[(room, t, arm)].items()):
-            print(f"PG94 {a.suite} {a.seed} {a.jitter} {a.clock_skew} {room} {t} {k} {r['map']} {arm} "
+            print(f"PG94 {a.suite} {a.seed} {a.jitter} {a.clock_skew} {room} {t} {k} {r['map']} {label(arm)} "
                   + " ".join(num(r[f]) for f in FIELDS))
     print()
     for t in ticks:
@@ -219,9 +225,9 @@ def main(argv: list[str] | None = None) -> int:
         for t in ticks:
             for arm in arms:
                 files = [str(paths[(room, t, arm)]) for room in rooms]
-                p = subprocess.run([sys.executable, str(REPO / "arena/report.py"), *files, "--us", G.us_entry(arm)[1]],
+                p = subprocess.run([sys.executable, str(REPO / "arena/report.py"), *files, "--us", G.us_entry(arm)[0]],
                                    cwd=REPO, capture_output=True, text=True)
-                print(f"===== LEAK {arm} T={t} rooms={','.join(rooms)} suite={a.suite} =====")
+                print(f"===== LEAK {label(arm)} T={t} rooms={','.join(rooms)} suite={a.suite} =====")
                 print(p.stdout if p.returncode == 0 else p.stderr[-2000:])
     print(f"[league94] JSONL in {out}", flush=True)
     return 0

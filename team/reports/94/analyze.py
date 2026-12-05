@@ -55,6 +55,21 @@ def main() -> int:
     rows, _ = load(a.logs)
     if not rows:
         raise SystemExit("no PG94 lines")
+    # A room whose every game is identical (all arms) to an earlier room's is the same room under another name
+    # (covaliu-notoken = covaliu since covaliu's port adopted NoTokenBid, #103): drop it, else ALL counts it twice.
+    sig = defaultdict(dict)
+    for k, r in rows.items():
+        sig[(k[0], k[1], k[2], k[3], k[4], k[5])][(k[6], k[7])] = r["score"]
+    drop = set()
+    for key, v in sorted(sig.items(), key=lambda kv: (kv[0][4] != "control", kv[0][4] != "strong", kv[0][4])):
+        for other, w in sig.items():
+            if other[:4] + other[5:] == key[:4] + key[5:] and other[4] != key[4] and other not in drop and v == w and \
+                    key not in drop and (other[4] < key[4]):
+                drop.add(key)
+    if drop:
+        print("dropped duplicate rooms (identical games to another room): " +
+              ", ".join(sorted({f"{d[4]} ({d[0]} T={d[5]} jitter={d[2]})" for d in drop})))
+        rows = {k: r for k, r in rows.items() if (k[0], k[1], k[2], k[3], k[4], k[5]) not in drop}
     arms = sorted({k[7] for k in rows})
     bases = [x for x in arms if x != a.cand]
     cells = sorted({(k[2], k[3]) for k in rows})
