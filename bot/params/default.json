@@ -56,7 +56,7 @@
   "probeTicks": 2,
   "probeSpread": 0.08,
   "cancelLast": true,
-  "offerPremium": 1,
+  "offerPremium": 0,
   "bufferTicks": 1,
   "bufferAdjustTicks": 3,
   "supplyMargin": 0.05,
@@ -69,12 +69,12 @@
   "blindAfterTicks": 2,
 
   "penaltyPrior": 20,
-  "tick0Premium": 2,
+  "tick0Premium": 3,
   "uncontestedPremium": 0,
-  "busyPremium": 2,
+  "busyPremium": 0,
   "busyUtil": 0.6,
   "minCashDur": 5,
-  "maxPremium": 6,
+  "maxPremium": 2,
   "premDecayTicks": 10,
   "roomDemandFrac": 0.5,
   "freeSlack": 0.1,
@@ -120,5 +120,11 @@
   "rewardCalibrate": false,
   "ladderPrice": 0,
   "ladderOrders": 48,
-  "rivalCond": 0
+  "rivalCond": 0,
+  "costPremium": 1,
+  "premEvidence": false,
+  "premSwitch": true,
+  "scarceOfferPremium": 1,
+  "scarceBusyPremium": 2,
+  "scarceMaxPremium": 6
 }

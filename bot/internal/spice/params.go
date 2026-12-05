@@ -332,6 +332,34 @@ type Params struct {
 	// before bids its own median share of the cash it holds (learned from closed rounds), else auction v2's;
 	// 7 = 3 for rivals seen leading or winning a round, auction v2's bid for the others.
 	RivalCond int `json:"rivalCond"`
+
+	// ---- supply premiums (card #95) ----
+
+	// Premium over the listed price the world model assumes we pay per unit (unit cost, hence pricing, store
+	// values and the auction's working capital). Until card #95 this was OfferPremium itself; it is a separate
+	// number so that a change of the offers alone does not also move the auction.
+	CostPremium int64 `json:"costPremium"`
+	// PremEvidence: the learned premium of a drill (raised after a missed activation there) is evidence of a
+	// crowd at that drill's activation, and is paid only while the evidence holds: (1) within PremDecayTicks
+	// of our last miss there (then it is dropped, not decayed by one per PremDecayTicks), and (2) on a contract
+	// that would not fit beside the demand that got ahead of us at that miss (free capacity at its signing
+	// minus our quantity, plus one): a smaller one goes at the premium-free offer. Tick0Premium is separate.
+	PremEvidence bool `json:"premEvidence"`
+
+	// ---- premium only where priority pays (card #101) ----
+
+	// PremSwitch: a map-level switch read at the first supply call: on a map where supply is the binding
+	// constraint, the Scarce* premiums replace OfferPremium, BusyPremium and MaxPremium for the whole game.
+	// Scarce = the drills' total capacity is below what the served population buys at the monopoly price over
+	// the clearing drill's cost ((R + pc) / 2); or the cheap capacity is a sliver whose loss costs more than the
+	// margin left: the clearing drill is further above the cheapest drill than below the reservation price
+	// (pc - min > R - pc). Scarce* defaults: the premiums before card #95 (bot/params/c95-pre.json, tick 0 apart).
+	// On by default since card #101 (fires on starved and avg-trap-low only among the 84 suite maps; finals40,
+	// likely and the 21 gauntlet rooms play exactly as without it): team/reports/2026-12-05-101-premium-switch.md.
+	PremSwitch         bool  `json:"premSwitch"`
+	ScarceOfferPremium int64 `json:"scarceOfferPremium"`
+	ScarceBusyPremium  int64 `json:"scarceBusyPremium"`
+	ScarceMaxPremium   int64 `json:"scarceMaxPremium"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -399,7 +427,7 @@ func DefaultParams() Params {
 		ProbeSpread:     0.08,
 
 		CancelLast:        true,
-		OfferPremium:      1,
+		OfferPremium:      0, // card #95: was 1
 		BufferTicks:       1,
 		BufferAdjustTicks: 3,
 		SupplyMargin:      0.05,
@@ -412,12 +440,12 @@ func DefaultParams() Params {
 		BlindAfterTicks:   2,
 
 		PenaltyPrior:       core.DefCancelPenaltyPct,
-		Tick0Premium:       2,
+		Tick0Premium:       3, // card #95: was 2
 		UncontestedPremium: 0,
-		BusyPremium:        2,
+		BusyPremium:        0, // card #95: was 2
 		BusyUtil:           0.6,
 		MinCashDur:         5,
-		MaxPremium:         6,
+		MaxPremium:         2, // card #95: was 6
 		PremDecayTicks:     10,
 		RoomDemandFrac:     0.5,
 		FreeSlack:          0.1,
@@ -453,6 +481,14 @@ func DefaultParams() Params {
 
 		ScaleCalibrate: false,
 		LadderOrders:   48,
+
+		CostPremium:  1,
+		PremEvidence: false,
+
+		PremSwitch:         true,
+		ScarceOfferPremium: 1,
+		ScarceBusyPremium:  2,
+		ScarceMaxPremium:   6,
 	}
 }
 
@@ -477,7 +513,8 @@ func (p Params) validate() error {
 		p.MinTranche < 1, p.DefaultTicks < 1, p.FallbackDur < 2, p.WorkingCapitalTicks < 1, p.SnipeLeadMs < 0,
 		p.PriorAvgFrac <= 0, p.PriorAvgFrac >= 1, p.ValueRealization <= 0, p.FirstStoreBudgetFrac <= 0,
 		p.FirstStoreBudgetFrac > 1, p.RivalVolFactor < 0, p.RepHorizonGame < 0, p.NoSaleRescue < 0, p.PenaltyPrior < 0, p.PenaltyPrior > 100, p.Tick0Premium < 0,
-		p.UncontestedPremium < 0, p.MaxPremium < 0, p.PremDecayTicks < 1, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
+		p.UncontestedPremium < 0, p.MaxPremium < 0, p.CostPremium < 0, p.PremDecayTicks < 1,
+		p.ScarceOfferPremium < 0, p.ScarceBusyPremium < 0, p.ScarceMaxPremium < 0, p.RoomDemandFrac <= 0, p.FreeSlack < 0,
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
 		p.FreeCancelPct < 0, p.FreeCancelPct > 100,
 		p.AuctionRefTicks < 0, p.OverlapDiscount < 0, p.OverlapDiscount > 1.5,

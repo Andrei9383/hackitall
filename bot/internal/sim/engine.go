@@ -96,7 +96,20 @@ type Telemetry struct {
 	// Tick0Signs: contracts signed while PLAYING was at tick 0, before the first tick: they all compete by offered
 	// price for drill capacity at tick 1, while later ones queue behind contracts already ACTIVE (card #104).
 	// A house "made tick 0" when this is > 0 (with Options.Tick0Window it may not).
-	Tick0Signs int64 `json:"tick0Signs"`
+	Tick0Signs int64 `json:"tick0Signs,omitempty"`
+
+	// Card #95: what offering above the listed price bought. Premium = (offer - listed) x qty x duration of a
+	// signed contract (prepaid, before refunds). At its first activation pass (the tick after signing) a premium
+	// contract either activated although it would have at the listed price too (others held fixed: same queue,
+	// it goes behind every offer above the listed price and behind equal offers signed before it) = idle;
+	// activated only thanks to the premium = decisive; or did not activate = missed. The rest of the spend was
+	// cancelled before that pass.
+	PremiumSpend      int64 `json:"premiumSpend,omitempty"`
+	PremiumIdle       int64 `json:"premiumIdle,omitempty"`
+	PremiumDecisive   int64 `json:"premiumDecisive,omitempty"`
+	PremiumMissed     int64 `json:"premiumMissed,omitempty"`
+	PremiumT0         int64 `json:"premiumT0,omitempty"`         // signed at tick 0 (every class)
+	PremiumT0Decisive int64 `json:"premiumT0Decisive,omitempty"` // signed at tick 0 and decisive
 }
 
 type house struct {
@@ -140,6 +153,7 @@ type game struct {
 	minPrice  int64   // cheapest listed price: the value of stock in the score
 
 	queueBuf []*contract
+	freeBuf  []int // card #95 telemetry: free capacity per supplier at the start of the activation pass
 }
 
 func newGame(m core.MapDef, cfg core.GameConfig, houses []*house) *game {
@@ -229,6 +243,13 @@ func (g *game) step() {
 	// Stable: equal offers keep submission (id) order.
 	sort.SliceStable(queued, func(i, j int) bool { return queued[i].price > queued[j].price })
 	activatedNow := t
+	if cap(g.freeBuf) < len(g.sups) {
+		g.freeBuf = make([]int, len(g.sups))
+	}
+	free0 := g.freeBuf[:len(g.sups)]
+	for i := range g.sups {
+		free0[i] = g.sups[i].cap - g.sups[i].used
+	}
 	for _, c := range queued {
 		sp := &g.sups[c.sup]
 		if sp.cap-sp.used >= c.qty {
@@ -239,6 +260,7 @@ func (g *game) step() {
 			g.houses[c.house].tel.QueuedTicks++
 		}
 	}
+	g.premiumTelemetry(queued, free0, t)
 	g.queueBuf = queued[:0]
 
 	// 3. ACTIVE contracts that were active before this tick expire at endTick and free their capacity.
@@ -258,6 +280,45 @@ func (g *game) step() {
 	g.contracts = live
 
 	g.shop()
+}
+
+// premiumTelemetry (card #95) classifies the premium of every contract at its first activation pass (telemetry
+// only: it changes nothing). queued is the pass's queue in activation order, free0 the free capacity per
+// supplier before it.
+func (g *game) premiumTelemetry(queued []*contract, free0 []int, t int64) {
+	for _, c := range queued {
+		listed := g.sups[c.sup].price
+		if c.submit != t-1 || c.price <= listed {
+			continue
+		}
+		prem := (c.price - listed) * int64(c.qty) * int64(c.dur)
+		tel := &g.houses[c.house].tel
+		switch {
+		case c.start != t:
+			tel.PremiumMissed += prem
+		case activatesAt(queued, c, free0[c.sup], listed):
+			tel.PremiumIdle += prem
+		default:
+			tel.PremiumDecisive += prem
+			if c.submit == 0 {
+				tel.PremiumT0Decisive += prem
+			}
+		}
+	}
+}
+
+// activatesAt: would c activate in this pass at the offer `price` (lower than its own), the rest of the queue
+// unchanged? It then comes after every offer above `price` and after equal offers with a lower id.
+func activatesAt(queued []*contract, c *contract, free int, price int64) bool {
+	for _, q := range queued {
+		if q == c || q.sup != c.sup || q.price < price || (q.price == price && q.id > c.id) {
+			continue
+		}
+		if q.qty <= free {
+			free -= q.qty
+		}
+	}
+	return c.qty <= free
 }
 
 func (g *game) shop() {
@@ -565,6 +626,13 @@ func (g *game) apply(h *house, a core.Action, now int64, au *auction) core.Resul
 		h.balance -= cost
 		h.total++
 		h.tel.ContractSpend += cost
+		if a.Price > sp.price {
+			prem := (a.Price - sp.price) * int64(a.Qty) * int64(a.Dur)
+			h.tel.PremiumSpend += prem
+			if g.tick == 0 {
+				h.tel.PremiumT0 += prem
+			}
+		}
 		g.stores[si].acc.supply += cost
 		c := &contract{id: g.nextID, house: h.idx, sup: pi, store: si, qty: a.Qty, price: a.Price, dur: a.Dur,
 			submit: g.tick, start: -1, end: g.tick + int64(a.Dur), status: cQueued, tag: a.Tag}
