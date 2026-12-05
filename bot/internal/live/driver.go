@@ -2,8 +2,10 @@
 //
 // One goroutine (Run's loop) owns the World and calls the strategy; a worker goroutine sends the actions
 // (see worker for the order) and reports the outcomes back to the loop; the client's stream goroutine reads
-// SSE and reconnects; the per-tick GET /suppliers runs in its own goroutine and hands its answer to the loop.
-// The call order is the one in team/contracts/bot-core.md.
+// SSE and reconnects; the per-tick GET /suppliers and the periodic reads (watchdog, leaderboard, the poll for
+// PLAYING) run in their own goroutines and hand their answers to the loop, so the loop
+// never waits on the network while a bid wake-up is due (card #65). The call order is the one in
+// team/contracts/bot-core.md.
 package live
 
 import (
@@ -39,15 +41,18 @@ type Driver struct {
 
 	bidCooldownMs atomic.Int64 // copy of Set.BidCooldownMs for the worker
 
-	actCh chan []core.Action // one strategy call's actions per element
-	resCh chan []core.Result // one dispatched group's outcomes per element, in action order
-	supCh chan supResult
+	actCh   chan []core.Action // one strategy call's actions per element
+	resCh   chan []core.Result // one dispatched group's outcomes per element, in action order
+	supCh   chan supResult
+	asyncCh chan asyncResult // answers of the background reads (startAsync)
 
 	blockMu      sync.Mutex // worker side: Retry-After pause shared by the parallel senders
 	blockedUntil time.Time
 
 	results []core.Result // waiting for the next strategy call
 	wakeAt  int64         // server ms; 0 = none
+
+	watchEvery time.Duration // watchdog period (3 s)
 
 	gameName      string
 	sawLive       bool
@@ -71,17 +76,30 @@ type Driver struct {
 	mapTried      bool
 	probed        bool
 	shelfFetched  map[int64]bool
+
+	epoch      int64            // bumped by resetGame: background answers from an older game are dropped
+	asyncBusy  [asyncKinds]bool // a background read of this kind is in flight
+	asyncAgain [asyncKinds]bool // ... and another one was wanted meanwhile
+	fallbacks  map[int64]bool   // rounds closed FALLBACK whose owner a background GET /game/state will tell
+	refreshDue time.Time        // a stream-connect refresh deferred away from a bid wake-up (zero = none)
 }
+
+// quietBeforeWake: no blocking request on the loop this close to a bid wake-up (card #65): a 300 ms GET at
+// T-400 ms pushed the decisive bid (aimed ~175 ms before the deadline) past it.
+const quietBeforeWake = 1500 * time.Millisecond
 
 func New(opt Options) *Driver {
 	d := &Driver{
-		opt:   opt,
-		c:     client.New(opt.Server, opt.APIKey),
-		clock: &Clock{},
-		log:   NewEventLog(opt.LogDir),
-		actCh: make(chan []core.Action, 4096),
-		resCh: make(chan []core.Result, 4096),
-		supCh: make(chan supResult, 16),
+		opt:     opt,
+		c:       client.New(opt.Server, opt.APIKey),
+		clock:   &Clock{},
+		log:     NewEventLog(opt.LogDir),
+		actCh:   make(chan []core.Action, 4096),
+		resCh:   make(chan []core.Result, 4096),
+		supCh:   make(chan supResult, 16),
+		asyncCh: make(chan asyncResult, 64),
+
+		watchEvery: 3 * time.Second,
 	}
 	d.c.OnResponse = d.clock.Observe
 	d.resetGame()
@@ -105,6 +123,9 @@ func (d *Driver) resetGame() {
 	d.mapTried, d.probed = false, false
 	d.shelfFetched = map[int64]bool{}
 	d.lastCloseAt = time.Time{}
+	d.epoch++
+	d.fallbacks = map[int64]bool{}
+	d.refreshDue = time.Time{}
 }
 
 // Run plays until ctx is cancelled or (with ExitOnFinish) the game finishes.
@@ -129,7 +150,7 @@ func (d *Driver) Run(ctx context.Context) error {
 
 	go d.worker(ctx)
 	events := d.c.Stream(ctx)
-	watchdog := time.NewTicker(3 * time.Second)
+	watchdog := time.NewTicker(d.watchEvery)
 	defer watchdog.Stop()
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
@@ -146,6 +167,8 @@ func (d *Driver) Run(ctx context.Context) error {
 			d.handleEvent(ctx, ev)
 		case s := <-d.supCh:
 			d.onSuppliers(ctx, s)
+		case a := <-d.asyncCh:
+			d.onAsync(ctx, a)
 		case rs := <-d.resCh:
 			d.onResults(ctx, rs)
 		case <-timer.C:
@@ -153,6 +176,7 @@ func (d *Driver) Run(ctx context.Context) error {
 		case <-watchdog.C:
 			d.watch(ctx)
 		}
+		d.runDeferredRefresh(ctx)
 		d.log.Flush()
 		if idle := d.streamIdle(); idle != d.idleSet {
 			d.idleSet = idle
@@ -189,6 +213,18 @@ func (d *Driver) nextDeadline() time.Duration {
 	}
 	if !d.pollNext.IsZero() && d.pollNext.Before(next) {
 		next = d.pollNext
+	}
+	if !d.refreshDue.IsZero() {
+		// Re-check once the wake-up is past (or at the latest maxRefreshDefer after the deferral).
+		t := d.refreshDue.Add(maxRefreshDefer)
+		if d.wakeAt > 0 {
+			if w := time.UnixMilli(d.wakeAt - d.clock.Offset()).Add(50 * time.Millisecond); w.Before(t) {
+				t = w
+			}
+		}
+		if t.Before(next) {
+			next = t
+		}
 	}
 	dt := time.Until(next)
 	if dt < 0 {
@@ -299,12 +335,11 @@ func (d *Driver) fetchStores(ctx context.Context, ids []int64) []*client.StoreDe
 	return res
 }
 
-// watch is the safety net: phase changes we might have missed on the stream.
-func (d *Driver) watch(ctx context.Context) {
-	gs, err := d.c.GameState(ctx)
-	if err != nil {
-		return
-	}
+// watch is the safety net: phase changes we might have missed on the stream. Its GET /game/state runs in the
+// background (applyWatch takes the answer): it never holds the loop while a bid wake-up is due.
+func (d *Driver) watch(ctx context.Context) { d.startAsync(ctx, asyncWatch) }
+
+func (d *Driver) applyWatch(ctx context.Context, gs *client.GameState) {
 	ph := phaseOf(gs.Phase)
 	if ph == core.Finished && d.sawLive {
 		d.w.Phase = core.Finished // before the name check: a FINISHED game is no longer active (gameName null)
@@ -378,6 +413,85 @@ func (d *Driver) probeDuration(ctx context.Context) {
 	}
 }
 
+// ---------------------------------------------------------------- background reads
+
+type asyncKind int
+
+const (
+	asyncWatch       asyncKind = iota // GET /game/state, the watchdog (applyWatch)
+	asyncPoll                         // GET /game/state, the poll for PLAYING after the last round (applyPoll)
+	asyncLeaderboard                  // GET /leaderboard (balances), after a round closes
+	asyncFallback                     // GET /game/state, the owner of a store won by FALLBACK
+	asyncKinds
+)
+
+// asyncResult is the answer to one background read.
+type asyncResult struct {
+	kind  asyncKind
+	epoch int64
+	gs    *client.GameState
+	lb    []client.LeaderboardEntry
+	err   error
+}
+
+const asyncTimeout = 5 * time.Second
+
+// startAsync sends a background read of this kind (at most one at a time per kind: when one is in flight, a
+// fresh one follows its answer). The answer reaches the loop on asyncCh (onAsync).
+func (d *Driver) startAsync(ctx context.Context, kind asyncKind) {
+	if d.asyncBusy[kind] {
+		d.asyncAgain[kind] = true
+		return
+	}
+	d.asyncBusy[kind] = true
+	epoch := d.epoch
+	go func() {
+		rctx, cancel := context.WithTimeout(ctx, asyncTimeout)
+		defer cancel()
+		a := asyncResult{kind: kind, epoch: epoch}
+		switch kind {
+		case asyncWatch, asyncPoll, asyncFallback:
+			a.gs, a.err = d.c.GameState(rctx)
+		case asyncLeaderboard:
+			a.lb, a.err = d.c.Leaderboard(rctx)
+		}
+		select {
+		case d.asyncCh <- a:
+		case <-ctx.Done():
+		}
+	}()
+}
+
+// onAsync applies a background answer on the loop goroutine (which owns the World). Answers sent before a
+// game reset are dropped.
+func (d *Driver) onAsync(ctx context.Context, a asyncResult) {
+	d.asyncBusy[a.kind] = false
+	again := d.asyncAgain[a.kind]
+	d.asyncAgain[a.kind] = false
+	if a.err != nil {
+		slog.Debug("background read failed", "kind", int(a.kind), "err", a.err)
+	}
+	if a.epoch == d.epoch {
+		switch a.kind {
+		case asyncWatch:
+			if a.err == nil {
+				d.applyWatch(ctx, a.gs)
+			}
+		case asyncPoll:
+			d.applyPoll(ctx, a.gs, a.err)
+		case asyncLeaderboard:
+			if a.err == nil {
+				d.w.ApplyLeaderboard(a.lb)
+			}
+		case asyncFallback:
+			d.applyFallback(ctx, a.gs, a.err)
+		}
+	}
+	if again {
+		d.startAsync(ctx, a.kind)
+	}
+}
+
 // ---------------------------------------------------------------- events
 
 func (d *Driver) handleEvent(ctx context.Context, ev client.RawEvent) {
@@ -385,6 +499,16 @@ func (d *Driver) handleEvent(ctx context.Context, ev client.RawEvent) {
 		d.lastCloseAt = time.Time{} // a round seen first after a reconnect may have been open for seconds
 		slog.Info("stream connected")
 		d.log.Write("driver", "connected", nil)
+		if d.started && d.nearWake() {
+			// A reconnect just before a bid: the stream brings the auction state; the REST reload waits until
+			// the wake-up has been served (runDeferredRefresh).
+			if d.refreshDue.IsZero() {
+				d.refreshDue = time.Now()
+			}
+			d.log.Write("driver", "refresh-deferred", nil)
+			return
+		}
+		d.refreshDue = time.Time{}
 		d.refresh(ctx, true)
 		return
 	}
@@ -551,26 +675,23 @@ func (d *Driver) onAuction(ctx context.Context, a *client.AuctionEvent, recv tim
 	if _, ok := d.w.storeByNm[a.StoreName]; !ok {
 		d.refresh(ctx, false) // a store we have not seen: reload the map
 	} else if d.w.Phase == core.Lobby {
-		// The auction just started: starting balances were assigned now.
-		if me, err := d.c.Me(ctx); err == nil {
+		// The auction just started: starting balances were assigned now. The first round has ~10 s to go: the
+		// balance is read now (bounded), the rivals' balances in the background.
+		mctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		if me, err := d.c.Me(mctx); err == nil {
 			d.w.ApplyMe(me)
 		}
-		if lb, err := d.c.Leaderboard(ctx); err == nil {
-			d.w.ApplyLeaderboard(lb)
-		}
+		cancel()
+		d.startAsync(ctx, asyncLeaderboard)
 	}
 	r := d.w.ApplyAuction(a, d.clock.Now())
 	if !r.Open {
-		if lb, err := d.c.Leaderboard(ctx); err == nil {
-			d.w.ApplyLeaderboard(lb)
-		}
-		if r.Outcome == "FALLBACK" {
-			if gs, err := d.c.GameState(ctx); err == nil {
-				d.w.ApplyGameState(gs)
-				if r.StoreID != 0 {
-					r.Winner = d.w.stores[r.StoreID].Owner
-				}
-			}
+		// In the background (card #65): with several rounds open (ZONE_PARALLEL) another round's decisive bid
+		// may be due, and a slow GET here used to hold the loop (10 s client timeout).
+		d.startAsync(ctx, asyncLeaderboard)
+		if r.Outcome == "FALLBACK" && r.StoreID != 0 {
+			d.fallbacks[r.ID] = true
+			d.startAsync(ctx, asyncFallback)
 		}
 		if d.w.OpenRounds() == 0 {
 			// Maybe the last round: poll for PLAYING so that we act at tick 0.
@@ -616,26 +737,73 @@ func (d *Driver) handleTimers(ctx context.Context) {
 	if !d.pollNext.IsZero() && !now.Before(d.pollNext) {
 		d.pollNext = time.Time{}
 		if d.w.OpenRounds() == 0 && !d.tick0Done {
-			if gs, err := d.c.GameState(ctx); err == nil {
-				switch phaseOf(gs.Phase) {
-				case core.Playing:
-					if gs.Tick == 0 {
-						d.startPlaying(ctx)
-					} else {
-						d.tick0Done = true
-					}
-				case core.Auction:
-					if time.Now().Before(d.pollUntil) {
-						d.pollNext = time.Now().Add(50 * time.Millisecond)
-					}
-				}
-			}
+			d.startAsync(ctx, asyncPoll) // applyPoll
 		}
 	}
 	if d.wakeAt > 0 && d.clock.Now() >= d.wakeAt {
 		d.wakeAt = 0
 		d.call(ctx, core.WhyTimer)
 	}
+}
+
+// applyPoll takes the answer of the poll for PLAYING (after the last round closed).
+func (d *Driver) applyPoll(ctx context.Context, gs *client.GameState, err error) {
+	if d.tick0Done || d.w.OpenRounds() > 0 {
+		return
+	}
+	ph := core.Auction
+	if err == nil {
+		ph = phaseOf(gs.Phase)
+	}
+	switch ph {
+	case core.Playing:
+		if gs.Tick == 0 {
+			d.startPlaying(ctx)
+		} else {
+			d.tick0Done = true
+		}
+	case core.Auction:
+		if time.Now().Before(d.pollUntil) {
+			d.pollNext = time.Now().Add(50 * time.Millisecond)
+		}
+	}
+}
+
+// applyFallback: a round closed FALLBACK (someone with a lower bid won); /game/state tells the owner.
+func (d *Driver) applyFallback(ctx context.Context, gs *client.GameState, err error) {
+	if err != nil || len(d.fallbacks) == 0 {
+		return
+	}
+	d.w.ApplyGameState(gs)
+	for id := range d.fallbacks {
+		if r := d.w.rounds[id]; r != nil && r.StoreID != 0 {
+			if st := d.w.stores[r.StoreID]; st != nil {
+				r.Winner = st.Owner
+			}
+		}
+		delete(d.fallbacks, id)
+	}
+	if d.w.Phase == core.Auction {
+		d.call(ctx, core.WhyAuction)
+	}
+}
+
+// nearWake: a bid wake-up is due within quietBeforeWake (or overdue).
+func (d *Driver) nearWake() bool {
+	return d.w.Phase == core.Auction && d.wakeAt > 0 &&
+		d.wakeAt-d.clock.Now() < quietBeforeWake.Milliseconds()
+}
+
+// maxRefreshDefer: a deferred stream-connect refresh waits at most this long, even if wake-ups keep coming.
+const maxRefreshDefer = 3 * time.Second
+
+// runDeferredRefresh runs the stream-connect refresh that handleEvent deferred, once no wake-up is near.
+func (d *Driver) runDeferredRefresh(ctx context.Context) {
+	if d.refreshDue.IsZero() || (d.nearWake() && time.Since(d.refreshDue) < maxRefreshDefer) {
+		return
+	}
+	d.refreshDue = time.Time{}
+	d.refresh(ctx, true)
 }
 
 // ---------------------------------------------------------------- strategy calls
