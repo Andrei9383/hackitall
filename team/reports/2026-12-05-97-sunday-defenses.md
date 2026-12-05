@@ -132,7 +132,7 @@ Both guards change nothing unless the flag is set **and** the game turns the set
 is bit-identical to main: `team/reports/97/identity_check.py` (the #83 script) compared base 5178cd9 with the
 branch, 32 games each of control, warrior, covaliu and gta67 (finals40, T=500) plus `--scenarios` (random maps
 and settings). Result: identical 32/32 in every cell, with the trace as well. The negative control (control vs
-warrior lineups) differs 32/32. Re-proved after merging main with #78 (base cf9f16a vs branch bc6da82): identical 32/32 in every cell, negative control 0/32. Output: `team/reports/97/identity_check.txt` (the first run, base 5178cd9 vs 76dfd65, gave the same).
+warrior lineups) differs 32/32. Re-proved after merging main with #78 (base cf9f16a vs branch bc6da82) and again with #95 (base 7c2877b vs branch 9b3fdfc): identical 32/32 in every cell, negative control 0/32. Output: `team/reports/97/identity_check.txt` (the first run, base 5178cd9 vs 76dfd65, gave the same).
 
 - **phantomPriceGuard** (publicStoreVisibility). The engine's price term averages over actual sales, but spice's
   `zoneRivalPrice` weights a rival's posted price by its willing demand whether or not it has stock. With the
@@ -143,7 +143,10 @@ warrior lineups) differs 32/32. Re-proved after merging main with #78 (base cf9f
   that does not fit. So a drill whose queued total did not change over a tick, with no activation, while capacity
   was free (free > 0 then, not more now), holds only contracts bigger than that free capacity: they cannot take it
   from us. With the flag they stop counting as queued ahead (no busy premium, no "contested", free capacity not
-  reduced). Capacity we free ourselves still counts the whole queue. Tests: `TestStuckQueueGuard*`.
+  reduced). Capacity we free ourselves still counts the whole queue. Tests: `TestStuckQueueGuard*`. **After #95** (busyPremium default 0) the queued branch of `offer()`
+  adds nothing, so by default the guard no longer changes the offer. It still changes the drill's "contested" order,
+  its free capacity (`usableOf`) and, with premEvidence, `bumpNeeded`. The busy-premium removal still applies when
+  busyPremium > 0 (tested). The A/B above was measured before #95, with busyPremium 2.
 
 Paired A/B with the setting ON in both arms (gauntlet `--set`, new), rooms control, covaliu, covaliu-notoken,
 gta67, gta67-v2, 128 games per room, finals40:
