@@ -117,28 +117,52 @@ func nowMs() int64 { return time.Now().UnixMilli() }
 // Do sends one request. body is marshalled as JSON when not nil; out is filled from a 2xx JSON body when not nil.
 // raw receives the response body when not nil (for logging).
 func (c *Client) Do(ctx context.Context, method, path string, body, out any, raw *[]byte) error {
+	_, err := c.do(ctx, method, path, body, out, raw, false)
+	return err
+}
+
+var idemSeq atomic.Int64
+
+// idempotencyKey is unique per request of this process.
+func idempotencyKey() string {
+	return fmt.Sprintf("%x-%d", processStart, idemSeq.Add(1))
+}
+
+var processStart = time.Now().UnixNano()
+
+// do sends one request (see Do) and reports whether the server asked to close the connection after it.
+// replayable adds an Idempotency-Key header: Go's transport then resends the request on a new connection when
+// a reused keep-alive connection fails before any byte of the response (the server or a proxy closed it while
+// idle; the request never reached the server). Without it Go replays only GET/HEAD, and a POST that hit a
+// stale connection failed with EOF (card #65). Only for requests whose repetition is harmless: a bid (a copy
+// is refused: not above our own high bid, or the bid cooldown) and a price (the same price again).
+func (c *Client) do(ctx context.Context, method, path string, body, out any, raw *[]byte, replayable bool) (closing bool, err error) {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return false, err
 		}
 		rd = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, rd)
 	if err != nil {
-		return err
+		return false, err
 	}
 	req.Header.Set("X-Api-Key", c.apiKey)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if replayable {
+		req.Header.Set("Idempotency-Key", idempotencyKey())
+	}
 	sent := nowMs()
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return &APIError{Err: err}
+		return false, &APIError{Err: err}
 	}
 	defer resp.Body.Close()
+	closing = resp.Close
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	recv := nowMs()
 	if c.OnResponse != nil {
@@ -150,7 +174,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any, raw
 		*raw = data
 	}
 	if err != nil {
-		return &APIError{Err: err}
+		return closing, &APIError{Err: err}
 	}
 	if resp.StatusCode >= 400 {
 		e := &APIError{Status: resp.StatusCode}
@@ -161,14 +185,14 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any, raw
 				e.RetryMs = int64(s) * 1000
 			}
 		}
-		return e
+		return closing, e
 	}
 	if out != nil && len(bytes.TrimSpace(data)) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("%s %s: decode: %w", method, path, err)
+			return closing, fmt.Errorf("%s %s: decode: %w", method, path, err)
 		}
 	}
-	return nil
+	return closing, nil
 }
 
 func (c *Client) Me(ctx context.Context) (*TeamInfo, error) {
@@ -202,7 +226,19 @@ func (c *Client) Map(ctx context.Context) (*GameMap, error) {
 }
 
 func (c *Client) Bid(ctx context.Context, roundId, amount int64) error {
-	return c.Do(ctx, http.MethodPost, "/auction/bid", BidRequest{RoundId: roundId, Amount: amount}, nil, nil)
+	_, err := c.do(ctx, http.MethodPost, "/auction/bid", BidRequest{RoundId: roundId, Amount: amount}, nil, nil, true)
+	return err
+}
+
+// Warm makes sure a live keep-alive connection is in the pool for the next request (card #65): a cheap
+// GET /teams/me, and a second one when the server announced it would close the connection after the first
+// (Connection: close, e.g. at its per-connection request limit), so the second opens the next connection now.
+func (c *Client) Warm(ctx context.Context) error {
+	closing, err := c.do(ctx, http.MethodGet, "/teams/me", nil, nil, nil, false)
+	if err == nil && closing {
+		_, err = c.do(ctx, http.MethodGet, "/teams/me", nil, nil, nil, false)
+	}
+	return err
 }
 
 func (c *Client) Sign(ctx context.Context, r ContractRequest) error {
@@ -214,6 +250,7 @@ func (c *Client) Cancel(ctx context.Context, contractId int64) error {
 }
 
 func (c *Client) SetPrice(ctx context.Context, storeId, price int64) error {
-	return c.Do(ctx, http.MethodPut, fmt.Sprintf("/stores/%d/pricing", storeId),
-		PricingRequest{ProductCategory: "PRODUCE", QualityTier: "STANDARD", Price: price}, nil, nil)
+	_, err := c.do(ctx, http.MethodPut, fmt.Sprintf("/stores/%d/pricing", storeId),
+		PricingRequest{ProductCategory: "PRODUCE", QualityTier: "STANDARD", Price: price}, nil, nil, true)
+	return err
 }
