@@ -242,10 +242,72 @@ func (d *Driver) nextDeadline() time.Duration {
 // ---------------------------------------------------------------- state refresh
 
 // refresh rebuilds the world from REST (startup, reconnect, tick 0, watchdog).
-func (d *Driver) refresh(ctx context.Context, full bool) {
-	gs, err := d.c.GameState(ctx)
-	if err != nil {
-		slog.Warn("GET /game/state failed", "err", err)
+func (d *Driver) refresh(ctx context.Context, full bool) { d.refreshWith(ctx, full, false) }
+
+// tick0FetchTimeout bounds the tick-0 reads: past it the first call goes out with what the auction left.
+const tick0FetchTimeout = 4 * time.Second
+
+// refreshWith sends the reads in parallel (they used to go one after another: ~5 round trips, plus one per
+// batch of stores) and applies them in the old order once all have answered: game state (a new game resets the
+// world and starts over), identity and balance, suppliers, leaderboard, map, stores. Stores the game state
+// shows to be ours that were not fetched yet follow in a second batch.
+//
+// tick0 (startPlaying): no leaderboard wait (it is read in the background), a bound on the wait, and the
+// contract duration probe alongside when a store and a supplier are already known (it needs nothing else).
+func (d *Driver) refreshWith(ctx context.Context, full, tick0 bool) {
+	rctx := ctx
+	if tick0 {
+		var cancel context.CancelFunc
+		rctx, cancel = context.WithTimeout(ctx, tick0FetchTimeout)
+		defer cancel()
+	}
+	var (
+		wg     sync.WaitGroup
+		gs     *client.GameState
+		gsErr  error
+		me     *client.TeamInfo
+		meErr  error
+		ss     []client.Supplier
+		ssErr  error
+		lb     []client.LeaderboardEntry
+		lbErr  error = errSkipped
+		gm     *client.GameMap
+		gmErr  error = errSkipped
+		stores []*client.StoreDetail
+		probe  *core.Result
+	)
+	run := func(f func()) {
+		wg.Add(1)
+		go func() { defer wg.Done(); f() }()
+	}
+	d.supSeq++
+	seq := d.supSeq
+	run(func() { gs, gsErr = d.c.GameState(rctx) })
+	run(func() { me, meErr = d.c.Me(rctx) })
+	run(func() { ss, ssErr = d.c.Suppliers(rctx) })
+	if !tick0 {
+		run(func() { lb, lbErr = d.c.Leaderboard(rctx) })
+	}
+	if !d.mapTried {
+		d.mapTried = true
+		run(func() { gm, gmErr = d.c.Map(rctx) })
+	}
+	ids := d.storesToFetch(full, nil)
+	if len(ids) > 0 {
+		run(func() { stores = d.fetchStores(rctx, ids) })
+	}
+	if tick0 {
+		if a, ok := d.probeAction(); ok {
+			run(func() { r := d.sendProbe(ctx, a); probe = &r })
+		}
+	}
+	wg.Wait()
+	if probe != nil {
+		d.applyProbe(*probe)
+	}
+
+	if gsErr != nil {
+		slog.Warn("GET /game/state failed", "err", gsErr)
 		return
 	}
 	if gs.GameName != d.gameName {
@@ -257,7 +319,8 @@ func (d *Driver) refresh(ctx context.Context, full bool) {
 			d.w.Phase = core.Finished
 			return
 		}
-		if d.gameName != "" {
+		reset := d.gameName != ""
+		if reset {
 			slog.Info("new game", "name", gs.GameName)
 			d.resetGame()
 		}
@@ -267,52 +330,75 @@ func (d *Driver) refresh(ctx context.Context, full bool) {
 			name = "nogame"
 		}
 		d.log.Open(fmt.Sprintf("%s_%s", time.Now().Format("20060102-150405"), name), d.w.Me)
+		if reset {
+			d.refreshWith(ctx, full, tick0) // everything above was read for the old world
+			return
+		}
 	}
 	d.w.ApplyGameState(gs)
 	d.log.Write("rest", "game/state", gs)
 	if d.w.Phase == core.Auction || d.w.Phase == core.Playing {
 		d.sawLive = true
 	}
-	if me, err := d.c.Me(ctx); err == nil {
+	if meErr == nil {
 		d.w.ApplyMe(me)
 	}
-	d.supSeq++
-	seq := d.supSeq
-	if ss, err := d.c.Suppliers(ctx); err == nil && seq > d.supApplied {
+	if ssErr == nil && seq > d.supApplied {
 		d.supApplied = seq
 		d.w.ApplySuppliers(ss)
 		d.log.Write("rest", "suppliers", ss)
 	}
-	if lb, err := d.c.Leaderboard(ctx); err == nil {
+	if lbErr == nil {
 		d.w.ApplyLeaderboard(lb)
 	}
-	if !d.mapTried {
-		d.mapTried = true
-		if m, err := d.c.Map(ctx); err == nil {
-			d.w.ApplyMap(m)
-			d.log.Write("rest", "game/map", m)
+	if gmErr == nil {
+		d.w.ApplyMap(gm)
+		d.log.Write("rest", "game/map", gm)
+	}
+	got := map[int64]bool{}
+	for _, sd := range stores {
+		d.w.ApplyStore(sd)
+		d.shelfFetched[sd.Id] = true
+		got[sd.Id] = true
+	}
+	for _, id := range ids {
+		got[id] = true // asked already (answered or not): not again in this refresh
+	}
+	if more := d.storesToFetch(full, got); len(more) > 0 {
+		for _, sd := range d.fetchStores(rctx, more) {
+			d.w.ApplyStore(sd)
+			d.shelfFetched[sd.Id] = true
 		}
 	}
+	if tick0 {
+		d.startAsync(ctx, asyncLeaderboard)
+	}
+	if !d.started {
+		d.started = true
+		d.call(ctx, core.WhyStart)
+	}
+}
+
+// errSkipped marks a read refreshWith did not send.
+var errSkipped = fmt.Errorf("not requested")
+
+// storesToFetch lists the stores a refresh reads: ours, and with full every store whose shelf is unknown
+// (skip: already asked in this refresh).
+func (d *Driver) storesToFetch(full bool, skip map[int64]bool) []int64 {
 	mine := map[int64]bool{}
 	for _, id := range d.w.MyStoreIDs() {
 		mine[id] = true
 	}
 	var ids []int64
 	for _, id := range d.w.StoreIDs() {
+		if skip[id] {
+			continue
+		}
 		if mine[id] || (full && !d.shelfFetched[id] && !d.w.ShelfKnown(id)) {
 			ids = append(ids, id)
 		}
 	}
-	// In parallel: one after another, 40 stores at 100 ms round trip kept a restarted bot blind for 4 s
-	// before its first strategy call (rehearsal, card #18).
-	for _, sd := range d.fetchStores(ctx, ids) {
-		d.w.ApplyStore(sd)
-		d.shelfFetched[sd.Id] = true
-	}
-	if !d.started {
-		d.started = true
-		d.call(ctx, core.WhyStart)
-	}
+	return ids
 }
 
 // fetchStores reads GET /stores/{id} for every id, 8 at a time, and returns the ones that answered (in id
@@ -380,12 +466,12 @@ func (d *Driver) startPlaying(ctx context.Context) {
 	d.pollUntil, d.pollNext = time.Time{}, time.Time{}
 	d.warmAt = time.Time{}
 	d.w.CloseAllRounds()
-	d.refresh(ctx, false)
+	d.refreshWith(ctx, false, true)
 	d.w.Phase = core.Playing
 	d.sawLive = true
 	slog.Info("PLAYING: tick 0", "stores", d.w.MyStoreIDs(), "balance", d.w.Balance)
 	d.log.Write("driver", "tick0", nil)
-	d.probeDuration(ctx)
+	d.probeDuration(ctx) // the store or the supplier became known only now (no-op once probed)
 	d.tickDelivered = 0
 	d.call(ctx, core.WhyTick)
 }
@@ -394,21 +480,37 @@ func (d *Driver) startPlaying(ctx context.Context) {
 // contract far over any possible cap is refused with "...the limit of N ticks" and costs nothing. It needs
 // a store of ours; without one there is nothing to sign anyway.
 func (d *Driver) probeDuration(ctx context.Context) {
+	if a, ok := d.probeAction(); ok {
+		d.applyProbe(d.sendProbe(ctx, a))
+	}
+}
+
+// probeAction is the probe contract, once per game, when a store of ours and a supplier are known (it marks
+// the probe as sent).
+func (d *Driver) probeAction() (core.Action, bool) {
 	if d.probed {
-		return
+		return core.Action{}, false
 	}
 	stores := d.w.MyStoreIDs()
 	if len(stores) == 0 || len(d.w.suppliers) == 0 {
-		return
+		return core.Action{}, false
 	}
 	d.probed = true
 	sup := d.w.suppliers[0]
-	a := core.Action{Kind: core.Sign, Supplier: sup.ID, Store: stores[0], Qty: 1, Price: sup.Price,
-		Dur: 1_000_000_000, Tag: "probe"}
+	return core.Action{Kind: core.Sign, Supplier: sup.ID, Store: stores[0], Qty: 1, Price: sup.Price,
+		Dur: 1_000_000_000, Tag: "probe"}, true
+}
+
+// sendProbe sends the probe (any goroutine: it touches no state but the log).
+func (d *Driver) sendProbe(ctx context.Context, a core.Action) core.Result {
 	rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	r := toResult(a, d.send(rctx, a))
-	cancel()
 	d.log.Write("probe", "duration", r)
+	return r
+}
+
+func (d *Driver) applyProbe(r core.Result) {
 	if r.Code == "DURATION_LIMIT" && r.Limit > 0 {
 		d.w.Set.MaxContractDur = r.Limit
 		if d.opt.TicksHint == 0 {
