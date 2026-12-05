@@ -201,7 +201,15 @@ Same seeds, our bot `--tick0 fast` (sim#7042-7044) vs `--tick0 classic` = main's
 The engine runs and fast rehearsals (sim#7009-7044) ran on 07a9bb8, the sim runs league#7090-7107 on e205928. Both are
 before main's #101 was merged into the card and before a phase guard (no fast start from a CLOSED event once PLAYING is
 known) and two log fields were added; none of those changes the measured paths. The classic reference rehearsals
-(sim#7179-7181) and the windowed lowCashT0 cells (league#7182/7183) ran on 2a056f8, which has all of them.
+(sim#7179-7181) and the windowed lowCashT0 cells (league#7182/7183) ran on 2a056f8, which has all of them. After main's
+#97/#100/#105/#106 merged into the card (the fast path now also syncs the product and logs the settings and bid stats like
+the classic path), the final commit 4e0aeaf was checked on the engine: sim#7210 finals40-05 and sim#7211 org-20, both
+HIT. The first sign was answered 201 / 234 ms after the last close, and the opening-book balance equalled the server's read
+in both runs (13,478 and 60,448): `World.AuctionBalance` is exact. Rehearsal seed 4 on 4e0aeaf (sim#7212): every operations check
+passed, recovered 5/5 (slowest 3.4 s), clean exit. no_blind_queue failed as before (8 contracts in the faults match, 13
+in the calm one: strategy). score_gap was a WARN at -8.3 % against a 0.5 % drift between the undisturbed matches. Over the
+4 fast rehearsals the restart cost averaged -5.8 %, against -4.8 % for the 3 classic ones whose own drift was 4-19 %, so
+it cannot be told apart from noise. Card #39 (restart cost) is the place to chase it.
 
 
 ```
