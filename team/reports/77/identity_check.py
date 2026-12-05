@@ -116,6 +116,7 @@ def main() -> int:
              ("warrior", gauntlet.lineup("warrior", "spice"), finals),
              ("scenarios", gauntlet.lineup("control", "spice"), ["--scenarios"])]
     ok = True
+    branch = {}
     for name, lineup, extra in cells:
         print(f"== {name}: {a.games} games from seed {a.seed}" + (f", T={a.ticks}" if extra is finals else ""))
         runs = {}
@@ -129,7 +130,12 @@ def main() -> int:
             out.unlink()
         ok &= compare("base vs branch", runs["base"], runs["branch"])
         ok &= compare("branch vs branch --trace", runs["branch"], runs["branch+trace"])
+        branch[name] = runs["branch"]
         sys.stdout.flush()
+    print("== negative control (the comparison is not vacuous): control vs warrior lineup, same games, must differ")
+    if compare("control vs warrior", branch["control"], branch["warrior"]):
+        ok = False
+        print("    the comparison does not see a different lineup: broken")
     print("ALL IDENTICAL" if ok else "DIFFERENCES FOUND")
     print(f"LAB_METRIC identical={1 if ok else 0}")
     return 0 if ok else 1
