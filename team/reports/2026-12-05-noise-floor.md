@@ -15,7 +15,7 @@ team/reports/noise/analyze.py and overpay.py turn logs into the tables below.
 2. **Butterfly noise is tiny but heavy-tailed.** Re-drawing spice's only random number (1..19 credits added to a
    bid) leaves 74 % of games identical, per-game sigma 0.4 % (T=50) to 1.5 % (T=500), no cell of 63 with an interval
    excluding 0, but a few games flip by 38-80 %.
-3. **Real changes have per-game sigma 9-25 % of the score** (surgical change ~9-13 %, an auction change ~17-25 %).
+3. **Real changes have per-game sigma 9-25 % of the score** (#61, which changes few games: 9-13 %; #60/#63, which change the stores we get in most games: 17-25 %).
    A 32-game cell resolves ~5-12 %, 16 games ~6-17 %. The research card's "16 seeds detect ~7 %" assumed sigma 10 %:
    right for a surgical change, 2x optimistic for anything that moves the auction.
 4. **The 21 rooms of a gauntlet are not 21 samples.** They share maps, seats and seeds; the design effect is 6-14,
@@ -216,9 +216,9 @@ bid late in earlier rounds, and decay liveness only on rivals that never bid in 
 
 ## 6. Recommendations
 
-- **Seeds per A/B**: use the table in team/insights.md. Rule of thumb: a surgical change (sigma ~10 %) needs 32
-  games per cell to see 5 %, 96 to see 3 %; anything touching the auction (sigma ~20 %) needs 128 to see 5 %,
-  ~350 to see 3 %. Report the total-score interval, never ab_mean or "rooms positive".
+- **Seeds per A/B**: use the table in team/insights.md. Rule of thumb: a change that flips few games (sigma ~10 %)
+  needs ~32-56 games per cell to see 5 %, 70-160 to see 3 %; one that changes our stores in most games (sigma ~20 %)
+  needs 90-150 to see 5 %, 250-420 to see 3 %. Report the total-score interval, never ab_mean or "rooms positive".
 - **Spend games on depth, not rooms**: measure the mean with control (or 2-3 rooms) x 128+ games; run the 21-room
   gauntlet at 32 games only to look for broken rooms and tails. Same compute, 2-3x tighter interval.
 - **Fresh seeds for confirmation** of anything tuned (and discount the tuned point ~50 % until confirmed): #63 halved.
