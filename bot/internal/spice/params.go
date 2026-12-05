@@ -96,6 +96,25 @@ type Params struct {
 	// GuardLossLimit: no veto at all once this many wanted rounds that we bid on went to a rival.
 	GuardLossLimit int `json:"guardLossLimit"`
 
+	// ---- auction v2 (card #60, auction.go + auction_guard.go); each switch off = main + #57 ----
+
+	// N2: send the decisive bid so the server accepts it about HiddenTargetMs before the deadline: after the
+	// last broadcast poll (~250 ms before it) and before the deadline, so no rival sees it in time to answer.
+	// lead = one-way latency x SnipeRTTMult + HiddenTargetMs (one-way = RTT/2 once measured, else a prior).
+	HiddenWindowSnipe bool  `json:"hiddenWindowSnipe"`
+	HiddenTargetMs    int64 `json:"hiddenTargetMs"`
+	// N3b: a store sells at most its shelf per tick: its profit rate is capped by the shelf (storeProfitPerTick).
+	AuctionShelfCap bool `json:"auctionShelfCap"`
+	// N3 + N4: opportunity-cost cap (value over horizon H minus the surplus of the k-th best alternative) and a
+	// log-normal first-price sealed-bid optimizer; replaces Alpha/Greed/BargainFactor/CollapseFactor and rule 3.
+	AuctionOptV2 bool `json:"auctionOptV2"`
+	// Horizon H (ticks) when the game length is not given (PlayingTicks clamped to [30, 300] when it is).
+	AuctionHorizon float64 `json:"auctionHorizon"`
+	// Log-normal sigma of a rival's bid around its prediction.
+	SealedBidSigma float64 `json:"sealedBidSigma"`
+	// Initial probability of winning a contested alternative store (learned from our own rounds).
+	WinProbPrior float64 `json:"winProbPrior"`
+
 	// ---- pricing ----
 
 	// Weight of the reputation discount (0 = monopoly price, 1 = the formula of strategy.md 4.3).
@@ -233,6 +252,14 @@ func DefaultParams() Params {
 		GuardEndReserve:      0,
 		GuardLossLimit:       0,
 
+		HiddenWindowSnipe: true,
+		HiddenTargetMs:    175,
+		AuctionShelfCap:   true,
+		AuctionOptV2:      true,
+		AuctionHorizon:    70,
+		SealedBidSigma:    0.30,
+		WinProbPrior:      0.50,
+
 		RepWeight:       1,
 		RepHorizonCap:   200,
 		RepHorizonGame:  0.5,
@@ -305,7 +332,9 @@ func (p Params) validate() error {
 		p.MonopolyBonus < 0, p.MonopolyBonus > 1, p.SnipeRTTMult < 0, p.SnipeFailsafeN < 0,
 		p.GuardSlotMargin < 1, p.GuardFailsafeRounds < 0, p.GuardWantTol < 0, p.GuardWantTol >= 1,
 		p.GuardDisciplineSlack < 0, p.GuardMu < 0, p.GuardAlphaMax < 0, p.GuardCompTol < 0,
-		p.GuardEndReserve < 0, p.GuardLossLimit < 0:
+		p.GuardEndReserve < 0, p.GuardLossLimit < 0,
+		p.HiddenTargetMs < 0, p.HiddenTargetMs > 2000, p.AuctionHorizon <= 0, p.SealedBidSigma <= 0,
+		p.WinProbPrior <= 0, p.WinProbPrior > 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

@@ -152,7 +152,7 @@ func (s *Spice) marginalCustomers(ix *index, v *auctionView, st *core.Store) flo
 	return total
 }
 
-func (s *Spice) auctionStoreValueFromCust(ix *index, cust float64) float64 {
+func (s *Spice) auctionStoreValueFromCust(ix *index, cust float64, shelf int) float64 {
 	t, _ := s.m.totalTicks(ix.o)
 	if s.p.AuctionRefTicks > 0 && t > s.p.AuctionRefTicks {
 		t = s.p.AuctionRefTicks
@@ -161,7 +161,12 @@ func (s *Spice) auctionStoreValueFromCust(ix *index, cust float64) float64 {
 	if sell < 1 {
 		sell = 1
 	}
-	val := float64(sell) * cust * s.m.profitPerCustomer(ix, s.m.monopolyPrice(ix)) * s.p.ValueRealization
+	var val float64
+	if s.p.AuctionShelfCap && shelf > 0 {
+		val = float64(sell) * s.m.storeProfitPerTick(ix, cust, shelf) * s.p.ValueRealization // card #60 N3b
+	} else {
+		val = float64(sell) * cust * s.m.profitPerCustomer(ix, s.m.monopolyPrice(ix)) * s.p.ValueRealization
+	}
 	if s.p.AuctionRefTicks > 0 && ix.o.Set.StartingBalance > 0 && ix.o.Set.StartingBalance != 100_000 {
 		// Scale the reference-tick cap proportionally if starting cash differs from 100k.
 		val *= float64(ix.o.Set.StartingBalance) / 100_000.0
@@ -170,7 +175,7 @@ func (s *Spice) auctionStoreValueFromCust(ix *index, cust float64) float64 {
 }
 
 func (s *Spice) auctionStoreValue(ix *index, v *auctionView, st *core.Store) float64 {
-	return s.auctionStoreValueFromCust(ix, s.marginalCustomers(ix, v, st))
+	return s.auctionStoreValueFromCust(ix, s.marginalCustomers(ix, v, st), st.Shelf)
 }
 
 func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
@@ -247,36 +252,23 @@ func (s *Spice) bidCap(o *core.Obs, ix *index, v *auctionView, r *core.Round) in
 	}
 	free := o.Balance - v.committed
 	var cap float64
-	if v.desperate {
+	switch {
+	case v.desperate:
 		// Survival: everything except the first contracts (and at least half the cash if that leaves nothing).
 		cap = math.Max(float64(free-v.wc), float64(free)/2)
-	} else {
-		mc := s.marginalCustomers(ix, v, st)
-		val := s.auctionStoreValueFromCust(ix, mc)
-		// T-invariant cap (uses min(T, AuctionRefTicks)): binds on V(T) in short games and preserves
-		// store-quality discrimination when T is large (e.g. --ticks 500).
-		cap = s.p.Alpha * val
-		// Wanted = among the best of what is still for sale, more easily as chances run out.
-		if n := len(v.values); n > 0 {
-			top := int(math.Ceil(float64(v.need) * s.p.Greed))
-			if top < 1 {
-				top = 1
-			}
-			if top < n && val < v.values[top-1] {
-				cap *= s.p.BargainFactor
+	case s.p.AuctionOptV2:
+		// Card #60 N3: opportunity-cost cap; replaces Alpha/Greed/BargainFactor/CollapseFactor and rule 3.
+		cap = s.v2Cap(o, ix, v, r, st)
+		if v.holding == 0 && chancesLeft(o, v) <= s.p.DNQSafetyRounds+2 {
+			// The end of the sale with no store: never below main's cap (with rule 3), never skip the round.
+			cap = math.Max(cap, s.guardCap(o, ix, v, r, st, s.legacyCap(o, ix, v, st, free)))
+			if base := effectiveBase(o, r, s.bids[r.ID]); base <= free-v.wc {
+				cap = math.Max(cap, float64(base))
 			}
 		}
-		// More stores to come than every house can still take: later rounds will be cheap.
-		if v.ri.known && v.toCome >= v.ri.slots+v.need-v.holding+len(ix.owned) {
-			cap *= s.p.CollapseFactor
-		}
-		budget := float64(free - v.wc*int64(v.holding+1))
-		if v.holding == 0 && v.need >= 2 {
-			budget = s.p.FirstStoreBudgetFrac * float64(free-2*v.wc)
-		}
-		cap = math.Min(cap, budget)
+	default:
+		cap = s.guardCap(o, ix, v, r, st, s.legacyCap(o, ix, v, st, free)) // card #49 rule 3
 	}
-	cap = s.guardCap(o, ix, v, r, st, cap) // card #49 rule 3
 	if v.ri.known {
 		// Nobody can bid more than its cash: one credit above the richest rival with a free slot always wins.
 		cap = math.Min(cap, float64(v.ri.maxCash+1))
@@ -292,6 +284,35 @@ func (s *Spice) bidCap(o *core.Obs, ix *index, v *auctionView, r *core.Round) in
 		return 0
 	}
 	return int64(cap)
+}
+
+// legacyCap is main's cap (before rule 3 and the cash limits): Alpha x V, bargains and collapse discounted,
+// within the budget that keeps working capital and the first store's share.
+func (s *Spice) legacyCap(o *core.Obs, ix *index, v *auctionView, st *core.Store, free int64) float64 {
+	mc := s.marginalCustomers(ix, v, st)
+	val := s.auctionStoreValueFromCust(ix, mc, st.Shelf)
+	// T-invariant cap (uses min(T, AuctionRefTicks)): binds on V(T) in short games and preserves
+	// store-quality discrimination when T is large (e.g. --ticks 500).
+	cap := s.p.Alpha * val
+	// Wanted = among the best of what is still for sale, more easily as chances run out.
+	if n := len(v.values); n > 0 {
+		top := int(math.Ceil(float64(v.need) * s.p.Greed))
+		if top < 1 {
+			top = 1
+		}
+		if top < n && val < v.values[top-1] {
+			cap *= s.p.BargainFactor
+		}
+	}
+	// More stores to come than every house can still take: later rounds will be cheap.
+	if v.ri.known && v.toCome >= v.ri.slots+v.need-v.holding+len(ix.owned) {
+		cap *= s.p.CollapseFactor
+	}
+	budget := float64(free - v.wc*int64(v.holding+1))
+	if v.holding == 0 && v.need >= 2 {
+		budget = s.p.FirstStoreBudgetFrac * float64(free-2*v.wc)
+	}
+	return math.Min(cap, budget)
 }
 
 func minValidBid(o *core.Obs, r *core.Round) int64 {
@@ -316,6 +337,9 @@ func cooldownMs(o *core.Obs) int64 {
 // one-way RTT only when network latency threatens the deadline, and widening after N consecutive
 // ROUND_EXPIRED misses (never widening on BID_TOO_LOW, which arrived on time).
 func (s *Spice) effectiveSnipeLead(o *core.Obs, cool int64) int64 {
+	if s.p.HiddenWindowSnipe {
+		return s.hiddenSnipeLead(o)
+	}
 	lead := s.p.SnipeLeadMs
 	if s.rttMs > 0 && s.p.SnipeRTTMult > 0 {
 		// One-way latency is ~0.5 * RTT; only widen past SnipeLeadMs when one-way latency + safety
@@ -344,6 +368,37 @@ func (s *Spice) effectiveSnipeLead(o *core.Obs, cool int64) int64 {
 	return lead
 }
 
+// hiddenSnipeLead (card #60, N2): the lead that makes the server accept the decisive bid about HiddenTargetMs
+// before the deadline: after the last broadcast poll (~250 ms before it), so no rival sees our bid in time to
+// answer it, and well before the deadline. One-way latency = RTT/2 once a bid result measured it, else a prior
+// (60 ms, 25 ms in 2-3 s arena rounds). Genuine ROUND_EXPIRED misses still widen it (SnipeFailsafeN).
+func (s *Spice) hiddenSnipeLead(o *core.Obs) int64 {
+	oneWay := 60.0
+	if o.Set.RoundSeconds > 0 && o.Set.RoundSeconds <= 3 {
+		oneWay = 25
+	}
+	if s.rttMs > 0 {
+		oneWay = 0.5 * s.rttMs
+	}
+	lead := int64(math.Round(oneWay*s.p.SnipeRTTMult)) + s.p.HiddenTargetMs
+	if s.p.SnipeFailsafeN > 0 && s.snipeMisses >= s.p.SnipeFailsafeN {
+		lead += int64(s.snipeMisses-s.p.SnipeFailsafeN+1) * 150
+	}
+	maxLead := int64(2500)
+	if o.Set.RoundSeconds > 0 {
+		if half := int64(o.Set.RoundSeconds) * 500; half < maxLead {
+			maxLead = half
+		}
+	}
+	if lead > maxLead {
+		lead = maxLead
+	}
+	if lead < 120 {
+		lead = 120
+	}
+	return lead
+}
+
 // effectiveBase is the smallest bid that can still beat both the broadcast high bid and any
 // BID_TOO_LOW floor we already observed on this round.
 func effectiveBase(o *core.Obs, r *core.Round, b *bidState) int64 {
@@ -362,6 +417,9 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 	}
 	v := s.auctionView(o, ix)
 	s.guardObserve(o, ix, &v) // card #49 rule 3
+	if s.p.AuctionOptV2 {
+		s.v2Observe(o, ix, &v) // card #60
+	}
 	if v.holding >= maxStores(o) {
 		return nil, 0
 	}
@@ -477,6 +535,8 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			amount = c.cap // never leave room between our desperate bid and our cap for a late sniper
 		case b.lowHits >= 2:
 			amount = c.cap // final recovery shot after repeated BID_TOO_LOW
+		case s.p.AuctionOptV2:
+			amount = s.v2Amount(o, ix, &v, &r, b, base, c.cap, amount) // card #60 N4
 		default:
 			amount = s.guardAmount(o, ix, &v, &r, c.cap, amount) // card #49 rule 3
 		}

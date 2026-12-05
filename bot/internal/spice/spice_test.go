@@ -229,10 +229,16 @@ func auctionWorld() *core.Obs {
 }
 
 func TestAuctionWaitsThenBidsLateWithinCap(t *testing.T) {
-	s := mustNew(t, "")
+	for _, params := range []string{"", v2Off} {
+		testAuctionWaitsThenBidsLateWithinCap(t, params)
+	}
+}
+
+func testAuctionWaitsThenBidsLateWithinCap(t *testing.T, params string) {
+	s := mustNew(t, params)
 	o := auctionWorld()
 	acts, wake := s.Act(o)
-	if len(acts) != 0 || wake != o.Open[0].EndsAtMs-s.p.SnipeLeadMs {
+	if len(acts) != 0 || wake != o.Open[0].EndsAtMs-s.effectiveSnipeLead(o, cooldownMs(o)) {
 		t.Fatalf("early in the round: acts=%v wake=%d", acts, wake)
 	}
 	// The timer is returned on every call.
@@ -241,14 +247,14 @@ func TestAuctionWaitsThenBidsLateWithinCap(t *testing.T) {
 	}
 	o.Why, o.NowMs = core.WhyTimer, wake
 	o.Open[0].HighBid, o.Open[0].Leader = 500, "r1"
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	cap := s.bidCap(o, ix, &v, &o.Open[0]) // before our bid is pending (it would count as committed)
 	acts, _ = s.Act(o)
 	bids := kinds(acts, core.Bid)
 	if len(bids) != 1 || bids[0].Round != 10 {
 		t.Fatalf("at the snipe time: %v", acts)
 	}
-	ix := newIndex(o)
-	v := s.auctionView(o, ix)
-	cap := s.bidCap(o, ix, &v, &o.Open[0])
 	wc := s.m.workingCapital(ix)
 	if bids[0].Amount <= 500 || bids[0].Amount > cap || wc <= 0 || cap > o.Balance-wc {
 		t.Fatalf("bid %d, cap %d, working capital %d", bids[0].Amount, cap, wc)
@@ -271,18 +277,20 @@ func TestAuctionCapNeverAboveCashMinusWorkingCapital(t *testing.T) {
 		{"long game, value far above cash", 100_000, 1800, "1"},
 		{"poor", 3_000, 300, "1"},
 	} {
-		s := mustNew(t, `{"alpha": `+tc.alpha+`}`)
-		o := auctionWorld()
-		o.Balance, o.Set.PlayingTicks = tc.balance, tc.ticks
-		o.Teams[0].Balance = tc.balance
-		ix := newIndex(o)
-		v := s.auctionView(o, ix)
-		if v.desperate {
-			t.Fatalf("%s: not desperate with 5 stores to come", tc.name)
-		}
-		cap, wc := s.bidCap(o, ix, &v, &o.Open[0]), s.m.workingCapital(ix)
-		if cap < 0 || (cap > 0 && cap > tc.balance-wc) {
-			t.Errorf("%s: cap %d with balance %d and working capital %d", tc.name, cap, tc.balance, wc)
+		for _, extra := range []string{"", `, "hiddenWindowSnipe": false, "auctionShelfCap": false, "auctionOptV2": false`} {
+			s := mustNew(t, `{"alpha": `+tc.alpha+extra+`}`)
+			o := auctionWorld()
+			o.Balance, o.Set.PlayingTicks = tc.balance, tc.ticks
+			o.Teams[0].Balance = tc.balance
+			ix := newIndex(o)
+			v := s.auctionView(o, ix)
+			if v.desperate {
+				t.Fatalf("%s: not desperate with 5 stores to come", tc.name)
+			}
+			cap, wc := s.bidCap(o, ix, &v, &o.Open[0]), s.m.workingCapital(ix)
+			if cap < 0 || (cap > 0 && cap > tc.balance-wc) {
+				t.Errorf("%s%s: cap %d with balance %d and working capital %d", tc.name, extra, cap, tc.balance, wc)
+			}
 		}
 	}
 }
@@ -316,8 +324,17 @@ func TestAuctionUsesRivalsPublicCashAndSlots(t *testing.T) {
 	if b := kinds(acts, core.Bid); len(b) != 1 || b[0].Amount != 1 {
 		t.Fatalf("no eligible rival: %v", acts)
 	}
-	// The richest rival with a free slot has 900: never bid above 901.
+	// The richest rival with a free slot has 900: never bid above 901 (v2: and bid it, the store is worth more).
 	s = mustNew(t, `{"snipeShade": 1}`)
+	o = auctionWorld()
+	o.NowMs = o.Open[0].EndsAtMs - 100
+	o.Teams[1].Balance, o.Teams[2].Balance, o.Teams[3].Balance = 900, 400, 50_000
+	o.Teams[3].Stores = 2
+	acts, _ = s.Act(o)
+	if b := kinds(acts, core.Bid); len(b) != 1 || b[0].Amount != 901 {
+		t.Fatalf("rivals' cash bound (v2): %v", acts)
+	}
+	s = mustNew(t, `{"snipeShade": 1, "auctionOptV2": false}`)
 	o = auctionWorld()
 	o.NowMs = o.Open[0].EndsAtMs - 100
 	o.Teams[1].Balance, o.Teams[2].Balance, o.Teams[3].Balance = 900, 400, 50_000
@@ -365,9 +382,15 @@ func TestAuctionNeverDNQ(t *testing.T) {
 }
 
 func TestAuctionRefusedBidRecoversHigherAndStopsAtCap(t *testing.T) {
-	s := mustNew(t, "")
+	for _, params := range []string{"", v2Off} {
+		testAuctionRefusedBidRecoversHigherAndStopsAtCap(t, params)
+	}
+}
+
+func testAuctionRefusedBidRecoversHigherAndStopsAtCap(t *testing.T, params string) {
+	s := mustNew(t, params)
 	o := auctionWorld()
-	o.NowMs = o.Open[0].EndsAtMs - 300
+	o.NowMs = o.Open[0].EndsAtMs - s.effectiveSnipeLead(o, cooldownMs(o))
 	acts, _ := s.Act(o)
 	b := kinds(acts, core.Bid)
 	if len(b) != 1 {
@@ -407,8 +430,8 @@ func TestAuctionRefusedBidRecoversHigherAndStopsAtCap(t *testing.T) {
 
 func TestAuctionTInvariantCapAndMarginalValue(t *testing.T) {
 	// With T=500 told, a weak single-zone store must keep a strictly lower cap than a 2-zone store
-	// (no saturation to the flat firstStoreBudgetFrac ceiling).
-	s := mustNew(t, "")
+	// (no saturation to the flat firstStoreBudgetFrac ceiling). Main's Alpha cap (card #60 v2 off).
+	s := mustNew(t, v2Off)
 	o := auctionWorld()
 	o.Set.PlayingTicks = 500
 	o.Set.StartingBalance = 100_000
@@ -445,7 +468,7 @@ func TestAuctionTInvariantCapAndMarginalValue(t *testing.T) {
 }
 
 func TestAuctionRTTAndSnipeFailsafe(t *testing.T) {
-	s := mustNew(t, "")
+	s := mustNew(t, `{"hiddenWindowSnipe": false}`) // main's lead (card #60 N2 off)
 	o := auctionWorld()
 	o.Set.RoundSeconds = 10
 	baseLead := s.effectiveSnipeLead(o, 500)
