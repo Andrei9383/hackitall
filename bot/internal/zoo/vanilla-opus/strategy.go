@@ -220,7 +220,10 @@ func storeMap(o *core.Obs) map[int64]core.Store {
 // expectedCustomers of a store: during the auction assume every store of a zone ends up owned with equal
 // ratings; in play use the real ratings and owners.
 func expectedCustomers(o *core.Obs, stores map[int64]core.Store, st core.Store, playing bool) float64 {
-	zones := zoneMap(o)
+	return expectedCustomersWithZones(zoneMap(o), stores, st, playing)
+}
+
+func expectedCustomersWithZones(zones map[int64]core.Zone, stores map[int64]core.Store, st core.Store, playing bool) float64 {
 	total := 0.0
 	for _, zid := range st.Zones {
 		z, ok := zones[zid]
@@ -328,10 +331,24 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 
 	// Best store value on the map (for the quality filter), over the stores still for sale or open.
 	stores := b.storesOf(o)
+	zones := zoneMap(o)
+	avg, minP := supplierPrices(o)
+	cost := float64(minP) + float64(b.p.SupplyPremium)
+	p := float64(b.profitPrice(o, cost))
+	R := b.p.ElasticityK * avg
+	ticks := float64(b.playingTicks(o))
+	valOf := func(st core.Store) float64 {
+		cust := expectedCustomersWithZones(zones, stores, st, false)
+		units := cust * b.p.DemandPerCustomer * math.Max(0, 1-p/R)
+		if st.Shelf > 0 && units > float64(st.Shelf) {
+			units = float64(st.Shelf)
+		}
+		return units * (p - cost) * ticks
+	}
 	best := 0.0
 	for _, s := range o.Stores {
 		if s.Owner == "" {
-			if v := b.storeValue(o, s); v > best {
+			if v := valOf(s); v > best {
 				best = v
 			}
 		}
@@ -351,7 +368,7 @@ func (b *Bot) auction(o *core.Obs) ([]core.Action, int64) {
 		if !ok {
 			continue
 		}
-		v := b.storeValue(o, st)
+		v := valOf(st)
 		if best > 0 && v < b.p.MinQualityFrac*best {
 			continue
 		}
