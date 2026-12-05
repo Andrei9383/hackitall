@@ -272,6 +272,18 @@ type Params struct {
 	// Weight of the rivals' rating loss (our lower price drags their zone average down) counted as our own
 	// rating gain, converted through the customer split; 0 = off.
 	RivalDrainWeight float64 `json:"rivalDrainWeight"`
+
+	// ---- super-bot polish (card #63) ----
+
+	// Wait for tick-0 penProbe to resolve before signing real tick-0 contracts (when tickMs>=500), and keep
+	// high-penalty protection active until at least one active contract is delivering.
+	HighPenGuard bool `json:"highPenGuard"`
+	// Enforce FirstStoreBudgetFrac whenever k>=2 and >k+2 stores remain (not only g<k-1), preventing 80k
+	// store-1 overpays that leave us stuck with 1 store.
+	Slot1BudgetGuard bool `json:"slot1BudgetGuard"`
+	// Scale unseen-rival participation in v2Amount by store rank (high on top remaining stores, low on
+	// mediocre stores) so we don't shade away top stores to unseen snipers.
+	RankAwarePart bool `json:"rankAwarePart"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -286,7 +298,7 @@ func DefaultParams() Params {
 		Alpha:                0.5,
 		Greed:                3,
 		BargainFactor:        0.3,
-		FirstStoreBudgetFrac: 0.6,
+		FirstStoreBudgetFrac: 0.50,
 		CollapseFactor:       0.5,
 		SnipeLeadMs:          350,
 		SnipeShade:           0.5,
@@ -383,6 +395,10 @@ func DefaultParams() Params {
 		PublicCalibrate:      false,
 		EdgeRiding:           false,
 		RivalDrainWeight:     0,
+
+		HighPenGuard:     true,
+		Slot1BudgetGuard: true,
+		RankAwarePart:    true,
 	}
 }
 
