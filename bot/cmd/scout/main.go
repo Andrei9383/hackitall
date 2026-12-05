@@ -38,6 +38,8 @@ import (
 type options struct {
 	url, key, admin, logPath, params string
 	display, fallbacks               string
+	strategy                         string
+	seed                             int64
 	spectator, noAct, keep           bool
 	maxRPS                           float64
 	pollMs                           int64
@@ -57,7 +59,10 @@ func main() {
 	flag.Float64Var(&o.maxRPS, "max-rps", 20, "at most this many REST requests per second (server limit: 1000/s, 100 writes/s)")
 	flag.Int64Var(&o.pollMs, "poll-ms", 1000, "at most one snapshot (state, suppliers, leaderboard) per this many ms")
 	flag.IntVar(&o.storePoll, "store-poll", 80, "spectator/admin: GET /stores/{id} for at most this many owned stores per snapshot (0 = none)")
-	flag.StringVar(&o.params, "decoy", "", "decoy params as JSON (bot/internal/zoo/decoy Params), e.g. '{\"ceiling\":0.2}'")
+	flag.StringVar(&o.strategy, "strategy", strategies[0], "what this seat plays: "+strings.Join(strategies, ", "))
+	flag.StringVar(&o.params, "params", "", "the strategy's params as a JSON object (unknown keys are refused), e.g. '{\"capHi\":0.5}'")
+	flag.StringVar(&o.params, "decoy", "", "same as --params (kept for older launch lines)")
+	flag.Int64Var(&o.seed, "seed", 1, "the strategy's seed (prober cap draws, jitter of bargain/creeper)")
 	flag.IntVar(&o.ticks, "ticks", 0, "game length if announced (the decoy then never signs past the end); 0 = unknown")
 	flag.StringVar(&o.display, "display-name", "", "in LOBBY only: PUT /teams/me with this display name (ASCII, at most 40 characters); never fails the run")
 	flag.StringVar(&o.fallbacks, "display-fallbacks", "II,v2,X", "comma-separated suffixes tried as 'NAME SUFFIX', in order, when the name is taken")
@@ -73,6 +78,12 @@ func main() {
 		fatal(err.Error())
 	}
 	o.url = base
+	if o.strategy == "" {
+		o.strategy = strategies[0]
+	}
+	if _, err := buildStrategy(o.strategy, o.params, o.seed); err != nil {
+		fatal(err.Error()) // a typo in the strategy or its params: refuse before anything is sent
+	}
 	if o.display != "" {
 		if _, err := validName(o.display); err != nil {
 			fatal(err.Error()) // a typo or a give-away word: refuse before anything is sent
@@ -146,6 +157,9 @@ type scout struct {
 }
 
 func newScout(o options, rec *scoutlog.Writer) (*scout, error) {
+	if o.strategy == "" {
+		o.strategy = strategies[0]
+	}
 	s := &scout{o: o, rec: rec, api: newAPI(o.url, o.key, o.admin, o.maxRPS, rec), w: newWorld(),
 		act: !o.spectator && !o.noAct, pollReq: make(chan int, 1), replies: make(chan reply, 256)}
 	if s.act {
@@ -157,7 +171,7 @@ func newScout(o options, rec *scoutlog.Writer) (*scout, error) {
 	if u, err := url.Parse(o.url); err == nil {
 		host = u.Host
 	}
-	mode := "decoy"
+	mode := "play"
 	switch {
 	case o.admin != "":
 		mode = "admin"
@@ -166,14 +180,14 @@ func newScout(o options, rec *scoutlog.Writer) (*scout, error) {
 	case o.noAct:
 		mode = "observe"
 	}
-	meta, _ := json.Marshal(map[string]any{"mode": mode, "host": host, "decoy": o.params, "maxRps": o.maxRPS,
+	meta, _ := json.Marshal(map[string]any{"mode": mode, "host": host, "strategy": o.strategy, "params": o.params, "seed": o.seed, "maxRps": o.maxRPS,
 		"pollMs": o.pollMs, "ticks": o.ticks, "version": 1})
 	rec.Write(scoutlog.Record{Kind: "meta", Event: "start", Data: meta})
 	return s, nil
 }
 
 func (s *scout) newStrategy() error {
-	st, err := core.New("decoy", json.RawMessage(s.o.params), 1)
+	st, err := buildStrategy(s.o.strategy, s.o.params, s.o.seed)
 	if err != nil {
 		return err
 	}
@@ -193,6 +207,22 @@ func (s *scout) maybeName(ctx context.Context) {
 		return
 	}
 	s.shownAs = s.setDisplayName(ctx)
+}
+
+// logMarks writes the strategy's marks (bids, overtakes, window edges) as meta "mark" records, each with the
+// house that made it (several seats' logs are merged by the report).
+func (s *scout) logMarks() {
+	m, ok := s.strat.(marker)
+	if !ok {
+		return
+	}
+	for _, mk := range m.Marks() {
+		mk["house"] = s.w.me
+		data, err := json.Marshal(mk)
+		if err == nil {
+			s.rec.Write(scoutlog.Record{Kind: "meta", Event: "mark", Data: data})
+		}
+	}
 }
 
 func (s *scout) privileged() bool { return s.o.spectator || s.o.admin != "" }
@@ -301,6 +331,7 @@ func (s *scout) run(ctx context.Context) error {
 			}
 			results = nil
 			acts, wake := s.strat.Act(o)
+			s.logMarks()
 			if timer != nil {
 				timer.Stop()
 				timer, timerC = nil, nil
