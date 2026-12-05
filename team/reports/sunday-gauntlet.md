@@ -1,7 +1,7 @@
 # Sunday gauntlet (card #139): one fixed test over every real field, the merge set, the full tune
 
-**Status (2026-12-06 ~01:45):** Phase B is decided (waves 1-2). Waves 3-4 (card #143's rooms, the 35-room
-confirmation of the merge set) and the #137 stress test are queued; Phase C (12 searches) was launched at 01:40 on
+**Status (2026-12-06 ~00:50):** Phase B is decided (waves 1-2). Waves 3-4 (card #143's rooms, the 35-room
+confirmation of the merge set) and the #137 stress test are queued; Phase C (12 searches) was submitted at ~00:40 on
 the main session's GO. Sections 3.3, 4 and 5 are updated when they land.
 
 ## Recommendation
@@ -340,7 +340,148 @@ T=600 not significantly worse.
 
 ### 3.3 Waves 3-4 (card #143's rooms; the merge set on 35 rooms)
 
-PENDING_W34
+- **Wave 3** (card #143's 5 rooms, 240 episodes at T=500, 8 variants, tune#9021-9026): no Phase B verdict
+  changes. c131gl +0.44 [-0.21, +1.09], no room loss (these maps have no super-store); dom-lead c131 -0.00.
+  lift75 -0.20 and full c135 +1.00 (both n.s. overall; scrim-t26 +3.8* / +5.6*, scrim-t24 -3.2 / +0.7 n.s.).
+  i18 -0.30 [-1.99, +1.39] overall with one room loss: **v2/sunday-scrim -5.66 [-10.12, -1.20]** (n=48), the
+  watch item of section 3.4.
+- **Wave 4** (the merge set on all 35 rooms, 840 episodes at T=500 and 280 each at T=400 / T=600,
+  tune#9056-9065): **gl-i18 (= #131 dom-gl + I18) ACCEPT at every length**: T=500 **+10.01 [+7.42, +12.60]**,
+  ALL-x +2.40 [+1.34, +3.46], T=400 +10.59 [+5.79, +15.39], T=600 +10.12 [+5.67, +14.57], no room loss at any
+  length, DNQ 0. i18 alone +2.57 [+1.14, +4.00] (ALL-x +2.05*), c131gl alone +8.09 [+5.63, +10.55] (ALL-x +0.40,
+  n.s.). gl-lift-i18 also passes here (+9.61, ALL-x +3.23*), but it failed wave 2 (div/likely, f40/rusher) and
+  lift75 alone measured +0.16 and -0.20: not added.
+- Pooled over waves 3 and 4 (n=64 per room), I18 on #143's rooms: v2 +0.12 [-1.27, +1.51]; sunday-sniper
+  +3.27 [+0.22, +6.32]; sunday +1.19, scrim-t26 +1.70, scrim-t24 -0.19 (n.s.); **sunday-scrim -5.22
+  [-9.07, -1.37]** (t24 maps -8.7 %, t26 -2.2 %).
+
+### 3.4 I18 on scarce maps (stores per house), and the gate on #147
+
+Sunday has ~20 houses and the organizers' maps had 24-40 stores (1.2-2.0 stores per house), so the one room loss
+of I18 (v2/sunday-scrim: the 20-house Sunday v2 field on the 24/26-store scrim maps) was measured again, with the
+stores each arm held at the end (`VARIANT_EP` now carries `stores`) and the DNQ count (a DNQ sinks the ranking).
+
+**1. The scrim maps, I18 vs no I18, both on #131 dom-gl** (tune#9118-9125, T=500, 256 paired games per map):
+
+| map | n | I18 total change | DNQ (no I18 / I18) | games ending with 1 store / 2 stores (no I18 -> I18) | mean rank |
+|---|---|---|---|---|---|
+| t24 (24 stores, 1.2 per house) | 256 | **-2.42 [-4.67, -0.17]** | 0 / 0 | 18 / 238 -> 28 / 228 | 1.59 -> 1.77 |
+| t26 (26 stores, 1.3 per house) | 256 | **-2.91 [-5.02, -0.80]** | 0 / 0 | 6 / 250 -> 20 / 236 | 1.17 -> 1.55 |
+| both | 512 | **-2.69 [-4.23, -1.15]** | 0 / 0 | 24 / 488 -> 48 / 464 | 1.38 -> 1.66 |
+
+The loss is real, smaller than the first estimate (-5.2 % at n=64), and comes without a single DNQ: I18 gives up
+the second store twice as often when stores are scarce. #131's domLead gate is irrelevant here: with
+`domFirstLeadMs 0` both arms are bit-identical to the runs above (no dominant store on these maps).
+
+**2. Where the sign flips** (tune#9126-9133, `sph-sweep.json`: the same 20-house field on the finals40 maps
+trimmed to x stores per house by the new room field `storesPerHouse`; 3.0 = 13 houses on the 40 stores; n=384 per
+level, T=500):
+
+| stores per house | I18 total change | DNQ | games ending with 1 store (no I18 -> I18) |
+|---|---|---|---|
+| 1.00 | +2.88 [-0.62, +6.38] | 0 / 0 | 153 -> 146 |
+| 1.25 | -1.46 [-3.54, +0.62] | 0 / 0 | 18 -> 29 |
+| 1.50 | -1.70 [-3.74, +0.34] | 0 / 0 | 3 -> 13 |
+| 2.00 | +0.40 [-0.88, +1.68] | 0 / 0 | 0 -> 0 |
+| 3.00 | **+2.82 [+1.13, +4.51]** | 0 / 0 | 11 -> 4 |
+
+Between 1.2 and 1.5 stores per house I18 costs 1.5-2.9 % and loses second stores; from 2.0 up it is neutral to
+positive (and +2-5 % in the lik/tf/trial rooms of the gauntlet, all at 2 or more). At 1.0, half the games end with
+one store in both arms: there is no second-store contest to lose.
+
+**3. The gate (card #147, commit 5351152):** `ladderMinSph` (default 1.75): at the first auction call, when the
+map has fewer than 1.75 stores per house (`len(o.Stores) < 1.75 x len(o.Teams)`, read from the map at runtime), the
+whole ladder is off for the game and spice plays auction v2 (= ladderPrice 0, rivalCond 0). With 20 houses: the 24
+and 26-store maps play without the ladder, the 40-store maps with it. Checked: `TestLadderMinSphGate`; and locally,
+the gated arm is bit-identical to ladder-off on every scarce episode (scrim maps, 1.0-1.5) and to ladder-sq-v2 on
+every other one (2.0, 3.0).
+
+PENDING_GATE
+
+#### wave 3 (card #143's rooms): summary vs base (paired total-score change %, 95 % CI)
+
+| candidate | T=500 ALL (n=240) | T=500 room losses | verdict |
+|---|---|---|---|
+| lift75 | -0.20 [-1.57, +1.17] | - | reject |
+| c131gl | +0.44 [-0.21, +1.09] | - | reject |
+| gl-lift | +0.18 [-1.36, +1.71] | - | reject |
+| i18 | -0.30 [-1.98, +1.39] | v2/sunday-scrim | reject |
+| gl-lift-i18 | -0.02 [-2.08, +2.04] | - | reject |
+| c135 | +1.00 [-1.17, +3.18] | - | reject |
+| c131 | -0.00 [-0.04, +0.04] | - | reject |
+
+#### wave 3 (card #143's rooms): T=500 per group and room
+
+| group | n | lift75 | c131gl | gl-lift | i18 | gl-lift-i18 | c135 | c131 |
+|---|---|---|---|---|---|---|---|---|
+| ALL | 240 | -0.20 [-1.57, +1.17] | +0.44 [-0.21, +1.09] | +0.18 [-1.36, +1.71] | -0.30 [-1.98, +1.39] | -0.02 [-2.08, +2.04] | +1.00 [-1.17, +3.18] | -0.00 [-0.04, +0.04] |
+| v2 | 240 | -0.20 [-1.57, +1.17] | +0.44 [-0.21, +1.09] | +0.18 [-1.36, +1.71] | -0.30 [-1.98, +1.39] | -0.02 [-2.08, +2.04] | +1.00 [-1.17, +3.18] | -0.00 [-0.04, +0.04] |
+| v2/scrim-t24 | 48 | -3.22 [-7.57, +1.12] | +0.18 [-0.24, +0.60] | -3.24 [-7.70, +1.22] | +0.23 [-3.04, +3.50] | -2.02 [-6.74, +2.69] | +0.67 [-7.10, +8.44] | -0.06 [-0.18, +0.06] |
+| v2/scrim-t26 | 48 | +3.81 [+0.44, +7.18] **win** | +0.00 [+0.00, +0.00] | +3.81 [+0.44, +7.18] **win** | +1.72 [-1.15, +4.58] | +3.66 [-0.02, +7.34] | +5.62 [+1.97, +9.26] **win** | +0.00 [+0.00, +0.00] |
+| v2/sunday | 48 | -0.34 [-1.49, +0.81] | +0.05 [-0.01, +0.12] | -0.29 [-1.44, +0.87] | +0.31 [-4.66, +5.29] | -0.31 [-5.51, +4.88] | -0.90 [-3.36, +1.56] | +0.00 [+0.00, +0.00] |
+| v2/sunday-scrim | 48 | +0.52 [-0.51, +1.55] | +0.38 [-0.38, +1.15] | +0.85 [-0.43, +2.14] | -5.66 [-10.13, -1.20] **LOSS** | -4.14 [-8.66, +0.38] | +0.42 [-1.03, +1.88] | +0.07 [-0.07, +0.21] |
+| v2/sunday-sniper | 48 | -1.19 [-2.83, +0.44] | +1.73 [-1.86, +5.33] | +0.54 [-3.45, +4.53] | +1.60 [-2.04, +5.24] | +3.11 [-1.94, +8.17] | -1.48 [-3.86, +0.91] | +0.00 [+0.00, +0.00] |
+
+#### wave 4 (merge set, 35 rooms): summary vs base (paired total-score change %, 95 % CI)
+
+| candidate | T=400 ALL (n=280) | T=500 ALL (n=840) | T=600 ALL (n=280) | T=500 ALL-x | T=500 room losses | verdict |
+|---|---|---|---|---|---|---|
+| gl-i18 | +10.59 [+5.79, +15.39] **win** | +10.01 [+7.42, +12.60] **win** | +10.12 [+5.67, +14.57] **win** | +2.40 [+1.34, +3.45] **win** | - | ACCEPT |
+| gl-lift-i18 | +11.83 [+7.04, +16.63] **win** | +9.61 [+7.16, +12.05] **win** | +9.53 [+5.46, +13.61] **win** | +3.23 [+2.09, +4.36] **win** | - | ACCEPT |
+| c131gl | +8.60 [+4.07, +13.13] **win** | +8.09 [+5.64, +10.55] **win** | +8.43 [+4.19, +12.68] **win** | +0.40 [-0.09, +0.89] | - | ACCEPT |
+| i18 | +3.56 [+1.08, +6.05] **win** | +2.57 [+1.14, +4.01] **win** | +1.21 [-1.49, +3.90] | +2.05 [+1.09, +3.02] **win** | - | ACCEPT |
+
+#### wave 4 (merge set, 35 rooms): T=500 per group and room
+
+| group | n | gl-i18 | gl-lift-i18 | c131gl | i18 |
+|---|---|---|---|---|---|
+| ALL | 840 | +10.01 [+7.42, +12.60] **win** | +9.61 [+7.16, +12.05] **win** | +8.09 [+5.64, +10.55] **win** | +2.57 [+1.14, +4.01] **win** |
+| ALL-x | 792 | +2.40 [+1.34, +3.45] **win** | +3.23 [+2.09, +4.36] **win** | +0.40 [-0.09, +0.89] | +2.05 [+1.09, +3.02] **win** |
+| div | 48 | +2.70 [-4.66, +10.05] | +3.12 [-4.16, +10.40] | +0.38 [-2.34, +3.10] | +2.72 [-4.80, +10.24] |
+| f40 | 192 | +1.49 [-0.73, +3.70] | +1.64 [-0.53, +3.82] | +1.02 [-0.50, +2.53] | +0.71 [-0.95, +2.36] |
+| lik | 120 | +5.15 [+1.67, +8.63] **win** | +4.99 [+1.50, +8.48] **win** | -0.14 [-0.62, +0.33] | +5.12 [+1.64, +8.60] **win** |
+| m3 | 48 | +242.38 [+204.61, +280.14] **win** | +204.36 [+160.99, +247.74] **win** | +243.07 [+205.43, +280.70] **win** | +18.37 [-16.69, +53.43] |
+| s1 | 24 | -0.19 [-2.78, +2.39] | +2.96 [-2.41, +8.32] | +0.00 [+0.00, +0.00] | -0.19 [-2.78, +2.39] |
+| s2 | 24 | -1.87 [-5.13, +1.40] | +0.60 [-4.69, +5.89] | +0.00 [+0.00, +0.00] | -1.87 [-5.13, +1.40] |
+| tf | 168 | +4.19 [+2.16, +6.22] **win** | +6.66 [+4.13, +9.18] **win** | -0.03 [-0.78, +0.73] | +4.03 [+2.07, +6.00] **win** |
+| tlike | 48 | -0.04 [-3.04, +2.95] | -0.35 [-3.78, +3.09] | -0.14 [-0.41, +0.14] | +0.24 [-2.76, +3.24] |
+| trial | 48 | +2.90 [-2.17, +7.97] | +2.63 [-1.85, +7.11] | +2.10 [-0.67, +4.88] | +1.09 [-3.27, +5.45] |
+| v2 | 120 | +1.29 [-0.44, +3.03] | +2.22 [-0.19, +4.63] | +0.02 [-0.06, +0.10] | +1.29 [-0.45, +3.02] |
+| div/finals40 | 24 | -0.02 [-12.29, +12.26] | +0.99 [-11.06, +13.03] | -1.76 [-5.37, +1.86] | +1.44 [-10.41, +13.30] |
+| div/likely | 24 | +4.70 [-4.95, +14.35] | +4.70 [-4.95, +14.35] | +1.95 [-2.06, +5.96] | +3.66 [-6.73, +14.05] |
+| f40/adversarial | 24 | +2.24 [-0.49, +4.98] | +2.24 [-0.49, +4.98] | +0.00 [+0.00, +0.00] | +2.24 [-0.49, +4.98] |
+| f40/covaliu | 24 | -0.50 [-5.41, +4.41] | -1.05 [-5.81, +3.71] | -0.53 [-3.33, +2.26] | +1.26 [-2.67, +5.18] |
+| f40/gta67 | 24 | -2.99 [-7.52, +1.55] | -2.99 [-7.52, +1.55] | +0.00 [+0.00, +0.00] | -2.99 [-7.52, +1.55] |
+| f40/mixed | 24 | +3.90 [-4.47, +12.27] | +2.45 [-2.93, +7.84] | +0.00 [+0.00, +0.00] | +3.90 [-4.47, +12.27] |
+| f40/ra7van | 24 | +0.14 [-1.75, +2.03] | +0.16 [-1.73, +2.05] | -0.11 [-0.35, +0.12] | +0.32 [-1.53, +2.18] |
+| f40/rusher | 24 | -2.80 [-8.64, +3.03] | -2.55 [-8.30, +3.20] | -0.64 [-2.54, +1.27] | -2.48 [-8.54, +3.58] |
+| f40/shark | 24 | +9.36 [-1.68, +20.39] | +12.03 [-0.04, +24.10] | +8.08 [-2.51, +18.67] | +2.31 [-1.55, +6.17] |
+| f40/strong | 24 | +0.47 [-2.65, +3.60] | +0.47 [-2.65, +3.60] | +0.00 [+0.00, +0.00] | +0.47 [-2.65, +3.60] |
+| lik/covaliu | 24 | -1.02 [-8.22, +6.17] | -1.84 [-9.07, +5.38] | -0.80 [-4.20, +2.59] | -1.69 [-8.72, +5.33] |
+| lik/mixed | 24 | +8.90 [+2.50, +15.31] **win** | +8.70 [+2.23, +15.18] **win** | -0.12 [-0.46, +0.22] | +8.84 [+2.44, +15.25] **win** |
+| lik/ra7van | 24 | +7.39 [+0.06, +14.73] **win** | +7.39 [+0.06, +14.73] **win** | +0.00 [+0.00, +0.00] | +7.39 [+0.06, +14.73] **win** |
+| lik/rusher | 24 | +3.65 [-4.05, +11.36] | +3.65 [-4.05, +11.36] | +0.00 [+0.00, +0.00] | +3.60 [-4.07, +11.26] |
+| lik/strong | 24 | +6.19 [-3.20, +15.58] | +6.19 [-3.20, +15.58] | -0.01 [-0.04, +0.01] | +6.59 [-2.83, +16.01] |
+| m3/mixed | 24 | +173.93 [+124.44, +223.42] **win** | +112.96 [+58.77, +167.16] **win** | +172.16 [+122.81, +221.51] **win** | +42.91 [+3.17, +82.65] **win** |
+| m3/strong | 24 | +357.46 [+295.80, +419.13] **win** | +358.04 [+296.79, +419.30] **win** | +362.29 [+301.78, +422.81] **win** | -22.88 [-88.33, +42.56] |
+| s1/t24 | 24 | -0.19 [-2.78, +2.39] | +2.96 [-2.41, +8.32] | +0.00 [+0.00, +0.00] | -0.19 [-2.78, +2.39] |
+| s2/t26 | 24 | -1.87 [-5.13, +1.40] | +0.60 [-4.69, +5.89] | +0.00 [+0.00, +0.00] | -1.87 [-5.13, +1.40] |
+| tf/g2 | 24 | +6.17 [-0.18, +12.51] | +8.21 [+1.50, +14.93] **win** | -0.18 [-4.13, +3.77] | +5.82 [-0.39, +12.02] |
+| tf/g2-bench | 24 | +8.59 [+3.37, +13.81] **win** | +13.89 [+6.01, +21.77] **win** | -0.00 [-0.01, +0.00] | +8.36 [+3.10, +13.63] **win** |
+| tf/g3 | 24 | +5.87 [+1.22, +10.51] **win** | +9.90 [+2.09, +17.70] **win** | +0.04 [-2.44, +2.52] | +4.75 [+0.48, +9.02] **win** |
+| tf/g3-bench | 24 | +9.36 [+2.77, +15.95] **win** | +12.37 [+3.16, +21.59] **win** | +0.97 [-1.78, +3.71] | +8.27 [+1.81, +14.73] **win** |
+| tf/sunday-finals40 | 24 | -0.89 [-7.67, +5.89] | -0.92 [-6.12, +4.28] | -0.01 [-0.04, +0.01] | -0.91 [-7.69, +5.88] |
+| tf/sunday-trial | 24 | -0.79 [-4.78, +3.20] | +0.31 [-4.58, +5.20] | -1.10 [-3.24, +1.05] | +0.82 [-2.64, +4.29] |
+| tf/sunday-triallike | 24 | +1.64 [-0.89, +4.16] | +3.91 [-0.22, +8.04] | +0.00 [-0.00, +0.01] | +1.70 [-0.82, +4.22] |
+| tlike/mixed | 24 | +0.84 [-2.41, +4.09] | +0.28 [-4.30, +4.87] | -0.25 [-0.77, +0.27] | +1.36 [-1.88, +4.61] |
+| tlike/strong | 24 | -1.11 [-6.73, +4.50] | -1.11 [-6.73, +4.50] | +0.00 [+0.00, +0.00] | -1.11 [-6.73, +4.50] |
+| trial/mixed | 24 | +5.93 [-1.46, +13.32] | +5.44 [-0.45, +11.34] | +4.17 [-0.92, +9.25] | +2.61 [-3.16, +8.38] |
+| trial/strong | 24 | -0.75 [-7.85, +6.35] | -0.75 [-7.85, +6.35] | -0.38 [-0.96, +0.20] | -0.74 [-7.84, +6.36] |
+| v2/scrim-t24 | 24 | -0.02 [-2.47, +2.43] | +1.18 [-5.19, +7.55] | -0.05 [-0.15, +0.05] | -0.05 [-2.50, +2.40] |
+| v2/scrim-t26 | 24 | +1.84 [+0.01, +3.67] **win** | +4.74 [+0.51, +8.97] **win** | +0.00 [+0.00, +0.00] | +1.84 [+0.01, +3.67] **win** |
+| v2/sunday | 24 | +2.77 [-1.89, +7.42] | +3.37 [-1.82, +8.56] | +0.26 [-0.12, +0.64] | +2.74 [-1.90, +7.39] |
+| v2/sunday-scrim | 24 | -2.55 [-8.35, +3.26] | -3.62 [-9.72, +2.47] | -0.08 [-0.24, +0.08] | -2.53 [-8.34, +3.28] |
+| v2/sunday-sniper | 24 | +5.32 [+0.08, +10.55] **win** | +5.89 [+1.32, +10.47] **win** | +0.00 [+0.00, +0.00] | +5.32 [+0.08, +10.55] **win** |
 
 
 ## 4. The full-compute tune (prepared; launches when the main session confirms)
@@ -432,7 +573,68 @@ drift, no steps), so the gauntlet cannot rank it. Checks it needs before it ship
 5. **Telemetry for Sunday:** per round, the estimated offset, the predicted step, the planned and the landed lead,
    and any ROUND_EXPIRED, in the house log, so the first live rounds can be checked in minutes.
 
-PENDING_137
+### 5.1 Measured (card/137 @7a60554 merged into the scratch)
+
+- **Sim identity:** card/137 + the harness vs main, 30 gauntlet episodes x 2 variants at jitter 10 / skew 10:
+  VARIANT_EP bit-identical. At the league's network the sim cannot tell #137 from main.
+- **Stress (tune#9053-9055, 360 episodes, `--clock-skew 700 --jitter 30`):** #137's failsafe against its old rule
+  (`smw0` = `snipeMissWindow 0`, the pre-#137 behaviour): the old rule loses **-4.65 % [-6.43, -2.87]** of total
+  score (ALL-x -4.83 [-6.68, -2.98]; f40 -4.1*, f40/strong -3.7*, tf -7.6*). When snipes land late, #137's
+  failsafe is worth keeping. DNQ 0 in both.
+- What the sim still cannot rank: the drift/step model itself (no drift or steps in the sim). Checks 2-5 above are
+  for the live path.
+
+#### #137 stress (700 ms skew, jitter 30): summary vs base (paired total-score change %, 95 % CI)
+
+| candidate | T=500 ALL (n=360) | T=500 ALL-x | T=500 room losses | verdict |
+|---|---|---|---|---|
+| smw0 | -4.65 [-6.43, -2.88] **LOSS** | -4.83 [-6.68, -2.97] **LOSS** | f40/strong | reject |
+
+#### #137 stress (700 ms skew, jitter 30): T=500 per group and room
+
+| group | n | smw0 |
+|---|---|---|
+| ALL | 360 | -4.65 [-6.43, -2.88] **LOSS** |
+| ALL-x | 336 | -4.83 [-6.68, -2.97] **LOSS** |
+| div | 24 | +0.00 [+0.00, +0.00] |
+| f40 | 96 | -4.12 [-7.50, -0.75] **LOSS** |
+| lik | 60 | -2.82 [-6.90, +1.26] |
+| m3 | 24 | -0.86 [-2.02, +0.30] |
+| s1 | 12 | -14.75 [-33.56, +4.06] |
+| s2 | 12 | -1.39 [-8.61, +5.83] |
+| tf | 84 | -7.64 [-11.75, -3.53] **LOSS** |
+| tlike | 24 | -2.20 [-8.72, +4.32] |
+| trial | 24 | -5.55 [-12.15, +1.04] |
+| div/finals40 | 12 | +0.00 [+0.00, +0.00] |
+| div/likely | 12 | +0.00 [+0.00, +0.00] |
+| f40/adversarial | 12 | -1.46 [-7.96, +5.04] |
+| f40/covaliu | 12 | -4.31 [-13.69, +5.08] |
+| f40/gta67 | 12 | +2.72 [-3.21, +8.66] |
+| f40/mixed | 12 | -13.73 [-29.57, +2.10] |
+| f40/ra7van | 12 | -6.72 [-19.75, +6.31] |
+| f40/rusher | 12 | -1.18 [-4.14, +1.78] |
+| f40/shark | 12 | -0.72 [-13.18, +11.74] |
+| f40/strong | 12 | -6.39 [-12.37, -0.41] **LOSS** |
+| lik/covaliu | 12 | -6.26 [-15.63, +3.10] |
+| lik/mixed | 12 | +0.46 [-7.05, +7.97] |
+| lik/ra7van | 12 | -7.37 [-15.31, +0.58] |
+| lik/rusher | 12 | +3.74 [-5.76, +13.23] |
+| lik/strong | 12 | -6.80 [-18.82, +5.23] |
+| m3/mixed | 12 | +0.02 [-0.27, +0.31] |
+| m3/strong | 12 | -1.41 [-3.33, +0.51] |
+| s1/t24 | 12 | -14.75 [-33.56, +4.06] |
+| s2/t26 | 12 | -1.39 [-8.61, +5.83] |
+| tf/g2 | 12 | -10.00 [-21.67, +1.67] |
+| tf/g2-bench | 12 | -10.01 [-22.21, +2.20] |
+| tf/g3 | 12 | -12.36 [-28.42, +3.70] |
+| tf/g3-bench | 12 | -15.05 [-31.18, +1.07] |
+| tf/sunday-finals40 | 12 | +0.00 [+0.00, +0.00] |
+| tf/sunday-trial | 12 | -0.70 [-5.51, +4.11] |
+| tf/sunday-triallike | 12 | -3.95 [-13.59, +5.69] |
+| tlike/mixed | 12 | -3.92 [-14.55, +6.71] |
+| tlike/strong | 12 | +0.03 [-8.14, +8.20] |
+| trial/mixed | 12 | -7.65 [-20.14, +4.85] |
+| trial/strong | 12 | -3.04 [-6.75, +0.67] |
 
 ## 6. Run ids (all on card #142, the scratch; `python3 -I bot/tune/gauntlet/agg.py --runs <ids> --exclude m3`)
 
