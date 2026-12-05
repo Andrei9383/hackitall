@@ -363,7 +363,7 @@ func TestClodRushOfferInLoop(t *testing.T) {
 	s.p.SupRushPremium, s.p.SupQuietDuration = 0.5, 0.5
 	s.lastPrice[1] = 40
 	sups := []core.Supplier{{ID: 1, Price: 20, Capacity: 1000}}
-	sup := &supplyTick{cash: 100_000, ordered: map[int64]int{}, queuedAt: map[int64]bool{}, rushing: map[int64]bool{1: true}, slots: math.MaxInt}
+	sup := &supplyTick{cash: 100_000, ordered: map[int64]int{}, queuedAt: map[int64]bool{}, rushing: map[int64]bool{1: true}, slots: math.MaxInt, premium: 0.5}
 	if acts := s.orderStock(1, 30, 8, 1000, 1, sups, sup); len(acts) != 1 || acts[0].Price != 26 || acts[0].Dur != 8 {
 		t.Fatalf("contested: %+v", acts)
 	}
