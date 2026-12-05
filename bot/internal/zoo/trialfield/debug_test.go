@@ -14,7 +14,7 @@ import (
 
 type spy struct {
 	core.Strategy
-	log      *strings.Builder
+	log        *strings.Builder
 	from, upto int64
 }
 

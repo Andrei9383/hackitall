@@ -56,7 +56,7 @@ type bot struct {
 	lastDone  map[int64]bool  // cancel-at-EndTick-1 decided
 	noCancel  map[int64]bool
 	apexNext  int64
-	crowded   map[int64]int64 // drill -> avoid until this tick
+	crowded   map[int64]int64   // drill -> avoid until this tick
 	prevStock map[int64]int     // store -> stock at the last tick
 	expDeliv  map[int64]int     // store -> units our contracts were to deliver this tick
 	ratio     map[int64]float64 // store -> observed sales / model demand (EMA; censored ticks only raise it)
