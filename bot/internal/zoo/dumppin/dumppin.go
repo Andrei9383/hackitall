@@ -38,7 +38,7 @@ type Params struct {
 	Base         string  `json:"base"`
 	StartFrac    float64 `json:"startFrac"`    // the dump starts at tick StartFrac x T …
 	MinCash      float64 `json:"minCash"`      // … once the cash is at least MinCash x the starting cash
-	DumpFrac     float64 `json:"dumpFrac"`     // the dump lasts DumpFrac x T ticks …
+	DumpFrac     float64 `json:"dumpFrac"`     // the dump lasts DumpFrac x T ticks (0 = no dump) …
 	MinDumpTicks int     `json:"minDumpTicks"` // … at least this many
 	PinDiv       float64 `json:"pinDiv"`       // pin = rival price / PinDiv; 0 = no pin (spice's prices after the dump)
 	PinFloor     float64 `json:"pinFloor"`     // pin >= unit cost x PinFloor
@@ -312,7 +312,7 @@ func (b *bot) observe(o *core.Obs) {
 		b.prevRev[tm.Name] = tm.Revenue
 	}
 	if b.dumpFrom < 0 && b.mainZone >= 0 && float64(o.Tick) >= b.p.StartFrac*float64(kit.Ticks(o, 500)) &&
-		float64(o.Balance) >= b.p.MinCash*float64(o.Set.StartingBalance) && b.p.DumpFrac > 0 {
+		float64(o.Balance) >= b.p.MinCash*float64(o.Set.StartingBalance) && (b.p.DumpFrac > 0 || b.p.PinDiv > 0) {
 		b.dumpFrom = o.Tick
 		b.C["dumpFrom"] = float64(o.Tick)
 	}
@@ -320,6 +320,9 @@ func (b *bot) observe(o *core.Obs) {
 
 // dumpTicks: how long the dump lasts.
 func (b *bot) dumpTicks(o *core.Obs) int64 {
+	if b.p.DumpFrac <= 0 {
+		return 0 // no dump: the pin from StartFrac x T
+	}
 	n := int64(math.Round(b.p.DumpFrac * float64(kit.Ticks(o, 500))))
 	if n < int64(b.p.MinDumpTicks) {
 		n = int64(b.p.MinDumpTicks)
