@@ -111,6 +111,8 @@ type TickTrace struct {
 	Score   []int64   `json:"score"`
 	Rating  []float64 `json:"rating"`
 	Stock   []int     `json:"stock"`
+	Price   []int64   `json:"price,omitempty"` // the price each store sold at this tick (-1 = never set)
+	Sold    []int     `json:"sold,omitempty"`  // units each store sold this tick
 }
 
 // Result of a game.
@@ -601,6 +603,8 @@ func (rn *runner) record() {
 	for i := range g.stores {
 		t.Rating = append(t.Rating, g.stores[i].rating)
 		t.Stock = append(t.Stock, g.stores[i].stock)
+		t.Price = append(t.Price, g.stores[i].price)
+		t.Sold = append(t.Sold, g.stores[i].sold)
 	}
 	rn.trace = append(rn.trace, t)
 }
