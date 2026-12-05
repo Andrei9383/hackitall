@@ -49,7 +49,8 @@ def test_two_rounds_from_logs(tmp_path, capsys):
     assert "<- us" in cum.splitlines()[3]
     assert "DNQ" in cum.splitlines()[4]
     assert "gap to best rival (Rival A) -500,000" in out
-    assert "z = gap / (1,000,000 x sqrt(1)) = -0.50" in out
+    # scale = 0.2 x mean winning net worth (2.5M, 1.9M) = 440,000
+    assert "= -500,000 / (440,000 x sqrt(1)) = -1.14" in out
     assert "FINISHED tick 50" in out and "PARTIAL" not in out
     # the DNQ house ranks below the classified ones within the round, whatever its score
     r1 = out[: out.index("ROUND 2")]

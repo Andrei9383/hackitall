@@ -29,9 +29,10 @@ import sys
 import urllib.request
 from pathlib import Path
 
-# Per-round scale of (our score - best rival's) used by the round-3 rule; measured in card #82
-# (team/reports/2026-12-05-sunday-risk.md). Override with --scale once a real round shows the spread.
-DEFAULT_SCALE = 1_000_000
+# Per-round spread of (our score - best rival's), as a fraction of the round's winning net worth: measured in
+# card #82 (team/reports/2026-12-05-sunday-risk.md) at 0.16-0.24 over finals40/likely x T=50/200/500, so the
+# scale follows the game length (a fixed 1.0M, rival covaliu's guess, is right only near T=500).
+SCALE_FRAC = 0.20
 UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -124,7 +125,7 @@ def fmt(v) -> str:
     return f"{v:,}" if isinstance(v, int) else "-"
 
 
-def report(boards: list[Board], me: str | None, rounds_total: int | None, scale: float) -> list[str]:
+def report(boards: list[Board], me: str | None, rounds_total: int | None, scale: float | None) -> list[str]:
     L: list[str] = []
     p = L.append
     for i, b in enumerate(boards, 1):
@@ -167,9 +168,14 @@ def report(boards: list[Board], me: str | None, rounds_total: int | None, scale:
         if rounds_total:
             left = rounds_total - len(boards)
             if left > 0:
+                how = "--scale"
+                if not scale:
+                    wins = [max(e["score"] or 0 for e in b.entries) for b in boards if b.entries]
+                    scale = SCALE_FRAC * sum(wins) / len(wins)
+                    how = f"{SCALE_FRAC} x mean winning net worth per round"
                 z = gap / (scale * math.sqrt(left))
-                p(f"  z = gap / ({scale:,.0f} x sqrt({left})) = {z:+.2f}  (scale = per-round sd of our score minus "
-                  f"the best rival's; --scale to change)")
+                p(f"  z = gap / (scale x sqrt(rounds left)) = {gap:+,} / ({scale:,.0f} x sqrt({left})) = {z:+.2f}"
+                  f"  (scale = {how})")
                 p("  round-3 rule (card #82): keep params/default.json whatever z is; the risk presets measured did "
                   "not raise P(1st) or P(top-3) in any standing (team/reports/2026-12-05-sunday-risk.md)")
     return L
@@ -194,7 +200,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("rounds", nargs="*", help="one per finished round, in order: directory, .jsonl or .json")
     ap.add_argument("--me", help="our team name (default: from the log file names)")
     ap.add_argument("--rounds", dest="total", type=int, help="rounds in the competition (3): prints the round-3 call")
-    ap.add_argument("--scale", type=float, default=DEFAULT_SCALE, help="per-round spread for z (default %(default)s)")
+    ap.add_argument("--scale", type=float, help="per-round spread for z (default: %s x the mean winning net worth "
+                                                "of the rounds given)" % SCALE_FRAC)
     ap.add_argument("--fetch", metavar="URL", help="GET URL/leaderboard once (read-only) instead of reading rounds")
     ap.add_argument("--key-file", help="file holding our API key (for --fetch)")
     ap.add_argument("--save", help="with --fetch: write the JSON here (e.g. team/rounds/r1/leaderboard.json)")
