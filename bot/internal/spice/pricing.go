@@ -105,6 +105,7 @@ type search struct {
 	zones    []zview
 	avail    int // units on the shelf at the next shopping
 	due2     int // units arriving at the shopping after it (beyond the shelf they are destroyed)
+	due3     int // units arriving one shopping later (card #56: a light penalty on that overflow too)
 	shelf    int
 	lo, hi   int64 // candidate prices
 	shield   bool  // the shield is a candidate (not on the last tick)
@@ -216,6 +217,19 @@ func (sr *search) eval(p int64, shield bool) (score float64, willing, sold int) 
 	if sr.avail >= 0 && sr.shelf > 0 {
 		if lost := sr.avail - sold + sr.due2 - sr.shelf; lost > 0 {
 			score -= float64(lost) * sr.carry
+		}
+		if sr.due3 > 0 {
+			// Assume the same sales at the next shopping: what is left then meets the deliveries after it.
+			s2 := sr.avail - sold + sr.due2
+			if s2 > sr.shelf {
+				s2 = sr.shelf
+			}
+			if s2 -= sold; s2 < 0 {
+				s2 = 0
+			}
+			if lost := s2 + sr.due3 - sr.shelf; lost > 0 {
+				score -= 0.5 * float64(lost) * sr.carry
+			}
 		}
 	}
 	if sr.h <= 0 || sr.vRate <= 0 || willing == 0 {
@@ -406,7 +420,7 @@ func (s *Spice) dueNext(o *core.Obs, store int64) int {
 	n := 0
 	for i := range o.Contracts {
 		c := &o.Contracts[i]
-		if c.StoreID == store && c.Status == core.Active && c.EndTick > o.Tick && !s.cancelSent[c.ID] {
+		if c.StoreID == store && c.Status == core.Active && c.EndTick > o.Tick && !s.cancelSent[c.ID] && !isProbe(c.Tag) {
 			n += c.Qty
 		}
 	}
@@ -420,7 +434,7 @@ func (s *Spice) dueAfter(o *core.Obs, store int64) int {
 	t2 := o.Tick + 2
 	for i := range o.Contracts {
 		c := &o.Contracts[i]
-		if c.StoreID != store || c.Status != core.Active || s.cancelSent[c.ID] {
+		if c.StoreID != store || c.Status != core.Active || s.cancelSent[c.ID] || isProbe(c.Tag) {
 			continue
 		}
 		last := c.EndTick
@@ -432,7 +446,36 @@ func (s *Spice) dueAfter(o *core.Obs, store int64) int {
 		}
 	}
 	for i := range s.sent {
-		if a := &s.sent[i]; a.Kind == core.Sign && a.Store == store && a.Dur >= 2 {
+		if a := &s.sent[i]; a.Kind == core.Sign && a.Store == store && a.Dur >= 2 && !isProbe(a.Tag) {
+			n += a.Qty
+		}
+	}
+	return n
+}
+
+// dueThird is what arrives at a store at tick+3: ACTIVE contracts still delivering then and the contracts
+// signed this tick that last that long (card #56, pricing lookahead).
+func (s *Spice) dueThird(o *core.Obs, store int64) int {
+	n := 0
+	t3 := o.Tick + 3
+	last := func(end int64, dur int) int64 {
+		if s.p.CancelLast && dur >= 3 {
+			return end - 1
+		}
+		return end
+	}
+	for i := range o.Contracts {
+		c := &o.Contracts[i]
+		if c.StoreID != store || c.Status != core.Active || s.cancelSent[c.ID] || isProbe(c.Tag) {
+			continue
+		}
+		if last(c.EndTick, c.Duration) >= t3 {
+			n += c.Qty
+		}
+	}
+	for i := range s.sent {
+		if a := &s.sent[i]; a.Kind == core.Sign && a.Store == store && !isProbe(a.Tag) &&
+			last(o.Tick+int64(a.Dur), a.Dur) >= t3 {
 			n += a.Qty
 		}
 	}
@@ -451,6 +494,9 @@ func (s *Spice) finalPrice(o *core.Obs, ix *index, id int64, pl *plan) int64 {
 	}
 	sr := s.newSearch(o, ix, id, pl)
 	sr.avail, sr.due2, sr.vRate = avail, s.dueAfter(o, id), pl.vRate
+	if s.p.OverflowSizing {
+		sr.due3 = s.dueThird(o, id)
+	}
 	price, shield := sr.best()
 	t := s.m.track(id)
 	if n := s.p.NoSaleRescue; n > 0 && t.noSale >= n {
