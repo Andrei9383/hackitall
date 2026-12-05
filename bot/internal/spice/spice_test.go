@@ -470,7 +470,7 @@ func TestAuctionTInvariantCapAndMarginalValue(t *testing.T) {
 }
 
 func TestAuctionRTTAndSnipeFailsafe(t *testing.T) {
-	s := mustNew(t, `{"hiddenWindowSnipe": false}`) // main's lead (card #60 N2 off)
+	s := mustNew(t, `{"hiddenWindowSnipe": false, "snipeMissWindow": 0}`) // main's lead (card #60 N2 off), consecutive misses
 	o := auctionWorld()
 	o.Set.RoundSeconds = 10
 	baseLead := s.effectiveSnipeLead(o, 500)

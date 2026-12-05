@@ -60,6 +60,11 @@ type Params struct {
 	SnipeRTTMult float64 `json:"snipeRTTMult"`
 	// Consecutive late snipe misses (ROUND_EXPIRED / unrecoverable BID_TOO_LOW) before widening lead; 0 = off.
 	SnipeFailsafeN int `json:"snipeFailsafeN"`
+	// Card #137: > 0 = SnipeFailsafeN counts the ROUND_EXPIRED misses among our last SnipeMissWindow snipe
+	// results, and an accepted bid sent before its snipe window (insurance, failsafe, flag, early recovery) no
+	// longer clears them; 0 = consecutive misses, cleared by any accepted bid (before card #137: on the
+	// drifting scrimmage host the early bids' OKs kept the failsafe off while ~1 bid in 3 landed late).
+	SnipeMissWindow int `json:"snipeMissWindow"`
 
 	// ---- auction guard (card #49, auction_guard.go): rules 1, 2 and 3 are on by default (card #61: the
 	// defaults = bot/params/guard2.json); guard-r13.json = rules 1 and 3 only (the defaults of card #57),
@@ -482,6 +487,7 @@ func DefaultParams() Params {
 		MonopolyBonus:        0.0,
 		SnipeRTTMult:         1.5,
 		SnipeFailsafeN:       2,
+		SnipeMissWindow:      6,
 
 		GuardSlotPanic:       true,
 		GuardSlotMargin:      2,
@@ -634,7 +640,7 @@ func (p Params) validate() error {
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
 		p.FreeCancelPct < 0, p.FreeCancelPct > 100,
 		p.AuctionRefTicks < 0, p.OverlapDiscount < 0, p.OverlapDiscount > 1.5,
-		p.MonopolyBonus < 0, p.MonopolyBonus > 1, p.SnipeRTTMult < 0, p.SnipeFailsafeN < 0,
+		p.MonopolyBonus < 0, p.MonopolyBonus > 1, p.SnipeRTTMult < 0, p.SnipeFailsafeN < 0, p.SnipeMissWindow < 0, p.SnipeMissWindow > 50,
 		p.GuardSlotMargin < 1, p.GuardFailsafeRounds < 0, p.GuardWantTol < 0, p.GuardWantTol >= 1,
 		p.GuardDisciplineSlack < 0, p.GuardMu < 0, p.GuardAlphaMax < 0, p.GuardCompTol < 0,
 		p.GuardEndReserve < 0, p.GuardLossLimit < 0,
