@@ -30,8 +30,21 @@ type Clock struct {
 	NoDrift       bool  // never switch to the drift model (the estimate above, as before card #137)
 	DriftMarginMs int64 // with the drift model on, the estimate runs this much ahead (bids land earlier)
 	NoDateSteps   bool  // with the drift model on, Date headers never move the estimate later (only earlier)
-	dm            driftModel
-	restarts      []int64 // local ms of the last Date-bound restarts (inconsistent intervals)
+	// UnsteadyMarginMs: before the drift model can decide (fewer than unsteadyOpens fresh openings), while the
+	// Date-header bounds keep restarting (the server clock moves against ours), the estimate runs this much
+	// ahead: the first rounds' bids land early instead of ~300 ms late on the drifting host.
+	UnsteadyMarginMs int64
+	dm               driftModel
+	restarts         []int64      // local ms of the last Date-bound restarts (inconsistent intervals)
+	nowFn            func() int64 // local epoch ms (tests); nil = time.Now
+}
+
+// now is the local clock in epoch ms.
+func (c *Clock) now() int64 {
+	if c.nowFn != nil {
+		return c.nowFn()
+	}
+	return time.Now().UnixMilli()
 }
 
 const (
@@ -96,8 +109,9 @@ func (c *Clock) ObserveRoundOpen(endsAtMs int64, roundSeconds int, localRecv tim
 	start := endsAtMs - int64(roundSeconds)*1000
 	oneWay := c.oneWay()
 	off := start + openBroadcastLagMs + oneWay - localRecv.UnixMilli()
-	if !c.NoDrift {
-		c.dm.open(localRecv.UnixMilli(), off-oneWay) // card #137: every fresh opening, before the filters below
+	if !c.NoDrift { // card #137: every fresh opening, before the filters below
+		t := localRecv.UnixMilli()
+		c.dm.open(t, off-oneWay, c.samples == 0 || c.restartsSince(t-unsteadyWindowMs) > 0)
 	}
 	c.lastClamp = 0
 	if c.have {
@@ -123,7 +137,7 @@ func (c *Clock) ObserveRoundOpen(endsAtMs int64, roundSeconds int, localRecv tim
 func (c *Clock) Offset() int64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.offsetAt(time.Now().UnixMilli())
+	return c.offsetAt(c.now())
 }
 
 // offsetAt is Offset at local time nowMs (the time only matters with the drift model on). Caller holds mu.
@@ -131,6 +145,20 @@ func (c *Clock) offsetAt(nowMs int64) int64 {
 	if c.dm.on {
 		return c.dm.levelAt(nowMs) + c.oneWay() + c.DriftMarginMs
 	}
+	return c.steadyOffset() + c.unsteadyMargin(nowMs)
+}
+
+// unsteadyMargin: UnsteadyMarginMs while the model is off, few openings were seen and the Date bounds restarted
+// at least twice in the last unsteadyWindowMs (never on a steady clock). Caller holds mu.
+func (c *Clock) unsteadyMargin(nowMs int64) int64 {
+	if c.NoDrift || c.UnsteadyMarginMs <= 0 || c.dm.count >= unsteadyOpens || c.restartsSince(nowMs-unsteadyWindowMs) < 2 {
+		return 0
+	}
+	return c.UnsteadyMarginMs
+}
+
+// steadyOffset is the estimate before card #137. Caller holds mu.
+func (c *Clock) steadyOffset() int64 {
 	if len(c.opens) > 0 {
 		m := median(c.opens)
 		if c.have && !c.NoClamp {
@@ -199,7 +227,7 @@ func (c *Clock) RTT() int64 {
 
 // Now is the estimated server time in epoch ms.
 func (c *Clock) Now() int64 {
-	now := time.Now().UnixMilli()
+	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return now + c.offsetAt(now)
@@ -208,7 +236,7 @@ func (c *Clock) Now() int64 {
 // LocalAt is the local epoch ms at which the server clock is expected to read serverMs: serverMs - Offset()
 // on a steady clock; with the drift model on, the offset keeps changing until then (card #137).
 func (c *Clock) LocalAt(serverMs int64) int64 {
-	now := time.Now().UnixMilli()
+	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	off := c.offsetAt(now)

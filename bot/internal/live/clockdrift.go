@@ -52,6 +52,12 @@ const (
 	stepMatchMs = 150
 	// stepSafetyMs: a step found by a Date header inside the round is applied this much short (bids early).
 	stepSafetyMs = 100
+	// unsteadyWindowMs: the Date-header bounds restarted (became inconsistent) within this window = the server
+	// clock is not steady; only then may few openings switch the model on (two agreeing pairs, or one rising
+	// pair). A steady clock's Date bounds never restart: there the model needs 4+ significant pairs.
+	unsteadyWindowMs = 120_000
+	// unsteadyOpens: Clock.UnsteadyMarginMs applies until this many fresh openings were seen.
+	unsteadyOpens = 3
 	// dateRaiseTolMs, dateStepTolMs: how far a Date header's bound must be beyond the line to move it.
 	dateRaiseTolMs = 20
 	dateStepTolMs  = 250
@@ -66,8 +72,8 @@ type driftModel struct {
 	confirmed map[int64]bool // local time of openings whose jump down was confirmed (Date header, known step)
 	steps     []int64        // confirmed step-back sizes, ms (newest last, at most 8)
 	stepSeen  map[int64]bool // openings whose step is in steps
-	rawRate   float64        // best guess of the rate (classification)
-	rate      float64        // rate used for the projections (0 unless significant)
+	rawRate   float64        // best guess of the rate (log)
+	rate      float64        // rate used for segments and projections (0 unless significant)
 	pairs     int            // inlier pairs the rate rests on
 	on        bool           // the model drives the estimate
 	seg       []openSample   // the segment the level comes from (last segKeep openings of it)
@@ -78,16 +84,19 @@ type driftModel struct {
 	anchKind  int64          // 1 = raised (server ahead), 2 = lowered (step inside the round)
 	lastStep  int64          // size of the newest confirmed step (log)
 	stepCount int            // confirmed steps so far (log)
+	count     int            // fresh openings seen
 }
 
 // open records a fresh round opening (local ms, offset without the one-way trip) and re-derives the model.
-func (m *driftModel) open(t, off int64) {
+// unsteady: the Date headers show an unsteady server clock (or there are none to tell).
+func (m *driftModel) open(t, off int64, unsteady bool) {
 	if off > 86_400_000 || off < -86_400_000 {
 		return
 	}
 	if n := len(m.samples); n > 0 && t <= m.samples[n-1].t {
 		return // out of order (a test replaying, or a clock jump of our own): keep the model as it was
 	}
+	m.count++
 	m.samples = append(m.samples, openSample{t, off})
 	if len(m.samples) > maxDriftSamples {
 		m.samples = m.samples[len(m.samples)-maxDriftSamples:]
@@ -95,14 +104,15 @@ func (m *driftModel) open(t, off int64) {
 	if m.confirmed == nil {
 		m.confirmed, m.stepSeen = map[int64]bool{}, map[int64]bool{}
 	}
-	m.rawRate, m.pairs, m.on = driftRate(m.samples)
+	m.rawRate, m.pairs, m.on = driftRate(m.samples, unsteady)
 	m.rate = 0
 	if m.on {
 		m.rate = m.rawRate
 	}
 
-	// Segments on the current rate, isolated late events dropped.
-	s := dropOutliers(m.samples, m.rawRate)
+	// Segments on the rate (0 unless significant: a guess from few pairs could turn one late event into a
+	// "confirmed step"), isolated late events dropped.
+	s := dropOutliers(m.samples, m.rate)
 	var segs [][]openSample
 	var jumps []int64 // jumps[i]: segs[i][0] minus the line of segs[i-1] (0 for the first)
 	for i, x := range s {
@@ -111,7 +121,7 @@ func (m *driftModel) open(t, off int64) {
 			continue
 		}
 		cur := segs[len(segs)-1]
-		if j := x.off - lineAt(tail(cur), m.rawRate, x.t); j > stepMinMs || j < -stepMinMs {
+		if j := x.off - lineAt(tail(cur), m.rate, x.t); j > stepMinMs || j < -stepMinMs {
 			segs, jumps = append(segs, []openSample{x}), append(jumps, j) // j: the jump off the line (step size)
 			continue
 		}
@@ -150,7 +160,7 @@ func (m *driftModel) open(t, off int64) {
 	m.pending = false
 	m.lastJump = 0
 	if segs[last][0].t == newest.t && last > 0 {
-		m.lastJump = jumpOf(segs, last, m.rawRate)
+		m.lastJump = jumpOf(segs, last, m.rate)
 	}
 	if last > 0 && jumps[last] == 1 { // unconfirmed jump down: keep the line before it
 		m.pending = true
@@ -271,9 +281,14 @@ func (c *Clock) DriftOn() bool {
 func (c *Clock) DateRestarts(nowMs, windowMs int64) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.restartsSince(nowMs - windowMs)
+}
+
+// restartsSince counts the Date-bound restarts at or after local ms t. Caller holds mu.
+func (c *Clock) restartsSince(t int64) int {
 	n := 0
-	for _, t := range c.restarts {
-		if nowMs-t <= windowMs {
+	for _, x := range c.restarts {
+		if x >= t {
 			n++
 		}
 	}
@@ -282,8 +297,8 @@ func (c *Clock) DateRestarts(nowMs, windowMs int64) int {
 
 // driftRate estimates the drift rate (server ms per local ms, minus 1) from consecutive openings: the median
 // slope of the pairs on one line (|offset change - rate x dt| <= stepMinMs), the number of those pairs, and
-// whether it is significant enough to switch the model on.
-func driftRate(s []openSample) (rate float64, n int, sig bool) {
+// whether it is significant enough to switch the model on (with few pairs only on an unsteady clock).
+func driftRate(s []openSample, unsteady bool) (rate float64, n int, sig bool) {
 	type pair struct {
 		g      float64
 		dt, do int64
@@ -338,10 +353,10 @@ func driftRate(s []openSample) (rate float64, n int, sig bool) {
 	g := slopes(best)
 	switch {
 	case n == 1:
-		sig = r >= 2*driftOnRate // provisional, and only when it makes bids earlier
+		sig = unsteady && r >= 2*driftOnRate // provisional, and only when it makes bids earlier
 	default:
 		a, b := g[n-2], g[n-1] // the two most recent pairs on the line
-		sig = a >= driftOnRate && b >= driftOnRate || a <= -driftOnRate && b <= -driftOnRate
+		sig = unsteady && (a >= driftOnRate && b >= driftOnRate || a <= -driftOnRate && b <= -driftOnRate)
 		if !sig && n >= 4 && math.Abs(r) >= driftMinRate {
 			dev := make([]float64, n)
 			for i, x := range g {
