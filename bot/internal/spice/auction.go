@@ -235,6 +235,7 @@ func (s *Spice) auctionView(o *core.Obs, ix *index) auctionView {
 	v.need = maxStores(o) - len(ix.owned)
 	// Chances left besides the round at hand: stores to come plus the other rounds open now.
 	v.desperate = v.holding == 0 && v.toCome+len(o.Open)-1 <= s.p.DNQSafetyRounds
+	v.desperate = s.guardDesperate(o, &v) // card #49 rule 1
 	return v
 }
 
@@ -275,6 +276,7 @@ func (s *Spice) bidCap(o *core.Obs, ix *index, v *auctionView, r *core.Round) in
 		}
 		cap = math.Min(cap, budget)
 	}
+	cap = s.guardCap(o, ix, v, r, st, cap) // card #49 rule 3
 	if v.ri.known {
 		// Nobody can bid more than its cash: one credit above the richest rival with a free slot always wins.
 		cap = math.Min(cap, float64(v.ri.maxCash+1))
@@ -359,6 +361,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		return nil, 0
 	}
 	v := s.auctionView(o, ix)
+	s.guardObserve(o, ix, &v) // card #49 rule 3
 	if v.holding >= maxStores(o) {
 		return nil, 0
 	}
@@ -402,7 +405,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			break
 		}
 		c.cap = s.bidCap(o, ix, &plan, &c.r)
-		if c.cap < effectiveBase(o, &c.r, s.bids[c.r.ID]) {
+		if c.cap < effectiveBase(o, &c.r, s.bids[c.r.ID]) || s.guardVeto(o, &plan, &c.r, c.val) { // card #49 rule 2
 			continue
 		}
 		cands = append(cands, c)
@@ -449,7 +452,8 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			late = r.EndsAtMs == 0 || now >= fire || b.lowHits > 0
 		}
 		early := !late && s.p.EarlyBidFrac > 0 && !b.early
-		if !late && !early {
+		safe := !late && !early && s.guardFailsafe(o, &v, &r) // card #49 rule 1 failsafe
+		if !late && !early && !safe {
 			setWake(fire)
 			continue
 		}
@@ -465,12 +469,16 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		switch {
 		case v.ri.known && v.ri.slots == 0:
 			amount = base // nobody else can buy
+		case safe:
+			amount = base // card #49 rule 1 failsafe: the minimum, at once
 		case early:
 			amount = maxInt64(base, int64(s.p.EarlyBidFrac*float64(c.cap)))
 		case v.desperate:
 			amount = c.cap // never leave room between our desperate bid and our cap for a late sniper
 		case b.lowHits >= 2:
 			amount = c.cap // final recovery shot after repeated BID_TOO_LOW
+		default:
+			amount = s.guardAmount(o, ix, &v, &r, c.cap, amount) // card #49 rule 3
 		}
 		if amount > c.cap {
 			amount = c.cap
@@ -484,6 +492,9 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		if early {
 			b.early = true
 			setWake(fire)
+		}
+		if safe {
+			setWake(fire) // outbid later: the normal snipe still comes
 		}
 		if s.p.SnipeFailsafeN > 0 && s.snipeMisses >= s.p.SnipeFailsafeN {
 			s.rep["snipe_failsafe"]++

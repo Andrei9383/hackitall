@@ -60,6 +60,42 @@ type Params struct {
 	// Consecutive late snipe misses (ROUND_EXPIRED / unrecoverable BID_TOO_LOW) before widening lead; 0 = off.
 	SnipeFailsafeN int `json:"snipeFailsafeN"`
 
+	// ---- auction guard (card #49, auction_guard.go): every rule is off by default ----
+
+	// Rule 1: panic only when the stores left could all go to rivals' free slots: with no store, stay calm
+	// while (stores left - rivals' free slots) >= GuardSlotMargin.
+	GuardSlotPanic  bool `json:"guardSlotPanic"`
+	GuardSlotMargin int  `json:"guardSlotMargin"`
+	// Rule 1 failsafe: with no store and at most this many other rounds left, bid the minimum at once on a
+	// round nobody has bid on (0 = off).
+	GuardFailsafeRounds int `json:"guardFailsafeRounds"`
+	// Rule 2: do not buy a store outside the best (free slots) of what is still for sale (within GuardWantTol of
+	// the k-th best) while the slots can still be filled later. GuardDisciplineSlack = slots we may leave at risk
+	// (0: only when the leftovers can fill every slot; never at the risk of ending with no store).
+	GuardDiscipline      bool    `json:"guardDiscipline"`
+	GuardWantTol         float64 `json:"guardWantTol"`
+	GuardDisciplineSlack int     `json:"guardDisciplineSlack"`
+	// Rule 3: predict the top rival bid from the bid standing on the store and each rival's highest bid on stores
+	// of comparable quality; for a wanted store raise the cap to (1 + GuardMu) x that, at most GuardAlphaMax x V
+	// and the budget, and bid at least that much.
+	GuardRoomPrice bool    `json:"guardRoomPrice"`
+	GuardMu        float64 `json:"guardMu"`
+	GuardAlphaMax  float64 `json:"guardAlphaMax"`
+	// Rule 3: a store is comparable when its expected customers are within this factor (1+x) of the store's.
+	GuardCompTol float64 `json:"guardCompTol"`
+	// Rules 2 and 3: "the best still for sale" leaves out the stores to come that a rival with a free slot has
+	// shown (on comparable stores, within its cash) it would outbid us on.
+	GuardReach bool `json:"guardReach"`
+	// Rule 2, round 3 of card #49 (each 0/false = as before):
+	// GuardHeldStrict: with a store held, veto only on the strict guarantee (stores no rival can take even if
+	// this one goes unsold >= our free slots; no slack, no cash argument): the second slot is never put at risk.
+	GuardHeldStrict bool `json:"guardHeldStrict"`
+	// GuardEndReserve: with no store, no veto in the last max(DNQSafetyRounds, GuardFailsafeRounds) +
+	// GuardEndReserve rounds, so that many rounds are bid at the normal cap before #47's desperate window.
+	GuardEndReserve int `json:"guardEndReserve"`
+	// GuardLossLimit: no veto at all once this many wanted rounds that we bid on went to a rival.
+	GuardLossLimit int `json:"guardLossLimit"`
+
 	// ---- pricing ----
 
 	// Weight of the reputation discount (0 = monopoly price, 1 = the formula of strategy.md 4.3).
@@ -182,6 +218,21 @@ func DefaultParams() Params {
 		SnipeRTTMult:         1.5,
 		SnipeFailsafeN:       2,
 
+		GuardSlotPanic:       true,
+		GuardSlotMargin:      2,
+		GuardFailsafeRounds:  3,
+		GuardDiscipline:      false,
+		GuardWantTol:         0.1,
+		GuardDisciplineSlack: 0,
+		GuardRoomPrice:       true,
+		GuardMu:              0.1,
+		GuardAlphaMax:        0.8,
+		GuardCompTol:         0.25,
+		GuardReach:           false,
+		GuardHeldStrict:      false,
+		GuardEndReserve:      0,
+		GuardLossLimit:       0,
+
 		RepWeight:       1,
 		RepHorizonCap:   200,
 		RepHorizonGame:  0.5,
@@ -251,7 +302,10 @@ func (p Params) validate() error {
 		p.FreeSlack >= 1, p.TrancheQty < 1, p.MaxQueueCancels < 0, p.AvoidTicks < 0,
 		p.FreeCancelPct < 0, p.FreeCancelPct > 100,
 		p.AuctionRefTicks < 0, p.OverlapDiscount < 0, p.OverlapDiscount > 1.5,
-		p.MonopolyBonus < 0, p.MonopolyBonus > 1, p.SnipeRTTMult < 0, p.SnipeFailsafeN < 0:
+		p.MonopolyBonus < 0, p.MonopolyBonus > 1, p.SnipeRTTMult < 0, p.SnipeFailsafeN < 0,
+		p.GuardSlotMargin < 1, p.GuardFailsafeRounds < 0, p.GuardWantTol < 0, p.GuardWantTol >= 1,
+		p.GuardDisciplineSlack < 0, p.GuardMu < 0, p.GuardAlphaMax < 0, p.GuardCompTol < 0,
+		p.GuardEndReserve < 0, p.GuardLossLimit < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil
