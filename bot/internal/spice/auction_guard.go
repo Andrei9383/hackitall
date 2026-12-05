@@ -44,6 +44,8 @@ type guard struct {
 	losses int            // wanted rounds we bid on that went to a rival
 
 	v2 *v2room // card #60 (auction v2): what the room pays per customer, our win rate
+
+	top1 map[int64]int64 // card #148: round -> our decisive bid while the top-1 gate was on (report only)
 }
 
 func (s *Spice) guardState() *guard {
@@ -687,6 +689,12 @@ func (s *Spice) v2Cap(o *core.Obs, ix *index, v *auctionView, r *core.Round, st 
 // v2Worth: what store st is worth to us now (H x pi minus the displaced alternative's surplus), and the cash
 // we may spend on it while still filling the other slots.
 func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) (worth, avail float64) {
+	worth, avail, _ = s.v2WorthGate(o, ix, v, st)
+	return worth, avail
+}
+
+// v2WorthGate is v2Worth, plus whether card #148's top-1 gate is on for st (always false with Top1Frac 0).
+func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Store) (worth, avail float64, top1 bool) {
 	H := s.v2Horizon(o)
 	piNow := s.v2Pi(ix, v, st)
 	left, F, ok := guardSlots(o, v)
@@ -865,6 +873,17 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 		}
 		frac, applySlotCap = s.domSlot(st, piNow, best, second, frac, applySlotCap)
 	}
+	if !slotEnd && s.top1Applies(o, ix, v) { // card #148
+		altPi, altPrice := make([]float64, len(alts)), make([]float64, len(alts))
+		for i, a := range alts {
+			altPi[i], altPrice[i] = a.pi, a.price
+		}
+		e := s.top1Gate(o, v, piNow, altPi, altPrice, free)
+		s.top1Mark(st, e)
+		if top1 = e.on(); top1 && applySlotCap && s.p.Top1Frac > frac {
+			frac = s.p.Top1Frac
+		}
+	}
 	if applySlotCap {
 		// When we still need another store, keep at least (1 - FirstStoreBudgetFrac) of spendable cash.
 		slotCap := frac * float64(free-int64(v.holding+k)*v.wc)
@@ -872,7 +891,7 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 			avail = slotCap
 		}
 	}
-	return worth, avail
+	return worth, avail, top1
 }
 
 // normCDF is the standard normal distribution function.

@@ -433,6 +433,23 @@ type Params struct {
 	// our first bid).
 	DomFirstLeadMs int64 `json:"domFirstLeadMs"`
 
+	// ---- card #148: top1SealedCap (auction_top1.go); Top1Frac 0 = off (the auction is the base's, bit for bit) ----
+
+	// Top1Frac > 0: holding no store with two slots, on the best unsold store, when it stands out (pi_1/pi_3 >=
+	// Top1Standout), an acceptable second store (pi >= Top1AccFrac x pi_3) is predicted at <= Top1Slot2Frac x
+	// (free - 2 wc), and the room is hot (>= Top1HeatK distinct rivals, +1 in rooms of >= 15 houses, won or led a
+	// round at >= Top1HeatFrac x the starting cash, and >= 2 rivals with a free slot hold >= Top1HeatCash x it):
+	// v2Worth's slot-cap share for it rises to Top1Frac and the decisive bid is at least min(cap, Top1FloorFrac x
+	// the starting cash). On-values (team/reports/trial/top1.md): top1Frac 0.835, the others as below.
+	Top1Frac      float64 `json:"top1Frac"`
+	Top1FloorFrac float64 `json:"top1FloorFrac"`
+	Top1Standout  float64 `json:"top1Standout"`
+	Top1Slot2Frac float64 `json:"top1Slot2Frac"`
+	Top1AccFrac   float64 `json:"top1AccFrac"`
+	Top1HeatFrac  float64 `json:"top1HeatFrac"`
+	Top1HeatCash  float64 `json:"top1HeatCash"`
+	Top1HeatK     int     `json:"top1HeatK"`
+
 	// ---- premium only where priority pays (card #101) ----
 
 	// PremSwitch: a map-level switch read at the first supply call: on a map where supply is the binding
@@ -622,6 +639,15 @@ func DefaultParams() Params {
 		DomFullBid:     true,
 		DomFirstLeadMs: 700,
 
+		Top1Frac:      0, // card #148: off by default (a between-round switch: --set top1Frac=0.835)
+		Top1FloorFrac: 0.72,
+		Top1Standout:  1.25,
+		Top1Slot2Frac: 0.17,
+		Top1AccFrac:   0.5,
+		Top1HeatFrac:  0.48,
+		Top1HeatCash:  0.55,
+		Top1HeatK:     2,
+
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
 		DumpShieldMaxRun: 4,
@@ -671,6 +697,10 @@ func (p Params) validate() error {
 		p.DomLiftMax < 0, p.DomLiftMax > 1, math.IsNaN(p.DomLiftMax), p.DomRatioLo < 1, math.IsNaN(p.DomRatioLo),
 		p.DomRatioHi < p.DomRatioLo, math.IsNaN(p.DomRatioHi), p.DomKeepRatio < 0, math.IsNaN(p.DomKeepRatio),
 		p.DomKeepRatio > 0 && p.DomKeepRatio < 1, p.DomFirstLeadMs < 0, p.DomFirstLeadMs > 5000,
+		!(p.Top1Frac >= 0 && p.Top1Frac <= 1), !(p.Top1FloorFrac >= 0 && p.Top1FloorFrac <= 1),
+		!(p.Top1Standout >= 1), !(p.Top1Slot2Frac >= 0 && p.Top1Slot2Frac <= 1),
+		!(p.Top1AccFrac >= 0 && p.Top1AccFrac <= 1), !(p.Top1HeatFrac >= 0 && p.Top1HeatFrac <= 1),
+		!(p.Top1HeatCash >= 0 && p.Top1HeatCash <= 1), p.Top1HeatK < 0,
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
