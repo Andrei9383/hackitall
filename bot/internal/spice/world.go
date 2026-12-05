@@ -40,7 +40,7 @@ func (m *model) fulfillReward() float64 {
 	if m.rewardScale > 0 {
 		return m.rewardScale
 	}
-	return core.DefFulfillReward
+	return prior(m.p.RewardScalePrior, core.DefFulfillReward)
 }
 
 // stockoutPen is stockoutPenaltyScale: measured, else the default.
@@ -48,11 +48,13 @@ func (m *model) stockoutPen() float64 {
 	if m.penScale > 0 {
 		return m.penScale
 	}
-	return core.DefStockoutPenalty
+	return prior(m.p.PenScalePrior, core.DefStockoutPenalty)
 }
 
 // ratingDeltaScale is the price term's scale (not calibrated: the default).
-func (m *model) ratingDeltaScale() float64 { return core.DefRatingDeltaScale }
+func (m *model) ratingDeltaScale() float64 {
+	return prior(m.p.DeltaScalePrior, core.DefRatingDeltaScale)
+}
 
 // fulDelta is the fulfillment term of the rating change with the calibrated scales.
 func (m *model) fulDelta(willing, sold int) float64 {
@@ -62,7 +64,7 @@ func (m *model) fulDelta(willing, sold int) float64 {
 // observePublic digests the public part of a completed tick: rating scales and rivals' prices. It must run
 // once per tick, before our own stores are observed (they use the scales).
 func (m *model) observePublic(ix *index) {
-	if !m.p.PublicCalibrate {
+	if !m.p.PublicCalibrate && !m.p.ScaleCalibrate && !m.p.RewardCalibrate {
 		return
 	}
 	if m.pub == nil {
@@ -71,7 +73,9 @@ func (m *model) observePublic(ix *index) {
 	ps, o := m.pub, ix.o
 	if o.Phase == core.Playing && ps.prevTick >= 0 && o.Tick == ps.prevTick+1 {
 		m.calibrateScales(ix)
-		m.inferRivalPrices(ix)
+		if m.p.PublicCalibrate { // ScaleCalibrate alone (card #83): the scales only
+			m.inferRivalPrices(ix)
+		}
 	}
 	ps.prevTick = o.Tick
 	for k := range ps.prevRating {
@@ -130,6 +134,9 @@ func (m *model) calibrateScales(ix *index) {
 	}
 	if v, n := modeOf(ps.penSamples); n >= 1 && v > 0 && v <= 1 && (n >= 2 || len(ps.penSamples) == 1) {
 		m.penScale = v
+	}
+	if m.p.RewardCalibrate && o.Tick >= 2 {
+		m.rewardFromLoneSellers(ix) // card #83 (learn.go)
 	}
 	if v, n := modeOf(ps.rewardSamples); n >= 3 && v > 0 && v <= 1 {
 		m.rewardScale = v
