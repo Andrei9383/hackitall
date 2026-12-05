@@ -60,6 +60,21 @@ Lab runs #5226-#5231 (the original games of 3b; 6 rooms control / allin / whale 
 | finals40 | 8,366 | 14.2k-16.0k (mirror 27.8k) | 0 / 96 | 0 |
 | likely | 9,360 | 16.2k-20.8k | 0 / 96 | 0 |
 
+**Rival rooms (covaliu, covaliu without token bids, gta67; zoo ports #75/#76, 4 copies each in the gauntlet field).**
+Plain spice, seeds 80000-80063, finals40 + likely, T = 200 and 500 (gauntlet #6111-#6114, cash summary
+`team/reports/2026-12-05-working-capital-cash.py`), and the same games through the harness for wc (#6115/#6116, T = 200;
+the auction does not depend on T, the hidden game length gives identical cash at T = 500):
+
+| room (128 games: 64 finals40 + 64 likely) | min cash | median finals40 / likely | cash / (2 x wc): min, median | exactly 2 x wc | < 2k | panic | DNQ | one-store |
+|---|---|---|---|---|---|---|---|---|
+| control | 8,314 | 14.6k / 16.7k | 1.00, 1.00 | 90 | 0 | 0 | 0 | 0 |
+| covaliu | 8,366 | 16.1k / 19.1k | 1.00, 1.00 | 70 | 0 | 0 | 0 | 0 |
+| covaliu@covaliu-notoken.json | 8,366 | 22.4k / 15.8k | 1.00, 1.03 | 64 | 0 | 0 | 0 | 5 (likely) |
+| gta67 | 8,314 | 14.6k / 18.1k | 1.00, 1.00 | 89 | 0 | 0 | 0 | 0 |
+
+No game ends below 2 x wc, none below 5k; the panic never fires. The 5 one-store games (covaliu without token bids,
+likely maps) keep 2 x wc too: the second slot was held and never filled (the known #61 cost), not a cash problem.
+
 ### 3b. Forced-cash replay (the covaliu experiment, done on spice)
 
 `TestCashCliff` (`bot/internal/spice/cashcliff_test.go`, runs only with `SPICE_CASHCLIFF=1`) plays a league game,
