@@ -1,5 +1,5 @@
 """Card #125 (copy of team/reports/113/identity_check.py): at the server's default settings (100k starting cash,
-2 stores per house) card/125 plays exactly like main, with spice's defaults (lowCashRef 100000 and slotReserveCap on)
+2 stores per house) card/125 plays exactly like main, with spice's defaults (lowCashRef 100000, slotEndRounds 5)
 and with the ladder-sq-v2 preset; with 22k starting cash or 3 stores per house it does not (the fix is live).
 
     python3 team/reports/125/identity_check.py [--base REF] [--games 32] [--seed 125500] [--ticks 500] \
