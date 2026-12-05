@@ -18,7 +18,7 @@ func TestLadderDefaultsOff(t *testing.T) {
 	if off := parseFile(t, "../../params/ladder-off.json"); off != p {
 		t.Fatal("ladder-off.json is not the defaults")
 	}
-	for _, bad := range []string{`{"ladderPrice": 3}`, `{"ladderPrice": -1}`, `{"rivalCond": 5}`, `{"ladderOrders": -1}`} {
+	for _, bad := range []string{`{"ladderPrice": 3}`, `{"ladderPrice": -1}`, `{"rivalCond": 6}`, `{"ladderOrders": -1}`} {
 		if _, err := ParseParams([]byte(bad)); err == nil {
 			t.Errorf("%s must be refused", bad)
 		}
@@ -164,5 +164,28 @@ func TestLadderProbeChangesNothing(t *testing.T) {
 	}
 	if a, b := play(false), play(true); !reflect.DeepEqual(a, b) {
 		t.Fatalf("probe changed the bids: %v vs %v", a, b)
+	}
+}
+
+func TestFitPhase(t *testing.T) {
+	// y = 2 + 0.8 x - 1.5 p exactly.
+	var x, p, y []float64
+	for i := 0; i < 12; i++ {
+		xi, pi := 4+0.3*float64(i%5), float64(i)/12
+		x, p, y = append(x, xi), append(p, pi), append(y, 2+0.8*xi-1.5*pi)
+	}
+	a, b, c, ok := fitPhase(x, p, y)
+	if !ok || math.Abs(a-2) > 1e-6 || math.Abs(b-0.8) > 1e-6 || math.Abs(c+1.5) > 1e-6 {
+		t.Fatalf("fit: a %.4f b %.4f c %.4f ok %v", a, b, c, ok)
+	}
+	s := mustNew(t, `{"rivalCond": 5, "ladderPrice": 2}`)
+	ld := s.ladderState()
+	for i := 0; i < 8; i++ {
+		ph := float64(i) / 8
+		ld.wins = append(ld.wins, ladderWin{stores: 0, q: 100 + 10*float64(i%3),
+			price: 20_000 * math.Exp(-1.5*ph) * (1 + 0.1*float64(i%3)), cash: 100_000, phase: ph})
+	}
+	if st := ld.stats(); !st.phOK || st.phC > -1 {
+		t.Fatalf("phase effect not found: %+v", st)
 	}
 }

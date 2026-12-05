@@ -294,7 +294,8 @@ type Params struct {
 	// RivalCond: 0 = auction v2's rival bid; 1 = conditioned on the rival's store count; 2 = the room's top bid
 	// fitted on customers (log-log), the same for every rival; 3 = a share of the rival's cash (the room's median
 	// share for winners with its store count); 4 = inflation: the room's price per customer x rivals' cash / the
-	// customers still for sale, calibrated on the rounds closed.
+	// customers still for sale, calibrated on the rounds closed; 5 = the room's top bid fitted on customers and on the
+	// share of rivals owning a store (log-log + phase), which rises along the ladder walk.
 	RivalCond int `json:"rivalCond"`
 }
 
@@ -449,7 +450,7 @@ func (p Params) validate() error {
 		p.WinProbPrior <= 0, p.WinProbPrior > 1,
 		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1,
 		p.RivalDrainWeight < 0, p.RivalDrainWeight > 1, math.IsNaN(p.RivalDrainWeight),
-		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 4:
+		p.LadderPrice < 0, p.LadderPrice > 2, p.LadderOrders < 0, p.RivalCond < 0, p.RivalCond > 5:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil
