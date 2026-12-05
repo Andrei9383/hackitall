@@ -64,7 +64,7 @@ func TestFinalsRooms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rooms) != 8*2*3 { // 8 opponent mixes (incl. the covaliu, gta67 and gta67 v2 rivals) x 2 presets x 3 game lengths
+	if len(rooms) != 7*2*3 { // 7 opponent mixes (incl. the covaliu and gta67 rivals) x 2 presets x 3 game lengths
 		t.Fatalf("%d rooms", len(rooms))
 	}
 	train, err := makeEpisodes(rooms, 120, 7, 600, false, 4)
@@ -124,7 +124,7 @@ func TestHoldoutStrategiesFromLineups(t *testing.T) {
 			t.Fatalf("%s still has it: %s", r.Name, r.Lineup)
 		}
 	}
-	if len(rooms) != 48 { // every room keeps other houses
+	if len(rooms) != 42 { // every room keeps other houses
 		t.Fatalf("%d rooms", len(rooms))
 	}
 }
