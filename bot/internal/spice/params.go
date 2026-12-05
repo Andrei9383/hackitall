@@ -460,6 +460,9 @@ type Params struct {
 	// unless a better store still to come is affordable (priced as v2Worth prices alternatives, within cash minus
 	// working capital for every store): the last slot is never left empty for a store we cannot pay.
 	Slot2Fill bool `json:"slot2Fill"`
+	// Slot2FillWC > 0: only while that budget is at most Slot2FillWC working capitals (a poor last slot; with more
+	// cash the predicted prices of the stores to come are too pessimistic and the rule took weak stores early).
+	Slot2FillWC float64 `json:"slot2FillWC"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -601,6 +604,7 @@ func DefaultParams() Params {
 		DumpShieldMaxRun: 4,
 
 		CheapPartnerTol: 0.65,
+		Slot2FillWC:     2,
 	}
 }
 
@@ -649,8 +653,9 @@ func (p Params) validate() error {
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	if p.CheapPartnerFrac < 0 || p.CheapPartnerFrac >= 1 || math.IsNaN(p.CheapPartnerFrac) || // card #135
-		p.CheapPartnerTol < 0 || p.CheapPartnerTol > 1 || math.IsNaN(p.CheapPartnerTol) {
-		return fmt.Errorf("spice params: cheapPartnerFrac must be in [0, 1), cheapPartnerTol in [0, 1]: %+v", p)
+		p.CheapPartnerTol < 0 || p.CheapPartnerTol > 1 || math.IsNaN(p.CheapPartnerTol) ||
+		p.Slot2FillWC < 0 || math.IsNaN(p.Slot2FillWC) {
+		return fmt.Errorf("spice params: cheapPartnerFrac must be in [0, 1), cheapPartnerTol in [0, 1], slot2FillWC >= 0: %+v", p)
 	}
 	return nil
 }

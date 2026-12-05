@@ -26,7 +26,10 @@ import (
 //   the end). With one free slot and no rival standing on the round when we look, the round is wanted at the
 //   minimum bid unless a better store still to come is affordable: priced as v2Worth prices alternatives (the
 //   left-1-F weakest stores still for sale are guaranteed leftovers at the minimum bid, every other one costs the
-//   top rival's predicted bid) within our budget for the slot, cash minus working capital for both stores.
+//   top rival's predicted bid) within our budget for the slot, cash minus working capital for both stores. Only
+//   while that budget is at most Slot2FillWC working capitals: with more cash (after a lifted first store, 20-35k)
+//   the predicted prices were too pessimistic and the rule took weak stores early that the normal rules would
+//   have replaced by better ones later (scrimmage rooms, card #135 report).
 
 // cheapPartnerLimit: L, the most the rule pays.
 func (s *Spice) cheapPartnerLimit(o *core.Obs, v *auctionView) float64 {
@@ -93,6 +96,9 @@ func (s *Spice) slot2FillOK(o *core.Obs, ix *index, v *auctionView, r *core.Roun
 	budget := float64(o.Balance - v.committed - v.wc*int64(v.holding+1))
 	if float64(minValidBid(o, r)) > budget {
 		return false
+	}
+	if s.p.Slot2FillWC > 0 && budget > s.p.Slot2FillWC*float64(v.wc) {
+		return false // cash enough to wait: the normal rules decide
 	}
 	H, pi := s.v2Horizon(o), s.v2Pi(ix, v, st)
 	left, F, ok := guardSlots(o, v)
