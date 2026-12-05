@@ -255,4 +255,12 @@ On crowded someone always bids before it could.
   scarce-map check (`python3 team/reports/97/dnq_scan.py --suite crowded --us spice@<new params>`, ~1 min a room).
 
 ## Commits on card/97
-RESULT_COMMITS
+- ed1e422 live: per-bid timing, bid summary + snipe-margin rule; product from /suppliers; price-write alarm; settings log
+- b1ef12e arena: lock probe (percentiles while the auction runs), last-broadcast timing; brief: worst classification
+- 76dfd65 spice: phantomPriceGuard, stuckQueueGuard (off), bid_desperate/bid_failsafe report keys; gauntlet --set
+- 0c33929 tests pinning E1/E2
+- 9254749 this report, identity check (run at 76dfd65; later commits touch only tests, a live log string and docs), DNQ scan
+
+Lab runs: real engine sim#6490 (smoke), sim#6505-6520; sim A/B league#6561-6565 (stuck), league#6682-6686 (phantom),
+league#6687/6688 (21-room tails). Cancelled/failed by my submission mistakes, no results: sim#6489, league#6556-6560
+(replaced by a same-parameter submission), league#6566/6567 (an ambiguous grid flag).
