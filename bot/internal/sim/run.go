@@ -36,6 +36,9 @@ type Options struct {
 	// houses hitting it at once vary by tens of ms, so which house is first to a round changes every time.
 	JitterMs int64
 	Awards   []Award // if set, no auction: these houses own these stores at these prices
+	// BidLog: every round's result lists every bid attempt that reached it (RoundResult.Log): who, how much,
+	// how many ms before the deadline, and the refusal code. Off by default (it makes --out lines bigger).
+	BidLog bool
 }
 
 // HouseResult is the outcome for one house.
@@ -85,11 +88,20 @@ type StoreResult struct {
 
 // RoundResult is one auction round.
 type RoundResult struct {
-	Store  string `json:"store"`
-	Zones  int    `json:"zones"`
-	Winner string `json:"winner,omitempty"`
-	Price  int64  `json:"price"`
-	Bids   int    `json:"bids"`
+	Store  string   `json:"store"`
+	Zones  int      `json:"zones"`
+	Winner string   `json:"winner,omitempty"`
+	Price  int64    `json:"price"`
+	Bids   int      `json:"bids"`
+	Log    []BidLog `json:"log,omitempty"` // Options.BidLog
+}
+
+// BidLog is one bid attempt on a round, in arrival order (Options.BidLog).
+type BidLog struct {
+	House  string `json:"h"`
+	Amount int64  `json:"a"`
+	LeftMs int64  `json:"left"`           // ms before the round's deadline when the server handled it
+	Code   string `json:"code,omitempty"` // empty: accepted
 }
 
 // TickTrace is the state after one tick (houses and stores in input / map order).
@@ -217,6 +229,7 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 		g.phase = core.Auction
 		rn.au = newAuction(g, rng)
 		rn.au.openDelay = func() int64 { return between(openDelayMinMs, openDelayMaxMs) }
+		rn.au.logBids = opt.BidLog
 		rn.au.poll(g, rn.now) // opens the first round or batch
 		rn.push(event{at: rn.now + rn.au.opened + between(snapDelayMinMs, snapDelayMaxMs), kind: evBroadcast, gen: 1})
 		rn.push(event{at: rn.now + cfg.AuctionPollIntervalMs, kind: evPoll})
@@ -639,6 +652,9 @@ func (rn *runner) result(m core.MapDef) *Result {
 			rr := RoundResult{Store: g.stores[r.store].name, Zones: len(g.stores[r.store].zones), Price: r.paid, Bids: len(r.bids)}
 			if r.winner >= 0 {
 				rr.Winner = g.houses[r.winner].name
+			}
+			for _, a := range r.log {
+				rr.Log = append(rr.Log, BidLog{House: g.houses[a.house].name, Amount: a.amount, LeftMs: r.end - a.at, Code: a.code})
 			}
 			res.Rounds = append(res.Rounds, rr)
 		}

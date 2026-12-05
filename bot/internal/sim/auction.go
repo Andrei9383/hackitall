@@ -19,14 +19,23 @@ type bid struct {
 	at     int64
 }
 
+// attempt is one bid that reached an open round (Options.BidLog), accepted or refused (Code).
+type attempt struct {
+	house  int
+	amount int64
+	at     int64
+	code   string
+}
+
 type round struct {
 	id         int64
 	store      int
 	batch      int
 	status     int
 	start, end int64
-	bids       []bid // each accepted bid is higher than the one before
-	winner     int   // house index, -1
+	bids       []bid     // each accepted bid is higher than the one before
+	log        []attempt // with Options.BidLog: every attempt that reached the round, accepted or not
+	winner     int       // house index, -1
 	paid       int64
 	outcome    string
 }
@@ -41,6 +50,7 @@ type auction struct {
 	// the poll after its deadline (2.25 s per 2 s round on the real server). nil = 0.
 	openDelay func() int64
 	opened    int64 // the open delay of the last poll that opened rounds, -1 if it opened none
+	logBids   bool  // Options.BidLog: keep every attempt on a round (RoundResult.Log)
 }
 
 // newAuction creates the rounds. SEQUENTIAL: the server iterates a hash set of stores, so the order is
@@ -113,6 +123,16 @@ func (r *round) high() (bid, bool) {
 
 // bid mirrors AuctionService.placeBid; the cooldown is consumed by every attempt that gets that far.
 func (au *auction) bid(g *game, h *house, a core.Action, now int64) core.Result {
+	res := au.placeBid(g, h, a, now)
+	if au.logBids && res.Code != "RATE_LIMITED" {
+		if r := au.find(a.Round); r != nil && r.status == rOpen {
+			r.log = append(r.log, attempt{house: h.idx, amount: a.Amount, at: now, code: res.Code})
+		}
+	}
+	return res
+}
+
+func (au *auction) placeBid(g *game, h *house, a core.Action, now int64) core.Result {
 	res := core.Result{Action: a}
 	fail := func(code string) core.Result {
 		res.Code = code
