@@ -52,7 +52,7 @@ const (
 	maxHeaderBytes = 64 << 10
 )
 
-var errRedirect = errors.New("redirect refused: the scout never follows a redirect")
+var errRedirect = errors.New("redirect refused: never followed")
 
 // newHTTPClient: no redirects (a redirect would carry X-Api-Key to wherever the host points, our tailnet
 // included), no proxy from the environment, bounded headers and timeouts.
@@ -87,6 +87,26 @@ func checkBase(raw string) (string, error) {
 
 // allowedPath: the only requests the scout ever sends (the game API). Ids are numbers we format ourselves.
 var allowedPath = regexp.MustCompile(`^/(game/state|suppliers|leaderboard|teams/me|stream|auction/bid|contracts|contracts/\d+|stores/\d+|stores/\d+/pricing|admin/supplier-links)$`)
+
+// allowedWrite: the only writes (card #126 adds the method to the whitelist): a bid, a contract, a cancel, a
+// price, and the display name (LOBBY only). Everything else is a GET.
+var allowedWrite = map[string]*regexp.Regexp{
+	http.MethodPost:   regexp.MustCompile(`^/(auction/bid|contracts)$`),
+	http.MethodDelete: regexp.MustCompile(`^/contracts/\d+$`),
+	http.MethodPut:    regexp.MustCompile(`^/(stores/\d+/pricing|teams/me)$`),
+}
+
+// allowed: a game API path with a method the game API takes there.
+func allowed(method, path string) bool {
+	if !allowedPath.MatchString(path) {
+		return false
+	}
+	if method == http.MethodGet {
+		return true
+	}
+	re, ok := allowedWrite[method]
+	return ok && re.MatchString(path)
+}
 
 func newAPI(base, key, admin string, maxRPS float64, rec *scoutlog.Writer) *api {
 	gap := time.Duration(float64(time.Second) / maxRPS)
@@ -126,8 +146,8 @@ func (a *api) pace(ctx context.Context) error {
 // call sends one request and records it (kind "rest" for reads, "act" for writes). It returns the status
 // (0 = transport error), the body, and the transport error.
 func (a *api) call(ctx context.Context, method, path string, body any, note string) (int, []byte, error) {
-	if !allowedPath.MatchString(path) {
-		return 0, nil, fmt.Errorf("refused: %q is not a game API path", path)
+	if !allowed(method, path) {
+		return 0, nil, fmt.Errorf("refused: %s %q is not a game API request", method, path)
 	}
 	if err := a.pace(ctx); err != nil {
 		return 0, nil, err
