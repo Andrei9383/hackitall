@@ -79,5 +79,14 @@
   "trancheQty": 80,
   "maxQueueCancels": 2,
   "endOverrun": true,
-  "freeCancelPct": 5
+  "freeCancelPct": 5,
+
+  "overflowSizing": true,
+  "activeOverflowCancel": false,
+  "tick0PenProbe": true,
+  "freedSlotRenew": false,
+  "freedSlotPLose": 0.08,
+  "exactQueueCancel": true,
+  "softEndgame": true,
+  "queuedVisibility": true
 }

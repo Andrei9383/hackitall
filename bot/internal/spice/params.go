@@ -210,6 +210,33 @@ type Params struct {
 	// When the measured penalty is at most FreeCancelPct, a queued contract costs (almost) nothing to cancel:
 	// a missed one is cancelled at once and offers carry no busy premium or escalation (queueing is free).
 	FreeCancelPct int `json:"freeCancelPct"`
+
+	// ---- supply leaks (card #56) ----
+
+	// OverflowSizing: size the lasting flow on the realized sales (qLo, no permanent SupplyMargin on long
+	// contracts), close the gap to a shelf-capped buffer symmetrically with short top-ups, and never sign a
+	// contract whose projected shelf trajectory overflows (pricing also looks 3 ticks ahead).
+	OverflowSizing bool `json:"overflowSizing"`
+	// ActiveOverflowCancel: with a full shelf and a persistent active surplus, cancel the smallest overflowing
+	// tranche when the units it would destroy are worth more than the penalty (one per store per tick).
+	ActiveOverflowCancel bool `json:"activeOverflowCancel"`
+	// Tick0PenProbe: at tick 0 sign one tiny 2-tick contract and cancel it at once: its refund measures the
+	// cancel penalty before any real cancel decision (and caps tick-0/1 commitments when it is high).
+	Tick0PenProbe bool `json:"tick0PenProbe"`
+	// FreedSlotRenew: when the cheap drill of an expiring contract is full, renew on the capacity its own
+	// endTick-1 cancel frees (same call) instead of overlapping on a dearer drill, when the shelf covers the gap.
+	FreedSlotRenew bool `json:"freedSlotRenew"`
+	// FreedSlotPLose: prior chance that the freed slot is taken by someone queued there (learned upward).
+	FreedSlotPLose float64 `json:"freedSlotPLose"`
+	// ExactQueueCancel: cancel a queued contract once the ticks it has waited exceed penalty x duration
+	// (from then on re-signing elsewhere beats any late activation).
+	ExactQueueCancel bool `json:"exactQueueCancel"`
+	// SoftEndgame: with the game length hidden, truncate contracts (and drop the buffer) at the length the
+	// duration cap implies, until the game outlives it.
+	SoftEndgame bool `json:"softEndgame"`
+	// QueuedVisibility: when the game exposes the demand queued at each drill, a drill with a queue is
+	// contested (busy premium) and its queued units are not counted as free capacity.
+	QueuedVisibility bool `json:"queuedVisibility"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -301,6 +328,15 @@ func DefaultParams() Params {
 		MaxQueueCancels:    2,
 		EndOverrun:         true,
 		FreeCancelPct:      5,
+
+		OverflowSizing:       true,
+		ActiveOverflowCancel: false,
+		Tick0PenProbe:        true,
+		FreedSlotRenew:       false,
+		FreedSlotPLose:       0.08,
+		ExactQueueCancel:     true,
+		SoftEndgame:          true,
+		QueuedVisibility:     true,
 	}
 }
 
@@ -334,7 +370,8 @@ func (p Params) validate() error {
 		p.GuardDisciplineSlack < 0, p.GuardMu < 0, p.GuardAlphaMax < 0, p.GuardCompTol < 0,
 		p.GuardEndReserve < 0, p.GuardLossLimit < 0,
 		p.HiddenTargetMs < 0, p.HiddenTargetMs > 2000, p.AuctionHorizon <= 0, p.SealedBidSigma <= 0,
-		p.WinProbPrior <= 0, p.WinProbPrior > 1:
+		p.WinProbPrior <= 0, p.WinProbPrior > 1,
+		p.FreedSlotPLose < 0, p.FreedSlotPLose > 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	return nil

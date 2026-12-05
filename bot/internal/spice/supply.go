@@ -32,6 +32,25 @@ const probeDur = 1_000_000
 
 const probeTag = "probe"
 
+// penProbeTag marks the tiny 2-tick contract signed at tick 0 only to measure the cancel penalty (card #56).
+const penProbeTag = "penprobe"
+
+// isProbe: a contract (or Sign) that is never supply.
+func isProbe(tag string) bool { return tag == probeTag || tag == penProbeTag }
+
+// penProbe is the tick-0 penalty probe: sign a tiny contract, cancel it as soon as its id is known, and read
+// the penalty from the balance change between the cancel and its result (exact in sim and live, where the
+// driver refreshes the balance after a cancel); the calTick window stays the fallback.
+type penProbe struct {
+	sent, done bool
+	cancelTick int64 // -1 = no cancel in flight
+	cancelID   int64
+	direct     bool // nothing else touched the balance since the cancel went out
+	bal, rev   int64
+	revOK      bool
+	info       cancelInfo
+}
+
 type probeState struct {
 	pending  bool
 	attempts int
@@ -63,6 +82,18 @@ type supplyX struct {
 	missSeen map[int64]bool  // contracts whose missed activation was already counted
 
 	queueCancels map[int64][]int64 // store -> ticks of early (not doomed) queued cancels
+
+	// card #56
+	pp           penProbe
+	cancelWhy    map[int64]string // contract -> why it was cancelled (telemetry split)
+	renewHold    map[int64]bool   // contract -> renewed on its own freed slot at endTick-1, not replaced at endTick-2
+	freedTick    int64            // the tick freedCap/freedOffer are valid for
+	freedCap     map[int64]int    // supplier -> capacity our endTick-1 cancels freed this tick
+	freedOffer   map[int64]int64  // supplier -> the offer of the cancelled contract
+	freedTags    map[string]int64 // Sign tag -> supplier, for Signs placed on a freed slot
+	freedSigned  map[int64]int    // supplier -> freed-slot renewals accepted
+	freedLoss    map[int64]int    // supplier -> freed-slot renewals that queued anyway
+	overflowTick map[int64]int64  // store -> tick of its last overflow cancel
 }
 
 // calWindow: what happened between two tick calls.
@@ -92,6 +123,11 @@ func (x *supplyX) init() {
 	x.bump, x.bumpTick, x.avoidN = map[int64]int64{}, map[int64]int64{}, map[int64]int{}
 	x.missSeen = map[int64]bool{}
 	x.queueCancels = map[int64][]int64{}
+	x.pp.cancelTick = -1
+	x.cancelWhy, x.renewHold = map[int64]string{}, map[int64]bool{}
+	x.freedTick, x.freedCap, x.freedOffer = -1, map[int64]int{}, map[int64]int64{}
+	x.freedTags, x.freedSigned, x.freedLoss = map[string]int64{}, map[int64]int{}, map[int64]int{}
+	x.overflowTick = map[int64]int64{}
 }
 
 // live is a contract that will (or may) still deliver.
@@ -125,7 +161,7 @@ func (s *Spice) liveContracts(o *core.Obs) []live {
 		if c.Tag != "" {
 			seen[c.Tag] = true
 		}
-		if s.cancelSent[c.ID] || c.Tag == probeTag {
+		if s.cancelSent[c.ID] || isProbe(c.Tag) {
 			continue
 		}
 		start := c.StartTick
@@ -139,7 +175,7 @@ func (s *Spice) liveContracts(o *core.Obs) []live {
 		// The server's list may already contain them under an unknown tag (after a restart tags are lost):
 		// only add the ones it cannot contain, i.e. when no untagged queued twin exists.
 		for _, a := range s.sent {
-			if seen[a.Tag] || s.twin(o, a) {
+			if seen[a.Tag] || isProbe(a.Tag) || s.twin(o, a) {
 				continue
 			}
 			out = append(out, live{0, a.Supplier, a.Store, a.Qty, a.Price, a.Dur, -1, o.Tick + int64(a.Dur), false})
@@ -174,11 +210,16 @@ func (s *Spice) supply(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 	}
 	s.redo = false
 
+	var pre []core.Action
+	if a, ok := s.penProbeSign(o, ix); ok {
+		pre = []core.Action{a}
+		s.noteSent(o, pre) // its cost is committed before the real contracts are sized
+	}
 	// 1. The duration cap. One probe per tick, three in all; without an answer we use the fallback
 	// duration (a refusal of a real contract also names the cap).
 	if s.m.maxDur(o) == 0 {
 		if s.probe.pending {
-			return nil
+			return pre
 		}
 		if s.probe.attempts < 3 && (s.probe.attempts == 0 || s.probe.tick != o.Tick) {
 			sup := cheapest(o)
@@ -186,7 +227,7 @@ func (s *Spice) supply(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 			acts := []core.Action{{Kind: core.Sign, Supplier: sup.ID, Store: ix.owned[0], Qty: 1,
 				Price: sup.Price, Dur: probeDur, Tag: probeTag}}
 			s.noteSent(o, acts)
-			return acts
+			return append(pre, acts...)
 		}
 	}
 	s.supplyDone = true
@@ -195,7 +236,7 @@ func (s *Spice) supply(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 	acts = append(acts, s.cancels(o, ix, plans)...)
 	acts = append(acts, s.signs(o, ix, plans)...)
 	s.noteSent(o, acts)
-	return acts
+	return append(pre, acts...)
 }
 
 func cheapest(o *core.Obs) *core.Supplier {
@@ -206,6 +247,115 @@ func cheapest(o *core.Obs) *core.Supplier {
 		}
 	}
 	return best
+}
+
+// ---------------------------------------------------------------- tick-0 penalty probe (card #56)
+
+// penProbeSign: at tick 0 (or 1), one tiny 2-tick contract at the cheapest drill's listed price whose
+// cancel measures the penalty: its prepaid cost is at least 200 credits, so one percent of penalty moves the
+// refund by at least 2 credits (each refund rounds by at most one).
+func (s *Spice) penProbeSign(o *core.Obs, ix *index) (core.Action, bool) {
+	x := &s.sx
+	if !s.p.Tick0PenProbe || x.pp.sent || x.penSamples > 0 || o.Tick > 1 || o.Balance <= 5000 || len(ix.owned) == 0 {
+		return core.Action{}, false
+	}
+	x.pp.sent = true
+	sup := cheapest(o)
+	if sup.Price <= 0 {
+		return core.Action{}, false
+	}
+	qty := int((200 + 2*sup.Price - 1) / (2 * sup.Price))
+	if qty < 1 {
+		qty = 1
+	}
+	if sup.Capacity > 0 && qty > sup.Capacity {
+		return core.Action{}, false
+	}
+	s.rep["pen_probe_signs"]++
+	return core.Action{Kind: core.Sign, Supplier: sup.ID, Store: ix.owned[0], Qty: qty, Price: sup.Price, Dur: 2,
+		Tag: penProbeTag}, true
+}
+
+// penProbeCancel cancels the probe contract as soon as the server lists it under its real id (at once in
+// sim; live sees the id with the next contracts event). It remembers the balance to read the refund from.
+func (s *Spice) penProbeCancel(o *core.Obs) []core.Action {
+	x := &s.sx
+	x.init()
+	if !x.pp.sent || x.pp.done || x.pp.cancelTick >= 0 {
+		return nil
+	}
+	for i := range o.Contracts {
+		c := &o.Contracts[i]
+		if c.Tag != penProbeTag || c.ID <= 0 || s.cancelSent[c.ID] || s.cancelTries[c.ID] >= 1 {
+			continue
+		}
+		if o.Tick >= c.EndTick {
+			x.pp.done = true
+			return nil
+		}
+		start := c.StartTick
+		if c.Status != core.Active {
+			start = -1
+		}
+		pp := &x.pp
+		pp.cancelTick, pp.cancelID = o.Tick, c.ID
+		pp.info = cancelInfo{c.Price, c.Qty, c.Duration, start, c.EndTick, o.Tick}
+		pp.direct = x.inflight == 0
+		pp.bal = o.Balance
+		pp.rev, pp.revOK = myRevenue(o)
+		if x.probeTick < 0 {
+			x.probeTick = o.Tick // no endTick-1 bet on the prior while this one is out
+		}
+		s.cancelSent[c.ID] = true
+		s.cancelTries[c.ID]++
+		x.cancelWhy[c.ID] = "penprobe"
+		s.rep["cancel_penprobe"]++
+		return []core.Action{{Kind: core.Cancel, Contract: c.ID, Tag: "penprobe"}}
+	}
+	return nil
+}
+
+// penProbeResult reads the penalty from the probe cancel's result: the balance moved by exactly its refund
+// (plus our revenue if a tick passed). A sample that does not add up is left to the calTick window.
+func (s *Spice) penProbeResult(o *core.Obs, r core.Result) {
+	x := &s.sx
+	x.init()
+	a := r.Action
+	switch {
+	case a.Kind == core.Sign && a.Tag == penProbeTag:
+		if !r.OK {
+			x.pp.done = true
+		}
+	case a.Kind == core.Cancel && x.pp.cancelTick >= 0 && a.Contract == x.pp.cancelID:
+		pp := &x.pp
+		pp.done, pp.cancelTick = true, -1
+		if !r.OK || !pp.direct {
+			return
+		}
+		rev, ok := myRevenue(o)
+		if ok != pp.revOK {
+			return
+		}
+		before := x.penSamples
+		s.calibrate((o.Balance-pp.bal)-(rev-pp.rev), []cancelInfo{pp.info})
+		if x.penSamples > before {
+			s.rep["pen_probe_direct"]++
+			s.rep["pen_probe_tick"] = float64(o.Tick)
+		}
+	}
+}
+
+// cancelBucket is the telemetry split of the cancel penalty.
+func cancelBucket(why string) string {
+	switch why {
+	case "last":
+		return "last"
+	case "queued", "cash":
+		return "queued"
+	case "overflow":
+		return "overflow"
+	}
+	return "probe"
 }
 
 // ---------------------------------------------------------------- penalty calibration
@@ -221,9 +371,13 @@ func (s *Spice) noteSent(o *core.Obs, acts []core.Action) {
 			if a.Tag != probeTag {
 				x.inflightCost += a.Price * int64(a.Qty) * int64(a.Dur)
 			}
+			x.pp.direct = false // a Sign in flight with the probe cancel: the balance mixes both
 		case core.Cancel:
 			x.inflight++
 			x.lastSend = o.Tick
+			if a.Contract != x.pp.cancelID {
+				x.pp.direct = false
+			}
 			for i := range o.Contracts {
 				if c := &o.Contracts[i]; c.ID == a.Contract {
 					start := c.StartTick
@@ -410,6 +564,10 @@ func (s *Spice) offer(o *core.Obs, sp *core.Supplier, pc int64) int64 {
 		// Everyone signs at tick 0: outbid the +0/+1/+2 crowd, but never pay more than the clearing drill.
 		prem = maxInt64(prem, minInt64(s.p.Tick0Premium, pc-sp.Price))
 	}
+	if !free && s.p.QueuedVisibility && sp.Queued > 0 {
+		// The game shows demand queued here: the drill is busy whatever the clearing price says.
+		prem = maxInt64(prem, s.p.BusyPremium)
+	}
 	if !free {
 		prem = maxInt64(prem, x.bump[sp.ID])
 	}
@@ -435,6 +593,9 @@ func (s *Spice) noteMiss(o *core.Obs, c *core.Contract) {
 		return
 	}
 	x.missSeen[c.ID] = true
+	if sup, ok := x.freedTags[c.Tag]; ok && c.Tag != "" {
+		x.freedLoss[sup]++ // a freed-slot renewal that queued: someone was waiting for that slot
+	}
 	var listed int64 = -1
 	for i := range o.Suppliers {
 		if o.Suppliers[i].ID == c.SupplierID {
@@ -485,11 +646,21 @@ func (s *Spice) cancels(o *core.Obs, ix *index, plans map[int64]*plan) []core.Ac
 	repCost := s.m.unitCost(ix)
 	cash := o.Balance - s.p.CashReserve - x.inflightCost
 
-	var acts []core.Action
+	if x.freedTick != o.Tick {
+		x.freedTick = o.Tick
+		for k := range x.freedCap {
+			delete(x.freedCap, k)
+		}
+		for k := range x.freedOffer {
+			delete(x.freedOffer, k)
+		}
+	}
+	acts := s.penProbeCancel(o)
 	cancel := func(c *core.Contract, why string, refund int64) {
 		s.cancelSent[c.ID] = true
 		s.cancelTries[c.ID]++
 		s.cancelPenalty[c.ID] = float64(refund) * float64(s.m.penPct) / math.Max(1, float64(100-s.m.penPct))
+		x.cancelWhy[c.ID] = why
 		s.rep["cancel_"+why]++
 		acts = append(acts, core.Action{Kind: core.Cancel, Contract: c.ID, Tag: why})
 	}
@@ -505,6 +676,8 @@ func (s *Spice) cancels(o *core.Obs, ix *index, plans map[int64]*plan) []core.Ac
 			continue
 		}
 		switch {
+		case c.Tag == penProbeTag:
+			// penProbeCancel's
 		case c.Tag == probeTag:
 			cancel(c, "probe", 0)
 		case c.Status == core.Queued:
@@ -519,6 +692,14 @@ func (s *Spice) cancels(o *core.Obs, ix *index, plans map[int64]*plan) []core.Ac
 			}
 			if o.Tick >= c.EndTick-2 || s.freeCancel() {
 				// Activating next tick it would deliver once at most, for its whole duration: worthless.
+				cancel(c, "queued", refund)
+				continue
+			}
+			// Card #56 (N7): every tick it waits is a paid tick it will never deliver. Once the waste exceeds
+			// what the cancel costs (penalty x duration ticks of price), a re-sign elsewhere beats any late start.
+			if w := o.Tick - submit; s.p.ExactQueueCancel && known && pen < 95 &&
+				float64(w) > float64(pen)/100*float64(c.Duration) {
+				s.rep["queue_exact"]++
 				cancel(c, "queued", refund)
 				continue
 			}
@@ -582,8 +763,74 @@ func (s *Spice) cancels(o *core.Obs, ix *index, plans map[int64]*plan) []core.Ac
 	for _, cd := range last {
 		cancel(cd.c, "last", cd.refund)
 		x.lastCancel[cd.c.StoreID] = o.Tick
+		if s.p.FreedSlotRenew {
+			// The cancel frees its capacity at once (ContractService): a Sign in the same call can take it.
+			x.freedCap[cd.c.SupplierID] += cd.c.Qty
+			x.freedOffer[cd.c.SupplierID] = maxInt64(x.freedOffer[cd.c.SupplierID], cd.c.Price)
+			if x.renewHold[cd.c.ID] {
+				s.rep["freed_renewals"]++
+			}
+		}
+		delete(x.renewHold, cd.c.ID)
+	}
+	if s.p.ActiveOverflowCancel && known {
+		s.overflowCancels(o, ix, plans, pen, cancel) // appends through cancel
 	}
 	return acts
+}
+
+// overflowCancels (card #56): the shelf is (nearly) full and our ACTIVE contracts keep delivering more than
+// the store sells: the surplus is destroyed every tick for the rest of their lives. Cancel the smallest
+// tranche when the units it would destroy are worth more than its penalty, if the next tick stays covered;
+// at most one per store per tick.
+func (s *Spice) overflowCancels(o *core.Obs, ix *index, plans map[int64]*plan, pen int,
+	cancel func(*core.Contract, string, int64)) {
+	x := &s.sx
+	for _, id := range ix.owned {
+		pl := plans[id]
+		if pl == nil || !pl.known || pl.shelf <= 0 || pl.sales <= 0 || x.overflowTick[id] == o.Tick {
+			continue
+		}
+		qHat, _, _ := s.m.demandEst(s.m.track(id), pl)
+		if pl.stock < pl.shelf-int(math.Ceil(qHat)) {
+			continue
+		}
+		af := s.activeFlow(o, id, o.Tick+2)
+		if float64(af) <= qHat*1.05 {
+			continue
+		}
+		e := float64(af) - qHat
+		due := s.dueNext(o, id)
+		var best *core.Contract
+		for i := range o.Contracts {
+			c := &o.Contracts[i]
+			if c.StoreID != id || c.Status != core.Active || s.cancelSent[c.ID] || s.cancelTries[c.ID] >= 1 || isProbe(c.Tag) {
+				continue
+			}
+			lastDel := c.EndTick
+			if s.p.CancelLast && cancelLastPays(c.Duration, pen) {
+				lastDel--
+			}
+			if lastDel-o.Tick < 4 || pl.stock+due-c.Qty < pl.sales {
+				continue
+			}
+			if math.Min(e, float64(c.Qty)) <= (float64(pen)/100+0.02)*float64(c.Qty) {
+				continue
+			}
+			if best == nil || c.Qty < best.Qty {
+				best = c
+			}
+		}
+		if best == nil {
+			continue
+		}
+		refund := core.Refund(best.Price, best.Qty, best.Duration, best.StartTick, best.EndTick, o.Tick, pen)
+		if refund <= 0 {
+			continue
+		}
+		x.overflowTick[id] = o.Tick
+		cancel(best, "overflow", refund)
+	}
 }
 
 // activeFlow: units our ACTIVE contracts deliver to a store at tick t.
@@ -591,7 +838,7 @@ func (s *Spice) activeFlow(o *core.Obs, store int64, t int64) int {
 	n := 0
 	for i := range o.Contracts {
 		c := &o.Contracts[i]
-		if c.StoreID == store && c.Status == core.Active && c.EndTick >= t && !s.cancelSent[c.ID] {
+		if c.StoreID == store && c.Status == core.Active && c.EndTick >= t && !s.cancelSent[c.ID] && !isProbe(c.Tag) {
 			n += c.Qty
 		}
 	}
@@ -619,94 +866,31 @@ type drill struct {
 
 // signs: new contracts for the stores whose flow at tick+2 (the first tick a contract signed now can
 // deliver) is below what we want.
+//
+// Card #56 (OverflowSizing): the lasting flow (long contracts) is sized on qLo, a low estimate of what the
+// store really sells (realized sales, not the plan: cap harvesting and probes sell less), with no permanent
+// margin; the gap to a buffer that always leaves the shelf room for a high tick of deliveries is closed
+// symmetrically by short top-ups (a surplus shrinks the lasting flow instead), and no contract is signed
+// whose projected shelf trajectory overflows.
 func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Action {
+	x := &s.sx
 	lives := s.liveContracts(o)
 	t2 := o.Tick + 2
-	total, known := s.m.totalTicks(o)
-
-	type want struct {
-		id   int64
-		need int // lasting flow to add, units per tick
-		buf  int // one-off buffer top-up, units
-		flow int
-	}
-	var wants []want
-	for _, id := range ix.owned {
-		pl := plans[id]
-		if pl == nil || pl.sales <= 0 {
-			continue
-		}
-		due1, flow2 := 0, 0
-		for i := range lives {
-			l := &lives[i]
-			if l.store != id {
-				continue
-			}
-			if l.start >= 0 && l.end > o.Tick {
-				due1 += l.qty
-			}
-			if !l.missed && s.lastDelivery(l) >= t2 {
-				flow2 += l.qty
-			}
-		}
-		q := float64(pl.sales)
-		stockAfter := float64(pl.stock + due1) // after the next tick's delivery and shopping
-		if pl.shelf > 0 && stockAfter > float64(pl.shelf) {
-			stockAfter = float64(pl.shelf)
-		}
-		stockAfter = math.Max(0, stockAfter-q)
-		buffer := s.p.BufferTicks * q
-		// The lasting flow: expected sales plus a margin, less when the shelf holds far more than the buffer.
-		target := q*(1+s.p.SupplyMargin) - math.Max(0, stockAfter-2*buffer)/s.p.BufferAdjustTicks
-		need := int(math.Ceil(target)) - flow2
-		// The buffer itself comes from one short contract, so it does not become a permanent surplus.
-		buf := int(math.Ceil(buffer - stockAfter))
-		if extra := flow2 + maxInt(need, 0) - pl.sales; extra > 0 {
-			buf -= extra // what the flow at tick+2 already adds beyond sales
-		}
-		if left := total - int(o.Tick); known && left <= 4 {
-			buf = 0 // no buffer for a game that is ending
-		}
-		if !s.p.CancelLast || !cancelLastPays(3, s.m.penPct) {
-			buf = (buf + 1) / 2 // a 3-tick contract delivers twice without the cancel
-		}
-		if buf < s.p.MinTranche {
-			buf = 0
-		}
-		// Never overflow: at tick+2 the deliveries land on the shelf before anyone buys (engine order).
-		if pl.shelf > 0 {
-			room := pl.shelf - int(stockAfter) - flow2 // deliveries land before the shopping
-			if need > room {
-				need = room
-			}
-			if need > 0 {
-				room -= need
-			}
-			if buf > room {
-				buf = room
-			}
-		}
-		tr := s.m.track(id)
-		if flow2 > 0 || pl.stock > 0 {
-			tr.starved = 0
-		}
-		if need < s.p.MinTranche && flow2 > 0 {
-			need = 0
-		}
-		if need <= 0 && buf <= 0 {
-			continue
-		}
-		wants = append(wants, want{id, need, buf, flow2})
-	}
-	if len(wants) == 0 {
-		return nil
-	}
+	total, known := s.endgame(o)
+	pen := s.m.penPct
+	planDur := s.m.planDur(o)
+	freedNow := x.freedTick == o.Tick
 
 	pc := s.clearingPrice(o, ix)
 	drills := make([]drill, 0, len(o.Suppliers))
 	for i := range o.Suppliers {
 		sp := &o.Suppliers[i]
-		drills = append(drills, drill{sp, s.offer(o, sp, pc), sp.Price < pc})
+		off := s.offer(o, sp, pc)
+		if freedNow && x.freedCap[sp.ID] > 0 {
+			off = maxInt64(off, x.freedOffer[sp.ID]) // keep our place on the slot we just freed
+		}
+		contested := sp.Price < pc || (s.p.QueuedVisibility && sp.Queued > 0)
+		drills = append(drills, drill{sp, off, contested})
 	}
 	sort.SliceStable(drills, func(a, b int) bool {
 		da, db := &drills[a], &drills[b]
@@ -723,23 +907,215 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 		return da.sp.ID < db.sp.ID
 	})
 	alloc := map[int64]int{}
+	// usable: the free capacity we may take at a drill: what is visible (less the demand queued ahead of us
+	// when the game shows it, plus what our own cancels freed this tick) minus the pebble margin.
+	usableOf := func(sp *core.Supplier) int {
+		vis := sp.Capacity - sp.Used
+		if s.p.QueuedVisibility && sp.Queued > 0 {
+			vis -= sp.Queued
+		}
+		freed := 0
+		if freedNow {
+			freed = x.freedCap[sp.ID]
+		}
+		free := vis + freed - alloc[sp.ID]
+		return free - int(math.Ceil(s.p.FreeSlack*float64(maxInt(0, free-freed))))
+	}
+
+	type want struct {
+		id       int64
+		need     int // lasting flow to add, units per tick
+		buf      int // buffer top-up (one-off units; per tick over shortDur with OverflowSizing)
+		one      int // OverflowSizing, lean shelf: one-off buffer units from a 3-tick contract
+		flow     int
+		shortDur int
+		qLo, s1  float64 // projection: sales assumed, stock after the next tick
+		mine     []live  // the store's live contracts (and what this call signs for it)
+	}
+	var wants []want
+	for _, id := range ix.owned {
+		pl := plans[id]
+		if pl == nil || pl.sales <= 0 {
+			continue
+		}
+		tr := s.m.track(id)
+		due1 := 0
+		var mine []live
+		for i := range lives {
+			l := &lives[i]
+			if l.store != id {
+				continue
+			}
+			mine = append(mine, *l)
+			if l.start >= 0 && l.end > o.Tick {
+				due1 += l.qty
+			}
+		}
+		q := float64(pl.sales)
+		avail1 := float64(pl.stock + due1) // after the next tick's delivery, before its shopping
+		if pl.shelf > 0 && avail1 > float64(pl.shelf) {
+			avail1 = float64(pl.shelf)
+		}
+
+		// Freed-slot renewal: a contract we cancel at endTick-1 next tick, whose cheap drill is full, is renewed
+		// on its own freed capacity then (zero queue) instead of on a dearer drill now; the shelf covers the gap.
+		holds, qRenew := map[int64]bool{}, 0
+		if s.p.FreedSlotRenew && s.p.CancelLast && s.penKnown() {
+			for i := range mine {
+				l := &mine[i]
+				if l.start < 0 || l.id <= 0 || l.end != o.Tick+2 || l.duration < 3 || !cancelLastPays(l.duration, pen) {
+					continue
+				}
+				if s.freedHold(o, pl, l, drills, usableOf, avail1-q) {
+					holds[l.id] = true
+					x.renewHold[l.id] = true
+					qRenew += l.qty
+					s.rep["freed_holds"]++
+				}
+			}
+		}
+		flow2, flowLong := 0, 0
+		for i := range mine {
+			l := &mine[i]
+			if !l.missed && (s.lastDelivery(l) >= t2 || holds[l.id]) {
+				flow2 += l.qty
+				if planDur <= shortMax || l.duration > shortMax {
+					flowLong += l.qty
+				}
+			}
+		}
+
+		var need, buf, one int
+		var stockAfter float64
+		shortDur := 3
+		qLo := q
+		if s.p.OverflowSizing {
+			qHat, lo, qHi := s.m.demandEst(tr, pl)
+			qLo = lo
+			stockAfter = math.Max(0, avail1-qHat)
+			bStar := s.p.BufferTicks*qHat + float64(qRenew)
+			if pl.shelf > 0 {
+				bStar = math.Min(bStar, math.Max(0, float64(pl.shelf)-qHi-2))
+			}
+			if left := total - int(o.Tick); known && left <= 4 {
+				bStar = 0 // no buffer for a game that is ending
+			}
+			bStar = math.Max(0, bStar)
+			fLong := qHat
+			if planDur <= shortMax {
+				fLong = qHat * (1 + s.p.SupplyMargin) // short contracts: a margin cannot become chronic
+			}
+			need = maxInt(0, int(math.Ceil(fLong))-flowLong)
+			if need < s.p.MinTranche && flow2 > 0 {
+				need = 0
+			}
+			// Symmetric: a shortfall is topped up by short contracts, a surplus shrinks the lasting flow.
+			flowGap := qHat - float64(flow2+need)
+			deficit := bStar - stockAfter
+			if deficit > 0 && stockAfter < qHat {
+				// Lean shelf (the start, a demand jump): the buffer in one delivery, the flow gap as a short flow.
+				one = int(math.Ceil(deficit + math.Min(0, flowGap)))
+				if !s.p.CancelLast || !cancelLastPays(3, s.m.penPct) {
+					one = (one + 1) / 2 // a 3-tick contract delivers twice without the cancel
+				}
+				if one < s.p.MinTranche {
+					one = 0
+				}
+				buf = maxInt(0, int(math.Ceil(flowGap)))
+			} else if gap := deficit/s.p.BufferAdjustTicks + flowGap; gap < 0 {
+				need = maxInt(0, int(math.Ceil(float64(need)+gap)))
+			} else {
+				buf = int(math.Ceil(gap))
+			}
+			shortDur = minInt(planDur, minInt(shortMax, int(math.Ceil(s.p.BufferAdjustTicks))+2))
+			if shortDur < 3 {
+				shortDur = minInt(planDur, 3)
+			}
+			if buf < s.p.MinTranche {
+				buf = 0
+			}
+		} else {
+			stockAfter = math.Max(0, avail1-q) // after the next tick's delivery and shopping
+			buffer := s.p.BufferTicks * q
+			// The lasting flow: expected sales plus a margin, less when the shelf holds far more than the buffer.
+			target := q*(1+s.p.SupplyMargin) - math.Max(0, stockAfter-2*buffer)/s.p.BufferAdjustTicks
+			need = int(math.Ceil(target)) - flow2
+			// The buffer itself comes from one short contract, so it does not become a permanent surplus.
+			buf = int(math.Ceil(buffer - stockAfter))
+			if extra := flow2 + maxInt(need, 0) - pl.sales; extra > 0 {
+				buf -= extra // what the flow at tick+2 already adds beyond sales
+			}
+			if left := total - int(o.Tick); known && left <= 4 {
+				buf = 0 // no buffer for a game that is ending
+			}
+			if !s.p.CancelLast || !cancelLastPays(3, s.m.penPct) {
+				buf = (buf + 1) / 2 // a 3-tick contract delivers twice without the cancel
+			}
+			if buf < s.p.MinTranche {
+				buf = 0
+			}
+		}
+		// Never overflow: at tick+2 the deliveries land on the shelf before anyone buys (engine order).
+		if pl.shelf > 0 {
+			room := pl.shelf - int(stockAfter) - flow2 // deliveries land before the shopping
+			if need > room {
+				need = room
+			}
+			if need > 0 {
+				room -= need
+			}
+			if buf > room {
+				buf = room
+			}
+			if buf > 0 {
+				room -= buf
+			}
+			if one > room {
+				one = room
+			}
+		}
+		if flow2 > 0 || pl.stock > 0 {
+			tr.starved = 0
+		}
+		if need < s.p.MinTranche && flow2 > 0 {
+			need = 0
+		}
+		if need <= 0 && buf <= 0 && one <= 0 {
+			continue
+		}
+		wants = append(wants, want{id, need, buf, one, flow2, shortDur, qLo, math.Max(0, avail1-qLo), mine})
+	}
+	if len(wants) == 0 {
+		return nil
+	}
+
 	cash := o.Balance - s.p.CashReserve - s.sx.inflightCost // never count on cash already committed
+	// A high measured penalty at the start: a queued long tick-0 contract could ruin us. Short and partial.
+	protect := s.p.Tick0PenProbe && o.Tick <= 1 && s.penKnown() && s.m.penPct >= 40
+	if protect {
+		cash = cash * 55 / 100
+		s.rep["pen_protect"]++
+	}
 
 	var acts []core.Action
-	for wi, w := range wants {
+	for wi := range wants {
+		w := &wants[wi]
 		pl := plans[w.id]
 		budget := cash / int64(len(wants)-wi)
 		signed := 0
 		place := func(need, maxDur int) int {
-			for di := 0; di < len(drills) && need > 0 && signed < s.p.MaxTranches; di++ {
+			if protect && (maxDur == 0 || maxDur > shortMax) {
+				maxDur = shortMax
+			}
+			stop := false
+			for di := 0; di < len(drills) && need > 0 && signed < s.p.MaxTranches && !stop; di++ {
 				dr := &drills[di]
 				sup := dr.sp
 				if s.avoid[sup.ID] > o.Tick {
 					continue
 				}
-				free := sup.Capacity - sup.Used - alloc[sup.ID]
 				// Pebble defence: leave a margin of the visible free capacity.
-				usable := free - int(math.Ceil(s.p.FreeSlack*float64(free)))
+				usable := usableOf(sup)
 				qty := need
 				if qty > usable {
 					qty = usable
@@ -767,15 +1143,32 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 					if !ok {
 						break
 					}
+					if s.p.OverflowSizing && pl.shelf > 0 {
+						// Hard room cap: the shelf trajectory with this contract must not overflow.
+						if allowed := s.roomQty(o, pl.shelf, w.s1, w.qLo, w.mine, a.Qty, a.Dur); allowed < a.Qty {
+							s.rep["overflow_trims"]++
+							stop = true
+							if allowed < 1 || (allowed < s.p.MinTranche && allowed < need) {
+								break
+							}
+							if a, cost, ok = s.contract(o, sup, w.id, allowed, offer, budget, pl, total, known, maxDur); !ok {
+								break
+							}
+						}
+					}
+					if freedNow && x.freedCap[sup.ID] > 0 {
+						x.freedTags[a.Tag] = sup.ID
+					}
 					acts = append(acts, a)
+					w.mine = append(w.mine, live{0, sup.ID, w.id, a.Qty, a.Price, a.Dur, -1, o.Tick + int64(a.Dur), false})
 					alloc[sup.ID] += a.Qty
 					budget -= cost
 					cash -= cost
 					need -= a.Qty
 					qty -= a.Qty
 					signed++
-					if a.Qty < q {
-						break // the budget ran out
+					if a.Qty < q || stop {
+						break // the budget (or the shelf) ran out
 					}
 				}
 			}
@@ -783,7 +1176,14 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 		}
 		need := place(w.need, 0)
 		if w.buf > 0 {
-			place(w.buf, 3)
+			if s.p.OverflowSizing {
+				place(w.buf, w.shortDur)
+			} else {
+				place(w.buf, 3)
+			}
+		}
+		if w.one > 0 {
+			place(w.one, 3)
 		}
 		tr := s.m.track(w.id)
 		if signed == 0 && w.flow == 0 && pl.stock == 0 {
@@ -792,7 +1192,7 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 				tr.starved, tr.starvedTick = tr.starved+1, o.Tick
 			}
 			if need <= 0 {
-				need = w.buf
+				need = maxInt(w.buf, w.one)
 			}
 			if tr.starved >= s.p.BlindAfterTicks && len(drills) > 0 && need > 0 {
 				big := drills[0].sp
@@ -809,8 +1209,12 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 				if mo := s.maxOffer(pl, s.m.planDur(o)); offer > mo {
 					offer = mo
 				}
+				blindDur := 0
+				if protect {
+					blindDur = shortMax
+				}
 				if offer >= big.Price {
-					if a, cost, ok := s.contract(o, big, w.id, need, offer, budget, pl, total, known, 0); ok {
+					if a, cost, ok := s.contract(o, big, w.id, need, offer, budget, pl, total, known, blindDur); ok {
 						acts = append(acts, a)
 						cash -= cost
 						s.rep["blind_signs"]++
@@ -822,6 +1226,129 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 	}
 	s.sent = append(s.sent, acts...)
 	return acts
+}
+
+// shortMax is the longest "short" contract (top-ups; tick-0 protection at a high penalty).
+const shortMax = 8
+
+// endgame is the game length contracts are cut to, and whether there is one. With the length hidden,
+// SoftEndgame takes the length the duration cap implies (cap / 10 %) until the game outlives it.
+func (s *Spice) endgame(o *core.Obs) (int, bool) {
+	t, known := s.m.totalTicks(o)
+	if known || !s.p.SoftEndgame {
+		return t, known
+	}
+	if d := s.m.maxDur(o); d > 0 {
+		if est := int(math.Round(float64(d) / core.DefMaxDurFraction)); int(o.Tick) < est {
+			return est, true
+		}
+	}
+	return t, false
+}
+
+// freedHold decides, at endTick-2 of an ACTIVE contract we cancel at endTick-1, whether to renew it on the
+// capacity that cancel frees instead of signing a replacement now. after = stock after the next tick.
+func (s *Spice) freedHold(o *core.Obs, pl *plan, l *live, drills []drill, usableOf func(*core.Supplier) int, after float64) bool {
+	if pl.shelf > 0 && after < float64(pl.sales) {
+		return false // the shelf cannot cover the one-tick gap
+	}
+	var supA *core.Supplier
+	bestB := int64(-1)
+	for i := range drills {
+		sp := drills[i].sp
+		if sp.ID == l.supplier {
+			supA = sp
+		}
+		if s.avoid[sp.ID] > o.Tick || usableOf(sp) < l.qty {
+			continue
+		}
+		if sp.Price <= l.price {
+			return false // an equally cheap drill has room: overlap-renew as usual
+		}
+		if bestB < 0 || drills[i].offer < bestB {
+			bestB = drills[i].offer
+		}
+	}
+	if supA == nil {
+		return false
+	}
+	a := float64(l.price)
+	margin := math.Max(0, float64(pl.price)-a)
+	d := math.Max(1, float64(s.m.planDur(o)))
+	risk := s.pLose(supA) * (float64(s.m.penPct)/100*a + margin/d)
+	return bestB < 0 || (float64(bestB)-a)*1.02 > risk
+}
+
+// pLose: the chance that a freed slot goes to someone queued at that drill (prior, then what we saw).
+func (s *Spice) pLose(sp *core.Supplier) float64 {
+	x := &s.sx
+	p := (s.p.FreedSlotPLose*4 + float64(x.freedLoss[sp.ID])) / (4 + float64(x.freedSigned[sp.ID]))
+	if s.p.QueuedVisibility && sp.Queued > 0 {
+		p = math.Max(p, 0.9)
+	}
+	return math.Min(1, p)
+}
+
+// delivers: the live contract delivers at tick t (ACTIVE from the next tick, a fresh Sign from submit+2,
+// until its last delivery; a missed queued contract is an option, not supply).
+func (s *Spice) delivers(o *core.Obs, l *live, t int64) bool {
+	if l.missed {
+		return false
+	}
+	first := o.Tick + 1
+	if l.start < 0 {
+		first = l.end - int64(l.duration) + 2
+	}
+	return t >= first && t <= s.lastDelivery(l)
+}
+
+// roomQty: the largest quantity up to qty of a contract of dur ticks signed now that does not add to the
+// projected overflow of the shelf over the next ticks (deliveries land before the shopping, sales qLo).
+func (s *Spice) roomQty(o *core.Obs, shelf int, s1, qLo float64, ls []live, qty, dur int) int {
+	cand := live{start: -1, end: o.Tick + int64(dur), duration: dur}
+	lastC := s.lastDelivery(&cand)
+	horizon := minInt64(o.Tick+int64(dur), o.Tick+15)
+	if horizon < o.Tick+2 || qty < 1 {
+		return qty
+	}
+	h := float64(shelf)
+	base := make([]float64, 0, horizon-o.Tick)
+	for t := o.Tick + 2; t <= horizon; t++ {
+		d := 0.0
+		for i := range ls {
+			if s.delivers(o, &ls[i], t) {
+				d += float64(ls[i].qty)
+			}
+		}
+		base = append(base, d)
+	}
+	over := func(x int) float64 {
+		st, sum := s1, 0.0
+		for i, d := range base {
+			if o.Tick+2+int64(i) <= lastC {
+				d += float64(x)
+			}
+			if v := st + d - h; v > 0 {
+				sum += v
+			}
+			st = math.Max(0, math.Min(h, st+d)-qLo)
+		}
+		return sum
+	}
+	b0 := over(0)
+	if over(qty) <= b0+1e-9 {
+		return qty
+	}
+	lo, hi := 0, qty
+	for hi-lo > 1 {
+		mid := (lo + hi) / 2
+		if over(mid) <= b0+1e-9 {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return lo
 }
 
 // contract sizes one Sign: the longest duration allowed, cut to the end of the game (or one tick past it,

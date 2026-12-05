@@ -120,6 +120,10 @@ func (s *Spice) playing(o *core.Obs, ix *index) []core.Action {
 	var acts []core.Action
 	if !s.supplyDone || s.redo {
 		acts = append(acts, s.supply(o, ix, plans)...)
+	} else if pp := s.penProbeCancel(o); len(pp) > 0 {
+		// Card #56: the tick-0 penalty probe is cancelled the moment the server lists it.
+		s.noteSent(o, pp)
+		acts = append(acts, pp...)
 	}
 	acts = append(acts, s.pricing(o, ix, plans)...)
 	s.remember(o, ix, plans)
@@ -141,7 +145,17 @@ func (s *Spice) observeTick(o *core.Obs, ix *index) {
 			s.rep["shield_ticks"]++
 		}
 		delivered := t.dueNext
+		had, price, pred, avail := t.havePrev, t.priceNext, t.predNext, t.prevStock+t.dueNext
+		cust := 0
+		for _, c := range t.custNext {
+			cust += c.cust
+		}
 		sold, destroyed, out := s.m.observe(ix, id, my.Stock, my.Shelf, my.Rating, from)
+		// Card #56: a clean selling tick. Stock left over: the price was not raised to ration a short shelf
+		// (sales capped by our own supply would feed back into ever smaller orders).
+		if had && price >= 0 && price < from && !out && avail > 0 && my.Stock > 0 {
+			t.recordSales(sold, pred, cust)
+		}
 		if t.havePrev {
 			s.rep["units_sold"] += float64(sold)
 			s.rep["units_destroyed"] += float64(destroyed)
@@ -173,6 +187,7 @@ func (s *Spice) remember(o *core.Obs, ix *index, plans map[int64]*plan) {
 		}
 		t.havePrev = true
 		t.prevStock, t.prevRating = pl.stock, pl.rating
+		t.predNext = float64(pl.sales)
 		t.dueNext = s.dueNext(o, id)
 		t.priceNext = s.currentPrice(ix, id)
 		t.custNext = append(t.custNext[:0], pl.per...)
@@ -189,6 +204,7 @@ func (s *Spice) results(o *core.Obs) {
 		a := r.Action
 		if a.Kind == core.Sign || a.Kind == core.Cancel {
 			s.supplyResult(r)
+			s.penProbeResult(o, r)
 		}
 		switch a.Kind {
 		case core.Bid:
@@ -207,6 +223,11 @@ func (s *Spice) results(o *core.Obs) {
 			if a.Tag == probeTag {
 				s.probe.pending = false
 				continue
+			}
+			if r.OK && a.Tag != penProbeTag && s.sx.freedTags != nil {
+				if sup, ok := s.sx.freedTags[a.Tag]; ok {
+					s.sx.freedSigned[sup]++
+				}
 			}
 			if r.OK {
 				s.rep["contracts_signed"]++
@@ -230,11 +251,13 @@ func (s *Spice) results(o *core.Obs) {
 			if r.OK {
 				s.rep["cancels"]++
 				s.rep["cancel_penalty"] += s.cancelPenalty[a.Contract]
+				s.rep["cancel_penalty_"+cancelBucket(s.sx.cancelWhy[a.Contract])] += s.cancelPenalty[a.Contract]
 			} else {
 				s.rep["cancel_refused"]++
 				delete(s.cancelSent, a.Contract) // cancelTries: a refused cancel is never sent again
 			}
 			delete(s.cancelPenalty, a.Contract)
+			delete(s.sx.cancelWhy, a.Contract)
 		}
 	}
 }

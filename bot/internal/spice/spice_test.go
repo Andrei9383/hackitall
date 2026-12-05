@@ -68,10 +68,12 @@ func mustNew(t *testing.T, params string) *Spice {
 	return s
 }
 
+// kinds lists the actions of one kind, leaving out the tick-0 penalty probe (card #56: never supply; its own
+// tests read the raw actions).
 func kinds(acts []core.Action, k core.Kind) []core.Action {
 	var out []core.Action
 	for _, a := range acts {
-		if a.Kind == k {
+		if a.Kind == k && a.Tag != penProbeTag {
 			out = append(out, a)
 		}
 	}

@@ -100,6 +100,85 @@ type track struct {
 	probeTick   int64 // the tick the current probe price was chosen for
 	probePrice  int64
 	starvedTick int64
+
+	// card #56: realized sales on clean selling ticks (no shield, no stockout), against what the plan predicted
+	predNext  float64   // the plan's sales for the next shopping (set by remember)
+	salesHist []int     // last salesHistN realized sales
+	predHist  []float64 // the plan's prediction for each of them
+	salesEWMA float64
+	predEWMA  float64
+	custLast  int // customers at the last recorded tick
+}
+
+const (
+	salesHistN = 10
+	salesAlpha = 0.3
+	custJump   = 0.15 // customers changed by more than this since the last recorded tick: trust the plan
+)
+
+// recordSales keeps one clean selling tick: realized sales against the plan's prediction.
+func (t *track) recordSales(sold int, pred float64, cust int) {
+	if pred <= 0 {
+		return
+	}
+	if len(t.salesHist) == 0 {
+		t.salesEWMA, t.predEWMA = float64(sold), pred
+	} else {
+		t.salesEWMA += salesAlpha * (float64(sold) - t.salesEWMA)
+		t.predEWMA += salesAlpha * (pred - t.predEWMA)
+	}
+	t.salesHist = append(t.salesHist, sold)
+	t.predHist = append(t.predHist, pred)
+	if n := len(t.salesHist); n > salesHistN {
+		t.salesHist = t.salesHist[n-salesHistN:]
+		t.predHist = t.predHist[n-salesHistN:]
+	}
+	t.custLast = cust
+}
+
+// demandEst: the sales to size supply on. qHat is the best estimate, qLo the lasting flow worth committing
+// (long contracts), qHi a high estimate (shelf headroom). Without a usable history (no clean ticks yet, the
+// rating still climbing, customers jumped) all three are the plan's sales: never under-order while growing.
+func (m *model) demandEst(t *track, pl *plan) (qHat, qLo, qHi float64) {
+	qPlan := float64(pl.sales)
+	if qPlan <= 0 || !m.p.OverflowSizing {
+		return qPlan, qPlan, qPlan
+	}
+	n := len(t.salesHist)
+	cust := 0
+	for _, c := range pl.per {
+		cust += c.cust
+	}
+	jump := t.custLast > 0 && math.Abs(float64(cust-t.custLast)) > custJump*float64(t.custLast)
+	climbing := pl.rating < core.DefMaxRating-0.1 && n < 3
+	if n == 0 || climbing || jump || t.predEWMA <= 0 {
+		return qPlan, qPlan, qPlan
+	}
+	ratio := t.salesEWMA / t.predEWMA
+	qHat = qPlan
+	switch {
+	case ratio < 1:
+		// Only shrink supply far below plan when the shelf is already filling up; on a lean shelf
+		// shrinking below plan creates a tight-stock -> higher-price -> lower-sales feedback loop (k=2).
+		floor := 0.88
+		if pl.shelf > 0 && float64(pl.stock) >= 0.55*float64(pl.shelf) {
+			floor = 0.50
+		}
+		qHat = qPlan * math.Max(ratio, floor)
+	case ratio > 1.05:
+		qHat = qPlan * math.Min(ratio, 1.5) // selling more than planned: follow the growth
+	}
+	if n < 3 {
+		return qHat, qHat * 0.96, math.Max(qHat, qPlan)
+	}
+	rs := make([]float64, 0, n)
+	for i := range t.salesHist {
+		rs = append(rs, float64(t.salesHist[i])/t.predHist[i])
+	}
+	sort.Float64s(rs)
+	p20 := rs[int(math.Floor(0.2*float64(n-1)))]
+	p80 := rs[int(math.Ceil(0.8*float64(n-1)))]
+	return qHat, math.Min(qHat, qPlan*p20), math.Max(qHat, qPlan*p80)
 }
 
 type model struct {
