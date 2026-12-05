@@ -25,12 +25,20 @@ baseline in the "us" seat, same games (in the mirror room the 4 copies are copie
 the usual report for --us, one A/B table per T, the control room included as a row: mean score of us and of the
 baseline, the paired change (us - baseline) / baseline per game with its 95 % interval (Student t), mean rank,
 DNQ rate and games below -25 % for both, where both tails use one reference: the BASELINE's control score in the
-same game. Then LAB_METRIC lines over every (T, room), control included: ab_mean (mean of the rooms' paired
-changes, ratio), ab_mean_min (the worst room's), ab_tail_us and ab_tail_base (tail games, summed), ab_dnq (our
-DNQ rate). --baseline-league-bin plays the baseline with another league binary (a build of another branch);
+same game. The "total" columns are what the standings use: the change of our TOTAL score, (sum us - sum baseline) /
+sum baseline over the games both played, with a 95 % interval from the per-game paired differences. The "all rooms"
+row pools every room of that T per game (rooms play the same seeds, so a game's differences are summed over the rooms
+before the interval is taken: the interval is over games, not room-games). Then LAB_METRIC lines over every (T, room),
+control included: ab_mean (mean of the rooms' paired changes, ratio), ab_mean_min (the worst room's), ab_tail_us and
+ab_tail_base (tail games, summed), ab_dnq (our DNQ rate), and ab_total / ab_total_lo / ab_total_hi (total-score
+change pooled over every T and room per game, with its 95 % interval) plus ab_total_t<T> per game length. Judge an
+A/B by ab_total: the mean of per-game ratios (ab_mean) overweights low-scoring games and overstated a gain 2x (#66). --baseline-league-bin plays the baseline with another league binary (a build of another branch);
 when the two entries and binaries are the same the games are played once and the A/B is all zeros.
 
     python3 arena/gauntlet.py --us spice@bot/params/guard.json --baseline spice --rooms whale,allin,sniper
+
+--jitter and --clock-skew are passed to the league (network stress for auction-timing changes; default: the
+preset's).
 
 House names are numbered per strategy across the whole lineup (league), so "us" is always <strategy>-1 even
 when the same strategy also plays as a rival (mirror room, or --us sniper).
@@ -136,6 +144,13 @@ def pair(ctl: dict[int, dict], room: dict[int, dict]) -> list[tuple[int, float]]
     return sorted(((k, change(ctl[k], room[k])) for k in ctl.keys() & room.keys()), key=lambda x: (x[1], x[0]))
 
 
+def total_change(base: dict[int, dict], us: dict[int, dict]) -> float:
+    """(sum us - sum base) / sum base over the games both played."""
+    ks = base.keys() & us.keys()
+    b = sum(base[k]["score"] for k in ks)
+    return (sum(us[k]["score"] for k in ks) - b) / max(1, b)
+
+
 def summary(recs: dict[int, dict], pairs: list[tuple[int, float]] | None) -> dict:
     n = len(recs)
     s = {"n": n, "rank": sum(r["rank"] for r in recs.values()) / max(1, n),
@@ -210,8 +225,8 @@ def report(results: dict[tuple[int, str], dict[int, dict]], ticks: list[int], ro
         cs = summary(ctl, None)
         lines.append(f"T={t}: {cs['n']} games, control: score {cs['score']:,.0f}, rank {cs['rank']:.2f}, "
                      f"dnq {100 * cs['dnq']:.1f}%")
-        lines.append(f"{'room':12s} {'mean':>7s} {'rank':>6s} {'dnq%':>6s} {'<-25%':>6s}  worst game")
-        lines.append(f"{CONTROL:12s} {'':>7s} {cs['rank']:6.2f} {100 * cs['dnq']:6.1f} {'':>6s}")
+        lines.append(f"{'room':12s} {'mean':>7s} {'total':>7s} {'rank':>6s} {'dnq%':>6s} {'<-25%':>6s}  worst game")
+        lines.append(f"{CONTROL:12s} {'':>7s} {'':>7s} {cs['rank']:6.2f} {100 * cs['dnq']:6.1f} {'':>6s}")
         for room in rooms:
             recs = results[(t, room)]
             s = summary(recs, pair(ctl, recs))
@@ -220,7 +235,9 @@ def report(results: dict[tuple[int, str], dict[int, dict]], ticks: list[int], ro
                 g, d = s["worst"]
                 w = (f"{100 * d:+.0f}% g{g} {recs[g]['map']} ({ctl[g]['score'] / 1e6:.2f}M -> {recs[g]['score'] / 1e6:.2f}M, "
                      f"rank {ctl[g]['rank']} -> {recs[g]['rank']})")
-            lines.append(f"{label(room):12s} {100 * s['mean']:+6.1f}% {s['rank']:6.2f} {100 * s['dnq']:6.1f} {s['tail']:6d}  {w}")
+            tot = 100 * total_change(ctl, recs)
+            lines.append(f"{label(room):12s} {100 * s['mean']:+6.1f}% {tot:+6.1f}% {s['rank']:6.2f} {100 * s['dnq']:6.1f} "
+                         f"{s['tail']:6d}  {w}")
         lines.append("")
     lines.append("worst games:")
     for d, t, room, g in worst_games(results):
@@ -262,12 +279,38 @@ def interval(xs: list[float]) -> tuple[float, float | None, float | None]:
     return m, m - h, m + h
 
 
+def total_interval(pairs: list[tuple[float, float]]) -> tuple[float, float | None, float | None]:
+    """Total-score change of (us, base) score pairs, one per game: (sum us - sum base) / sum base, and the 95 %
+    interval of the mean paired difference divided by the mean baseline score (the baseline total taken as fixed)."""
+    if not pairs:
+        return 0.0, None, None
+    bmean = max(1e-9, sum(b for _, b in pairs) / len(pairs))
+    m, lo, hi = interval([u - b for u, b in pairs])
+    return m / bmean, (None if lo is None else lo / bmean), (None if hi is None else hi / bmean)
+
+
+def pooled_pairs(us: dict[tuple[int, str], dict[int, dict]], base: dict[tuple[int, str], dict[int, dict]],
+                 cells: list[tuple[int, str]]) -> list[tuple[float, float]]:
+    """(us, base) score sums per game over the given (T, room) cells: the cells share seeds, so game g's scores are
+    summed over the cells first and the interval is taken over games."""
+    su, sb = {}, {}
+    for c in cells:
+        if c not in us or c not in base:
+            continue
+        for k in us[c].keys() & base[c].keys():
+            su[k] = su.get(k, 0) + us[c][k]["score"]
+            sb[k] = sb.get(k, 0) + base[c][k]["score"]
+    return [(su[k], sb[k]) for k in sorted(su)]
+
+
 def ab_row(us: dict[int, dict], base: dict[int, dict], base_ctl: dict[int, dict]) -> dict:
     """One room: us vs the baseline on the games both played; tails against the baseline's control."""
     ps = pair(base, us)
     mean, lo, hi = interval([d for _, d in ps])
     su, sb = summary(us, None), summary(base, None)
+    tot, tlo, thi = total_interval([(us[k]["score"], base[k]["score"]) for k in us.keys() & base.keys()])
     return {"n": len(ps), "us_score": su["score"], "base_score": sb["score"], "mean": mean, "lo": lo, "hi": hi,
+            "tot": tot, "tot_lo": tlo, "tot_hi": thi,
             "us_rank": su["rank"], "base_rank": sb["rank"], "us_dnq": su["dnq"], "base_dnq": sb["dnq"],
             "us_tail": sum(1 for _, d in pair(base_ctl, us) if d < TAIL),
             "base_tail": sum(1 for _, d in pair(base_ctl, base) if d < TAIL)}
@@ -286,8 +329,15 @@ def ab_metrics(us: dict[tuple[int, str], dict[int, dict]], base: dict[tuple[int,
             means.append(r["mean"])
         tail_us += r["us_tail"]
         tail_base += r["base_tail"]
-    return {"ab_mean": sum(means) / len(means) if means else 0.0, "ab_mean_min": min(means) if means else 0.0,
-            "ab_tail_us": tail_us, "ab_tail_base": tail_base, "ab_dnq": dnq / max(1, n)}
+    out = {"ab_mean": sum(means) / len(means) if means else 0.0, "ab_mean_min": min(means) if means else 0.0,
+           "ab_tail_us": tail_us, "ab_tail_base": tail_base, "ab_dnq": dnq / max(1, n)}
+    cells = sorted(c for c in us if c in base)
+    tot, lo, hi = total_interval(pooled_pairs(us, base, cells))
+    out.update({"ab_total": tot, "ab_total_lo": lo if lo is not None else tot,
+                "ab_total_hi": hi if hi is not None else tot})
+    for t in sorted({t for t, _ in cells}):
+        out[f"ab_total_t{t}"] = total_interval(pooled_pairs(us, base, [c for c in cells if c[0] == t]))[0]
+    return out
 
 
 def pct(x: float | None) -> str:
@@ -301,15 +351,23 @@ def ab_report(us: dict[tuple[int, str], dict[int, dict]], base: dict[tuple[int, 
         lines.append(f"A/B T={t}: {len(us[(t, CONTROL)])} games; change = (us - baseline) / baseline, same games; "
                      f"<-25% against the baseline's control")
         lines.append(f"{'room':12s} {'us score':>10s} {'base score':>10s} {'change':>7s} {'95% interval':>17s} "
-                     f"{'rank us/base':>13s} {'dnq% us/base':>13s} {'<-25% us/base':>13s}")
+                     f"{'rank us/base':>13s} {'dnq% us/base':>13s} {'<-25% us/base':>13s} {'total':>7s} "
+                     f"{'95% total':>17s}")
         for room in [CONTROL] + rooms:
             r = ab_row(us[(t, room)], base[(t, room)], base[(t, CONTROL)])
             ci = f"[{pct(r['lo'])}, {pct(r['hi'])}]" if r["lo"] is not None else "n/a"
             rank = f"{r['us_rank']:.2f}/{r['base_rank']:.2f}"
             dnq = f"{100 * r['us_dnq']:.1f}/{100 * r['base_dnq']:.1f}"
             tail = f"{r['us_tail']}/{r['base_tail']}"
+            tci = f"[{pct(r['tot_lo'])}, {pct(r['tot_hi'])}]" if r["tot_lo"] is not None else "n/a"
             lines.append(f"{label(room):12s} {r['us_score']:10,.0f} {r['base_score']:10,.0f} {pct(r['mean']):>7s} "
-                         f"{ci:>17s} {rank:>13s} {dnq:>13s} {tail:>13s}")
+                         f"{ci:>17s} {rank:>13s} {dnq:>13s} {tail:>13s} {pct(r['tot']):>7s} {tci:>17s}")
+        pp = pooled_pairs(us, base, [(t, room) for room in [CONTROL] + rooms])
+        tot, lo, hi = total_interval(pp)
+        tci = f"[{pct(lo)}, {pct(hi)}]" if lo is not None else "n/a"
+        lines.append(f"{'all rooms':12s} {sum(u for u, _ in pp) / max(1, len(pp)):10,.0f} "
+                     f"{sum(b for _, b in pp) / max(1, len(pp)):10,.0f} {'':>7s} {'':>17s} {'':>13s} {'':>13s} "
+                     f"{'':>13s} {pct(tot):>7s} {tci:>17s}   (per game: sum over rooms; interval over games)")
         lines.append("")
     lines += metric_lines(ab_metrics(us, base))
     return lines
@@ -336,6 +394,10 @@ def run_room(exe: Path, room: str, t: int, a, out: Path, workers: int, us: str |
            "--games", str(a.games), "--seed", str(a.seed), "--workers", str(workers), "--out", str(path)]
     if not a.map_hidden:
         cmd.append("--map-visible")
+    if getattr(a, "jitter", None) not in (None, ""):
+        cmd += ["--jitter", str(a.jitter)]
+    if getattr(a, "clock_skew", None) not in (None, ""):
+        cmd += ["--clock-skew", str(a.clock_skew)]
     t0 = time.time()
     p = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
     (out / f"{prefix}{stem(room, t)}.txt").write_text(p.stdout + p.stderr)
@@ -362,6 +424,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--map-hidden", action="store_true", help="do not pass --map-visible")
     ap.add_argument("--baseline", help="A/B: also play this lineup entry in our seat and compare room by room")
     ap.add_argument("--baseline-league-bin", help="league binary for the baseline (default: the same as --us)")
+    ap.add_argument("--jitter", help="league --jitter: ms of random extra delay per message (default: the preset's)")
+    ap.add_argument("--clock-skew", help="league --clock-skew: ± ms error of each house's server clock (default: the preset's)")
     if argv is None:  # on the lab every --grid parameter arrives as LAB_PARAM_<NAME> (as in arena/gorun.py)
         argv = sys.argv[1:] + [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_")
                                for x in (f"--{k[10:].lower().replace('_', '-')}", v)]
@@ -402,8 +466,10 @@ def main(argv: list[str] | None = None) -> int:
             shutil.rmtree(tmp, ignore_errors=True)
     name = us_name(a.us)
     results = {(t, room): load(p, name) for (pre, t, room), p in paths.items() if not pre}
+    net = "".join(f", {k} {v}" for k, v in (("jitter", a.jitter), ("clock skew", a.clock_skew)) if v not in (None, ""))
     print(f"gauntlet: us={a.us} ({name}), {a.games} games from seed {a.seed}, suite {a.suite}, preset {a.preset}, "
-          f"map {'hidden' if a.map_hidden else 'visible'}; paired change = (room - control) / control, same games\n")
+          f"map {'hidden' if a.map_hidden else 'visible'}{net}; paired change = (room - control) / control, "
+          f"same games; total = sum room / sum control - 1\n")
     print("\n".join(report(results, ticks, rooms)))
     if a.baseline:
         bname = us_name(a.baseline)
