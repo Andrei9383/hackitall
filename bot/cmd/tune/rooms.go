@@ -11,6 +11,7 @@ import (
 
 	"hackitall/bot/internal/core"
 	"hackitall/bot/internal/mapgen"
+	"hackitall/bot/internal/zoo/kit/diverse"
 	"hackitall/bot/maps"
 )
 
@@ -28,6 +29,11 @@ type Room struct {
 	Ticks     []int              `json:"ticks,omitempty"`  // game lengths to rotate through (default: the scenario's)
 	Visible   bool               `json:"mapVisible,omitempty"`
 	HideTicks bool               `json:"hideTicks,omitempty"` // strategies are not told the game length (presets set it)
+	// Diverse: diverse-finals40 | diverse-likely (card #105, bot/internal/zoo/kit/diverse): instead of a mix or a
+	// lineup, each episode draws a Sunday-like field from its seed (house count, distinct jittered opponents and
+	// their latencies; the per-house jitter and clock skew are not used by tune). Suite defaults to the room's.
+	Diverse string `json:"diverse,omitempty"`
+	Shares  string `json:"shares,omitempty"` // diverse: group shares, e.g. "rival:40+strong:0+llm:40+weak:20"
 }
 
 // presets are league's --preset settings (bot/cmd/league): keep the two in step.
@@ -132,6 +138,16 @@ func defaultRooms() []*Room {
 	return out
 }
 
+// diverseRooms: the two Sunday-like rooms of card #105 at the finals settings, T=500 (D17), game length hidden.
+func diverseRooms() []*Room {
+	var out []*Room
+	for _, name := range []string{"diverse-finals40", "diverse-likely"} {
+		out = append(out, &Room{Name: name + "/finals/T500", Diverse: name, Preset: "finals", Ticks: []int{500},
+			Visible: true})
+	}
+	return out
+}
+
 // builtinRooms selects a built-in room set by name.
 func builtinRooms(name string) ([]*Room, error) {
 	switch name {
@@ -139,8 +155,10 @@ func builtinRooms(name string) ([]*Room, error) {
 		return defaultRooms(), nil
 	case "finals":
 		return finalsRooms(), nil
+	case "diverse":
+		return diverseRooms(), nil
 	}
-	return nil, fmt.Errorf("--rooms %q: want default or finals (or --room file.json)", name)
+	return nil, fmt.Errorf("--rooms %q: want default, finals or diverse (or --room file.json)", name)
 }
 
 type episode struct {
@@ -211,6 +229,18 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 	splits := map[string]suiteSplit{}
 	lineups := map[*Room][]opp{}
 	for _, r := range rooms {
+		if r.Diverse != "" {
+			suite, ok := diverse.Suite(r.Diverse)
+			if !ok {
+				return nil, fmt.Errorf("room %s: diverse %q: want diverse-finals40 or diverse-likely", r.Name, r.Diverse)
+			}
+			if r.Suite == "" {
+				r.Suite = suite
+			}
+			if _, err := diverse.ParseShares(r.Shares); r.Shares != "" && err != nil {
+				return nil, fmt.Errorf("room %s: %w", r.Name, err)
+			}
+		}
 		if r.Suite != "" {
 			if _, ok := splits[r.Suite]; !ok {
 				s, err := splitSuite(r.Suite, heldMaps)
@@ -226,7 +256,7 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 				return nil, fmt.Errorf("room %s: %w", r.Name, err)
 			}
 			lineups[r] = l
-		} else if len(r.Mix) == 0 {
+		} else if len(r.Mix) == 0 && r.Diverse == "" {
 			return nil, fmt.Errorf("room %s: neither mix nor lineup", r.Name)
 		}
 		if _, ok := presets[r.Preset]; r.Preset != "" && !ok {
@@ -285,7 +315,19 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 		if l, ok := lineups[room]; ok {
 			houses = 1 + len(l)
 		}
-		if room.Houses > 0 {
+		var dg diverse.Game
+		if room.Diverse != "" {
+			shares := diverse.GroupShare
+			if room.Shares != "" {
+				shares, _ = diverse.ParseShares(room.Shares) // checked above
+			}
+			var err error
+			if dg, err = diverse.GenerateShares(s, shares); err != nil {
+				return nil, fmt.Errorf("room %s: %w", room.Name, err)
+			}
+			houses = dg.Houses
+		}
+		if room.Houses > 0 && room.Diverse == "" {
 			houses = room.Houses
 		}
 		if len(room.Ticks) > 0 {
@@ -303,7 +345,11 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 		if err := applyConfig(&e.cfg, room.Config); err != nil {
 			return nil, fmt.Errorf("room %s: %w", room.Name, err)
 		}
-		if l, ok := lineups[room]; ok {
+		if room.Diverse != "" {
+			for _, st := range dg.Field {
+				e.opps = append(e.opps, opp{name: st.Name, params: st.Params})
+			}
+		} else if l, ok := lineups[room]; ok {
 			for k := 0; k < houses-1; k++ {
 				e.opps = append(e.opps, l[k%len(l)])
 			}
@@ -337,6 +383,12 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 		for k := 0; k < houses; k++ {
 			e.lats = append(e.lats, 20+rng.Int63n(101))
 			e.seeds = append(e.seeds, rng.Int63())
+		}
+		if room.Diverse != "" {
+			e.lats[0] = dg.Us.LatencyMs
+			for k, st := range dg.Field {
+				e.lats[k+1] = st.LatencyMs
+			}
 		}
 		e.cost = float64(e.cfg.PlayingTicks) // until measured
 		eps[i] = e
