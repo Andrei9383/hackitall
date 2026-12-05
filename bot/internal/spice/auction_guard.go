@@ -268,6 +268,9 @@ func (s *Spice) guardVeto(o *core.Obs, v *auctionView, r *core.Round, val float6
 	if !s.p.GuardDiscipline || v.desperate {
 		return false
 	}
+	if s.cheapPartnerOK(o, v, r, val) { // card #135
+		return false
+	}
 	if s.guardWanted(o, v, val) {
 		if s.p.GuardLossLimit > 0 {
 			s.guardState().wanted[r.ID] = true
@@ -537,7 +540,7 @@ func (s *Spice) v2Observe(o *core.Obs, ix *index, v *auctionView) {
 		}
 		w.done[r.ID] = true
 		// Our win rate on contested rounds we bid on.
-		if b := s.bids[r.ID]; b != nil && b.amount > 0 && r.Winner != "" {
+		if b := s.bids[r.ID]; b != nil && b.amount > 0 && r.Winner != "" && !s.cheapPartnerRound(r.ID) { // card #135
 			contested := r.Winner != o.Me || b.highAt > 0
 			for name := range w.leaders[r.ID] {
 				if name != o.Me {
