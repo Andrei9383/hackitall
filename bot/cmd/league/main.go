@@ -13,6 +13,19 @@
 // house (latency, jitter, clock skew; --latency, --jitter and --clock-skew are not used). The suite is the room's
 // (finals40 or likely) unless --suite is given.
 //
+// --room trialfield-g2 | trialfield-g2-bench | trialfield-g3 | trialfield-g3-bench | trialfield-sunday |
+// trialfield-sunday-trial | trialfield-sunday-finals40 | trialfield-sunday-triallike (card #132, bot/maps/trialrooms.go):
+// a fixed field of 19 zoo imitations of the organizers' trial server houses; the lineup is only "us". The room sets
+// the maps (g2: trial-t40a, g3: trial-t40c, sunday: the suites trial, finals40 and triallike in turn), the settings
+// (the trial game's export, or the finals preset at 500 ticks), game length hidden and map visible. --suite, --ticks
+// and --set still override; --preset does not go with these rooms.
+//
+//	league --lineup spice@params/default.json --room trialfield-g3 --games 64 --fingerprint /tmp/fp.json
+//
+// --fingerprint out.json (card #132) also records every house's behaviour in every game (auction timing and caps,
+// contracts, cancels, prices, fill, the stores won) with the metric names of arena/trial/profile.py, and prints a
+// per-label summary: compare with the real trial houses with arena/trial/zoofit.py. The games played are the same.
+//
 // --suite rotates the games over the named suite maps (game i: map i mod n, variant 1 + i div n) and adds a
 // per-map table for "us": where a change helps and where it breaks. Scores of different maps are not
 // comparable (penny vs rich), so compare suite runs by rank, win%, vs-best and the per-map table.
@@ -89,7 +102,11 @@ func main() {
 	out := flag.String("out", "", "write one JSON line per game to this file")
 	only := flag.Int("only", -1, "play only game i of the run (seed+i, its map and seating): replays one game of a report")
 	listStrategies := flag.Bool("list-strategies", false, "print every registered strategy name, one per line, and exit")
-	room := flag.String("room", "", "diverse-finals40 | diverse-likely: a Sunday-like field drawn per game (the lineup is only us)")
+	room := flag.String("room", "", "diverse-finals40 | diverse-likely: a Sunday-like field drawn per game; trialfield-g2 | trialfield-g2-bench | "+
+		"trialfield-g3 | trialfield-g3-bench | trialfield-sunday[-trial|-finals40|-triallike]: a fixed field of trial-server imitations "+
+		"with its maps and settings (the lineup is only us)")
+	fingerprint := flag.String("fingerprint", "", "write every house's behaviour statistics per game to this JSON file "+
+		"(arena/trial/profile.py's metric names; compare with arena/trial/zoofit.py) and print a per-label summary")
 	roomShares := flag.String("room-shares", "", "with --room: the groups' shares of the field, e.g. rival:40+strong:0+llm:40+weak:20 "+
 		"(default rival:30+strong:25+llm:30+weak:15)")
 	var sets multi
@@ -120,10 +137,32 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	if *room != "" {
+	var tf *maps.TrialRoom // a trialfield room: fixed field, maps and settings
+	var suiteSels []string // suite selections rotated game by game (game i: selection i mod n)
+	if *suiteSel != "" {
+		suiteSels = []string{*suiteSel}
+	}
+	if r, ok := maps.TrialRoomByName(*room); ok {
+		tf = &r
+		if len(entries) != 1 || entries[0].count != 1 {
+			fatal(fmt.Errorf("--room %s: the lineup is only us (one entry, count 1), got %q", *room, *lineup))
+		}
+		if *preset != "" {
+			fatal(fmt.Errorf("--room %s sets its own settings: drop --preset (use --set to change one)", *room))
+		}
+		for _, s := range tf.Field {
+			if _, err := core.New(s.Strategy, nil, 1); err != nil {
+				fatal(fmt.Errorf("--room %s: %w", *room, err))
+			}
+		}
+		*hideTicks, *mapVisible = tf.HideTicks, tf.MapVisible
+		if *suiteSel == "" {
+			suiteSels = tf.Suites
+		}
+	} else if *room != "" {
 		s, ok := diverse.Suite(*room)
 		if !ok {
-			fatal(fmt.Errorf("--room %q: want diverse-finals40 or diverse-likely", *room))
+			fatal(fmt.Errorf("--room %q: want diverse-finals40, diverse-likely or one of %s", *room, strings.Join(maps.TrialRoomNames(), ", ")))
 		}
 		if len(entries) != 1 || entries[0].count != 1 {
 			fatal(fmt.Errorf("--room %s: the lineup is only us (one entry, count 1), got %q", *room, *lineup))
@@ -137,7 +176,7 @@ func main() {
 			}
 		}
 		if *suiteSel == "" {
-			*suiteSel = s
+			suiteSels = []string{s}
 		}
 	}
 	latMin, latMax, err := parseRange(*latency)
@@ -147,13 +186,29 @@ func main() {
 	if *scenarios && maps.Scenario == nil {
 		fatal(fmt.Errorf("--scenarios needs the map generator (bot/internal/mapgen), which is not linked in yet"))
 	}
+	// suiteGroups are rotated game by game; suite is every map of them, for the per-map table.
+	var suiteGroups [][]maps.SuiteEntry
 	var suite []maps.SuiteEntry
-	if *suiteSel != "" {
+	if len(suiteSels) > 0 {
 		if maps.Suite == nil {
 			fatal(fmt.Errorf("--suite needs the map generator (bot/internal/mapgen)"))
 		}
-		if suite, err = maps.Suite(*suiteSel); err != nil {
-			fatal(err)
+		seen := map[string]bool{}
+		for _, sel := range suiteSels {
+			grp, err := maps.Suite(sel)
+			if err != nil {
+				fatal(err)
+			}
+			if len(grp) == 0 {
+				fatal(fmt.Errorf("suite %q has no maps", sel))
+			}
+			suiteGroups = append(suiteGroups, grp)
+			for _, e := range grp {
+				if !seen[e.Name] {
+					seen[e.Name] = true
+					suite = append(suite, e)
+				}
+			}
 		}
 	}
 	baseMap := maps.Default()
@@ -182,6 +237,14 @@ func main() {
 		*sim.Result
 		labels []string
 		line   []byte
+		fp     *fpGame // --fingerprint
+	}
+	// pickMap: game i plays suite group i mod n, and within it the maps in turn (one group: map i mod len, variant
+	// 1 + i div len, as before groups existed).
+	pickMap := func(gi int) (maps.SuiteEntry, int64) {
+		grp := suiteGroups[gi%len(suiteGroups)]
+		k := gi / len(suiteGroups)
+		return grp[k%len(grp)], int64(1 + k/len(grp))
 	}
 	replayBase := replayArgs()
 	todo := make([]int, 0, *games)
@@ -209,8 +272,13 @@ func main() {
 				if *scenarios {
 					m, cfg = maps.Scenario(gseed)
 				}
-				if len(suite) > 0 {
-					m = suite[gi%len(suite)].Build(int64(1 + gi/len(suite)))
+				if tf != nil {
+					cfg = tf.Config
+				}
+				mapName := m.Name
+				if len(suiteGroups) > 0 {
+					e, variant := pickMap(gi)
+					m, mapName = e.Build(variant), e.Name
 				}
 				if *ticks > 0 {
 					cfg.PlayingTicks = *ticks
@@ -228,7 +296,15 @@ func main() {
 				// own name as the leader of a round believes it leads and never bids.
 				named := map[string]int{}
 				var ro *roomOut
-				if *room != "" {
+				if tf != nil {
+					var e error
+					if houses, labels, e = fieldHouses(entries[0], tf.Field, rng, latMin, latMax, *skew); e != nil {
+						mu.Lock()
+						firstErr = e
+						mu.Unlock()
+						continue
+					}
+				} else if *room != "" {
 					dg, e := diverse.Generate(gseed)
 					ro = &roomOut{Name: *room, Houses: dg.Houses, UsNetClass: dg.Us.Class, UsLatencyMs: dg.Us.LatencyMs,
 						UsJitterMs: dg.Us.JitterMs, UsSkewMs: dg.Us.Skew}
@@ -264,12 +340,20 @@ func main() {
 						labels = append(labels, en.label)
 					}
 				}
+				// --fingerprint: a recorder around every strategy (it passes everything through: the same game).
+				fpOn := *fingerprint != ""
+				if fpOn {
+					for i := range houses {
+						houses[i].Strategy = newRecorder(houses[i].Strategy)
+					}
+				}
 				rng.Shuffle(len(houses), func(i, j int) {
 					houses[i], houses[j] = houses[j], houses[i]
 					labels[i], labels[j] = labels[j], labels[i]
 				})
-				r, e := sim.Run(m, cfg, houses, sim.Options{Seed: gseed, MapVisible: *mapVisible, HideTicks: *hideTicks, JitterMs: *jitter, BidLog: *bidLog,
-					Trace: *trace || (gi < *gameLines && *curvePoints > 0)})
+				curves := gi < *gameLines && *curvePoints > 0
+				r, e := sim.Run(m, cfg, houses, sim.Options{Seed: gseed, MapVisible: *mapVisible, HideTicks: *hideTicks, JitterMs: *jitter,
+					BidLog: *bidLog || fpOn, Trace: *trace || curves || fpOn})
 				if e != nil {
 					mu.Lock()
 					firstErr = e
@@ -279,12 +363,23 @@ func main() {
 				for i := range r.Houses {
 					r.Houses[i].Strategy = labels[i]
 				}
-				mapName := m.Name
-				if len(suite) > 0 {
-					mapName = suite[gi%len(suite)].Name
-				}
 				g := &gameOut{Game: gi, Seed: gseed, Map: mapName, Config: cfg, Result: r, labels: labels, Room: ro,
 					Replay: fmt.Sprintf("%s --seed %d --only %d", replayBase, *seed, gi)}
+				if fpOn {
+					recs := make([]*recorder, len(houses))
+					for i := range houses {
+						recs[i], _ = houses[i].Strategy.(*recorder)
+					}
+					g.fp = fingerprintGame(gi, gseed, mapName, m, cfg, r, recs)
+					if !*bidLog { // the --out line stays what it is without --fingerprint
+						for i := range r.Rounds {
+							r.Rounds[i].Log = nil
+						}
+					}
+					if !*trace && !curves {
+						r.Trace = nil
+					}
+				}
 				if gi < *gameLines {
 					g.line = gameLine(g.Game, g.Seed, g.Map, g.Replay, r, *curvePoints)
 				}
@@ -341,6 +436,14 @@ func main() {
 			order = append(order, en.label)
 		}
 	}
+	if tf != nil { // the field in seat order
+		for _, s := range tf.Field {
+			if l := fieldLabel(s.Strategy, entries[0].label); stats[l] == nil {
+				stats[l] = &agg{}
+				order = append(order, l)
+			}
+		}
+	}
 	for _, r := range results {
 		for _, h := range r.Houses { // diverse rooms: the field's pool entries, in order of appearance
 			if stats[h.Strategy] == nil {
@@ -387,12 +490,16 @@ func main() {
 	fmt.Printf("%d games in %.1fs on %d workers (%.0f games/s)\n", *games, elapsed.Seconds(), n, float64(*games)/elapsed.Seconds())
 	if r := results[0]; r != nil {
 		net := fmt.Sprintf("latency %s ms + jitter %d, clock skew ±%d ms", *latency, *jitter, *skew)
-		if *room != "" {
+		if *room != "" && tf == nil {
 			net = "network per house (diverse classes)"
 		}
 		fmt.Printf("settings: %d ticks x %d ms, auction %s %d s rounds, game length told: %v, map visible: %v, %s\n",
 			r.Config.PlayingTicks, r.Config.TickIntervalMs, r.Config.AuctionStrategy, r.Config.AuctionRoundDurationSeconds, !*hideTicks, *mapVisible, net)
-		if *room != "" {
+		switch {
+		case tf != nil:
+			fmt.Printf("room %s: %s\n  maps: %s (in turn)\n  field (%d + us = %d): %s\n", tf.Name, tf.Desc, strings.Join(suiteSels, " / "),
+				tf.FieldSize(), tf.FieldSize()+1, tf.Lineup())
+		case *room != "":
 			fmt.Printf("room %s: %s\n", *room, diverse.Describe())
 		}
 		fmt.Println()
@@ -406,6 +513,29 @@ func main() {
 	}
 	us := stats[order[0]]
 	m, ci := meanCI(us.perGame)
+	if tf != nil {
+		var hs [][]sim.HouseResult
+		for _, r := range results {
+			if r != nil {
+				hs = append(hs, r.Houses)
+			}
+		}
+		fmt.Print(whoBeatUs(hs, order[0]))
+	}
+	if *fingerprint != "" {
+		var fgs []*fpGame
+		for _, r := range results {
+			if r != nil {
+				fgs = append(fgs, r.fp)
+			}
+		}
+		f := &fpFile{Tool: "league --fingerprint", Version: 1, Command: strings.Join(os.Args, " "), Room: *room, Seed: *seed, Games: fgs}
+		if err := writeFingerprint(*fingerprint, f); err != nil {
+			fatal(err)
+		}
+		printFingerprintSummary(fgs, order)
+		fmt.Printf("fingerprint: %d games written to %s\n", len(fgs), *fingerprint)
+	}
 	fmt.Println()
 	if *gameLines > 0 {
 		for _, r := range results {
@@ -665,7 +795,7 @@ func fatal(err error) {
 // replayArgs is this command line without the flags that pick which games are played or where they go.
 func replayArgs() string {
 	skip := map[string]bool{"seed": true, "games": true, "only": true, "out": true, "workers": true,
-		"trace": true, "game-lines": true, "curve-points": true}
+		"trace": true, "game-lines": true, "curve-points": true, "fingerprint": true}
 	parts := []string{"league"}
 	flag.Visit(func(f *flag.Flag) {
 		if skip[f.Name] {
