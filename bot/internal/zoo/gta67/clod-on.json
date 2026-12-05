@@ -1,0 +1,9 @@
+{
+  "SupCreditCancelled": true,
+  "SupSplitOrders": true,
+  "SupContractBudget": 0.5,
+  "SupRushThreshold": 0.25,
+  "SupRushPremium": 0.5,
+  "SupQuietDuration": 0.5,
+  "SupProtectShelf": true
+}

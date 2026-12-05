@@ -2,6 +2,7 @@ package gta67
 
 import (
 	"math"
+	"sort"
 
 	"hackitall/bot/internal/core"
 )
@@ -10,6 +11,20 @@ import (
 // bids go out only on the ticker polls (timer calls), as in their auctionLoop (spice.go:165-193).
 func (s *Strategy) auctionCall(o *core.Obs) ([]core.Action, int64) {
 	s.observeRounds(o)
+	if s.p.AucRivalBudget && (s.cashAt == 0 || o.NowMs-s.cashAt > 2000) { // refreshRivalCash (auction.go:36-42, :455-470)
+		s.cashAt = o.NowMs
+		s.cashBy = make(map[string]int64, len(o.Teams))
+		for _, t := range o.Teams {
+			s.cashBy[t.Name] = t.Balance
+		}
+	}
+	if s.p.AucMarket { // auction.go:49-51: value every open store once, for the market rate
+		for _, r := range o.Open {
+			if _, ok := s.relBy[r.StoreID]; !ok {
+				s.maxBidFloat(o, r)
+			}
+		}
+	}
 	var acts []core.Action
 	// setOpeningPrices (spice.go:218-229): every owned store at the API maximum until stock arrives.
 	for _, m := range o.Mine {
@@ -68,7 +83,7 @@ func snipeWindow(roundMs, cooldown int64, p Params) int64 {
 	return floor
 }
 
-// maybeBid is spice.go:231-283.
+// maybeBid is spice.go:231-283 (a34e81f), auction.go:58-125 (2638b41).
 func (s *Strategy) maybeBid(o *core.Obs, a core.Round) (core.Action, bool) {
 	if a.Leader == o.Me || s.myBid[a.ID] > a.HighBid {
 		return core.Action{}, false
@@ -82,11 +97,18 @@ func (s *Strategy) maybeBid(o *core.Obs, a core.Round) (core.Action, bool) {
 	if left > snipeWindow(s.roundMs, cooldown, s.p) || left <= 0 || now < s.nextBidAt {
 		return core.Action{}, false
 	}
+	final := left <= cooldown+s.p.LastShotMarginMs
+	if s.p.AucTiming { // auction.go:80-86
+		var skip bool
+		if final, skip = shotPlan(left, cooldown, s.rttMs, s.p.AucFinalMs); skip {
+			return core.Action{}, false
+		}
+	}
 	maxBid := s.maxBid(o, a)
 	if maxBid <= a.HighBid {
 		return core.Action{}, false
 	}
-	amount := stepAmount(a.HighBid, left, cooldown, s.p)
+	amount := shotAmount(a.HighBid, final, s.p)
 	if amount < o.Set.MinBid {
 		amount = o.Set.MinBid
 	}
@@ -96,11 +118,16 @@ func (s *Strategy) maybeBid(o *core.Obs, a core.Round) (core.Action, bool) {
 	if amount <= a.HighBid {
 		return core.Action{}, false
 	}
-	s.nextBidAt = now + cooldown + 50
-	s.inFlight, s.inRound, s.inAmount = true, a.ID, amount
+	pad := int64(50)
+	if s.p.AucTiming {
+		pad = 10 // auction.go:111-115
+	}
+	s.nextBidAt = now + cooldown + pad
+	s.inFlight, s.inRound, s.inAmount, s.sentAt = true, a.ID, amount, now
 	s.rep["bids"]++
-	if left <= cooldown+s.p.LastShotMarginMs {
+	if final {
 		s.rep["last_shots"]++
+		s.rep["last_shot_left_ms"] += float64(left)
 	}
 	return core.Action{Kind: core.Bid, Round: a.ID, Amount: amount, Tag: "gta"}, true
 }
@@ -108,12 +135,17 @@ func (s *Strategy) maybeBid(o *core.Obs, a core.Round) (core.Action, bool) {
 // stepAmount: high + BidStep x high; on the last realistic shot (left <= cooldown + LastShotMarginMs) at least
 // high + LastShotJump x high + step (spice.go:256-266).
 func stepAmount(high, left, cooldown int64, p Params) int64 {
+	return shotAmount(high, left <= cooldown+p.LastShotMarginMs, p)
+}
+
+// shotAmount: the same with the final-shot decision made by the caller (2638b41 auction.go:91-101).
+func shotAmount(high int64, final bool, p Params) int64 {
 	step := int64(float64(high) * p.BidStep)
 	if step < 1 {
 		step = 1
 	}
 	amount := high + step
-	if left <= cooldown+p.LastShotMarginMs {
+	if final {
 		if jump := high + int64(float64(high)*p.LastShotJump) + step; jump > amount {
 			amount = jump
 		}
@@ -137,7 +169,16 @@ func (s *Strategy) nextWake(o *core.Obs) int64 {
 		if at >= r.EndsAtMs {
 			continue
 		}
-		if t := s.poll(o.NowMs, at); wake == 0 || t < wake {
+		t := s.poll(o.NowMs, at)
+		if s.p.AucTiming { // a poll in the skip zone bids nothing: wake at the first poll of the final shot
+			if _, skip := shotPlan(r.EndsAtMs-t, cool, s.rttMs, s.p.AucFinalMs); skip {
+				t = s.poll(o.NowMs, r.EndsAtMs-finalMs(s.rttMs, s.p.AucFinalMs))
+			}
+		}
+		if t >= r.EndsAtMs {
+			continue
+		}
+		if wake == 0 || t < wake {
 			wake = t
 		}
 	}
@@ -147,8 +188,9 @@ func (s *Strategy) nextWake(o *core.Obs) int64 {
 // poll: the first tick of the bot's 100 ms grid at or after notBefore, strictly after now.
 func (s *Strategy) poll(now, notBefore int64) int64 {
 	t := max(now+1, notBefore)
-	k := (t - s.phase + s.p.PollMs - 1) / s.p.PollMs
-	return s.phase + k*s.p.PollMs
+	per := s.p.pollMs()
+	k := (t - s.phase + per - 1) / per
+	return s.phase + k*per
 }
 
 // ---- the bid ceiling: maxBid / maxBidFloat (spice.go:286-490) ----
@@ -323,6 +365,10 @@ func (s *Strategy) maxBidFloat(o *core.Obs, a core.Round) float64 {
 	} else if avgCust > 0 {
 		rel = cust / avgCust
 	}
+	rel = shrinkRel(rel, s.p.AucShrink) // auction.go:281-282
+	if _, ok := s.relBy[a.StoreID]; !ok {
+		s.relBy[a.StoreID] = rel // first valuation only (setRel, auction.go:414-423)
+	}
 	var q float64
 	switch s.p.Style {
 	case "A":
@@ -358,6 +404,8 @@ func (s *Strategy) maxBidFloat(o *core.Obs, a core.Round) float64 {
 	if panicDNQ {
 		q = math.Max(q, 1.0)
 	}
+	ramp := dnqRamp(wins[o.Me], closed, nStores, s.p.AucDNQFrac, s.p.AucDNQRamp) // auction.go:322-323
+	q *= ramp
 	bid := perSlot * q * s.p.BidAggression
 	if slotsLeft > 1 {
 		bid = math.Min(bid, budget*s.p.BudgetCap)
@@ -368,7 +416,131 @@ func (s *Strategy) maxBidFloat(o *core.Obs, a core.Round) float64 {
 		bid = math.Max(bid, float64(o.Set.MinBid))
 	}
 	value := uStore * (e.pStar - e.cEff) * math.Max(0, float64(T-2))
-	return math.Min(bid, s.p.ValueCap*value)
+	bid = math.Min(bid, s.p.ValueCap*value)
+
+	// auction.go:337-349: the market cap, then the rival-cash cap.
+	if s.p.AucMarket && !panicDNQ && ramp <= 1 {
+		if rate, n := s.marketRate(o); n >= s.p.AucMarketMin {
+			s.rep["market_cap_checks"]++
+			if c := math.Max(float64(o.Set.MinBid), s.p.AucMarketMult*rate*rel); c < bid {
+				bid = c
+				s.rep["market_cap_binds"]++
+			}
+		}
+	}
+	if s.p.AucRivalBudget {
+		if c, ok := rivalBudgetCap(s.cashBy, wins, capStores, o.Me); ok {
+			if cb := math.Max(float64(o.Set.MinBid), float64(c+1)); cb < bid {
+				bid = cb
+				s.rep["rival_cap_binds"]++
+			}
+		}
+	}
+	return bid
+}
+
+// ---- auction v2 helpers (2638b41 auction.go:397-549) ----
+
+// observeRTT: EWMA 0.7 / 0.3 of the bid round trips (auction.go:397-406).
+func (s *Strategy) observeRTT(ms int64) {
+	if ms < 0 {
+		ms = 0
+	}
+	if s.rttMs == 0 {
+		s.rttMs = float64(ms)
+	} else {
+		s.rttMs = 0.7*s.rttMs + 0.3*float64(ms)
+	}
+}
+
+// finalMs: the final-shot threshold max(AucFinalMs, 2 x RTT) (auction.go:475-478).
+func finalMs(rttMs float64, aucFinalMs int64) int64 {
+	f := float64(aucFinalMs)
+	if 2*rttMs > f {
+		f = 2 * rttMs
+	}
+	return int64(math.Floor(f))
+}
+
+// shotPlan is auction.go:474-483: final shot inside max(AucFinalMs, 2 x RTT); skip a bid whose cooldown would still
+// run when the final shot is due.
+func shotPlan(left, cooldown int64, rttMs float64, aucFinalMs int64) (final, skip bool) {
+	f := float64(aucFinalMs)
+	if 2*rttMs > f {
+		f = 2 * rttMs
+	}
+	if float64(left) <= f {
+		return true, false
+	}
+	return false, float64(left-cooldown) < f
+}
+
+// shrinkRel is auction.go:486-491.
+func shrinkRel(rel, k float64) float64 {
+	if k >= 1 || rel <= 0 {
+		return rel
+	}
+	return 1 + k*(rel-1)
+}
+
+// dnqRamp is auction.go:495-505.
+func dnqRamp(myWins, closed, nStores int, frac, ramp float64) float64 {
+	if frac <= 0 || myWins > 0 || nStores <= 0 {
+		return 1
+	}
+	start := frac * float64(nStores)
+	if float64(closed) < start {
+		return 1
+	}
+	span := math.Max(1, float64(nStores)-start)
+	return 1 + ramp*math.Min(1, (float64(closed)-start)/span)
+}
+
+// marketRate is auction.go:509-531 over the closed rounds: the median of price / rel over rounds won by someone
+// else (the leader at close, game/state.go:103-105) whose store we valued.
+func (s *Strategy) marketRate(o *core.Obs) (float64, int) {
+	var r []float64
+	for _, c := range o.Closed {
+		if c.Leader == "" || c.Leader == o.Me {
+			continue
+		}
+		v, ok := s.relBy[c.StoreID]
+		if !ok || v <= 0 || c.HighBid <= 0 {
+			continue
+		}
+		r = append(r, float64(c.HighBid)/v)
+	}
+	return median(r)
+}
+
+func median(r []float64) (float64, int) {
+	if len(r) == 0 {
+		return 0, 0
+	}
+	sort.Float64s(r)
+	m := r[len(r)/2]
+	if len(r)%2 == 0 {
+		m = (r[len(r)/2-1] + r[len(r)/2]) / 2
+	}
+	return m, len(r)
+}
+
+// rivalBudgetCap is auction.go:535-549: the cash of the richest other team below the store cap; ok = false
+// without leaderboard data.
+func rivalBudgetCap(cash map[string]int64, wins map[string]int, capStores int, me string) (int64, bool) {
+	if len(cash) == 0 {
+		return 0, false
+	}
+	var best int64
+	for team, c := range cash {
+		if team == me || wins[team] >= capStores {
+			continue
+		}
+		if c > best {
+			best = c
+		}
+	}
+	return best, true
 }
 
 // storeFactor is spice.go:840-849.
