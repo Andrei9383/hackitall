@@ -284,6 +284,9 @@ type Params struct {
 	// Wait for tick-0 penProbe to resolve before signing real tick-0 contracts (when tickMs>=500), and keep
 	// high-penalty protection active until at least one active contract is delivering.
 	HighPenGuard bool `json:"highPenGuard"`
+	// LowCashT0 (part of HighPenGuard): at tick 0, before the penalty is measured, with post-auction cash
+	// below 30 % of the starting balance, commit only 55 % of the cash and keep contracts short (card #104 A/B).
+	LowCashT0 bool `json:"lowCashT0"`
 	// Enforce FirstStoreBudgetFrac whenever k>=2 and >k+2 stores remain (not only g<k-1), preventing 80k
 	// store-1 overpays that leave us stuck with 1 store.
 	Slot1BudgetGuard bool `json:"slot1BudgetGuard"`
@@ -562,6 +565,7 @@ func DefaultParams() Params {
 		RivalDrainWeight:     0,
 
 		HighPenGuard:     true,
+		LowCashT0:        true,
 		Slot1BudgetGuard: true,
 		RankAwarePart:    true,
 
