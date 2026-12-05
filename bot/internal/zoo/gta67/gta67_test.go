@@ -3,6 +3,7 @@ package gta67
 import (
 	"encoding/json"
 	"math"
+	"os"
 	"testing"
 
 	"hackitall/bot/internal/core"
@@ -86,6 +87,36 @@ func TestStepAmount(t *testing.T) {
 		if got := stepAmount(c.high, c.left, 500, p); got != c.want {
 			t.Errorf("stepAmount(%d, %d) = %d, want %d", c.high, c.left, got, c.want)
 		}
+	}
+}
+
+// The two perturbed files load and move what they say (bot/params/zoo/*.json, read from disk as the league does).
+// gta67-late: window max(0.085 x 10 s, 500 + 250 + 100) = 850 ms, last shot at left <= 750 ms.
+// gta67-undercut: shared-zone base p* x (1 - 0.12), steps of 10 %, floor cEff x 1.03.
+func TestPerturbedFiles(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile("../../../params/zoo/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	late := newT(t, read("gta67-late.json")).p
+	if w := snipeWindow(10_000, 500, late); w != 850 {
+		t.Errorf("late window %d, want 850", w)
+	}
+	if got := stepAmount(10_000, 800, 500, late); got != 12_312 { // step only: 800 > 750
+		t.Errorf("late step at 800 ms = %d, want 12,312", got)
+	}
+	if got := stepAmount(10_000, 750, 500, late); got != 13_135 {
+		t.Errorf("late last shot at 750 ms = %d, want 13,135", got)
+	}
+	if def := Defaults(); snipeWindow(10_000, 500, def) != 1000 || stepAmount(10_000, 800, 500, def) != 13_135 {
+		t.Errorf("defaults moved")
+	}
+	u := newT(t, read("gta67-undercut.json")).p
+	if u.Undercut != 0.12 || u.PriceStep != 0.10 || u.MinMargin != 0.03 || u.BidStep != Defaults().BidStep {
+		t.Errorf("undercut file: %+v", u)
 	}
 }
 
