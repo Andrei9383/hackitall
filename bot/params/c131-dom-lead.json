@@ -1,1 +1,1 @@
-{"domLiftMax": 0.95, "domRatioLo": 2, "domRatioHi": 4, "domKeepRatio": 3, "domFullBid": true, "domFirstLeadMs": 700}
+{"domLiftMax": 0.95, "domRatioLo": 2, "domRatioHi": 4, "domKeepRatio": 3, "domFullBid": true, "domFirstLeadMs": 700, "domLeadRatio": 2}

@@ -427,11 +427,15 @@ type Params struct {
 	// DomRatioHi ramp of its rho (the sealed-bid optimizer prices rivals by the room's price per customer, learned
 	// on far smaller stores).
 	DomFullBid bool `json:"domFullBid"`
-	// DomFirstLeadMs > 0: on the best unsold store with rho > DomRatioLo, while no bid round trip has been measured
-	// yet, the decisive bid fires at least this many ms before the deadline (the prior one-way latency of 60 ms
-	// makes a first bid from a slow network arrive late; with the cash kept for it, the dominant store is often
-	// our first bid).
+	// DomFirstLeadMs > 0: on the best unsold store with rho >= DomLeadRatio (and > DomRatioLo), while no bid round
+	// trip has been measured yet, the decisive bid fires at least this many ms before the deadline (the prior
+	// one-way latency of 60 ms makes a first bid from a slow network arrive late; with the cash kept for it, the
+	// dominant store is often our first bid).
 	DomFirstLeadMs int64 `json:"domFirstLeadMs"`
+	// DomLeadRatio: DomFirstLeadMs only from this rho (strong dominance, as DomKeepRatio; the m3 super-store it was
+	// added for is at rho 18). The rho 1.25-3 gains of the wide ramp owe nothing to it: the ramp from 2 with and
+	// without it was identical off m3 (review #425).
+	DomLeadRatio float64 `json:"domLeadRatio"`
 
 	// ---- card #148: top1SealedCap (auction_top1.go); Top1Frac 0 = off (the auction is the base's, bit for bit) ----
 
@@ -638,6 +642,7 @@ func DefaultParams() Params {
 		DomKeepRatio:   3,
 		DomFullBid:     true,
 		DomFirstLeadMs: 700,
+		DomLeadRatio:   3,
 
 		Top1Frac:      0, // card #148: off by default (a between-round switch: --set top1Frac=0.835)
 		Top1FloorFrac: 0.72,
@@ -697,6 +702,7 @@ func (p Params) validate() error {
 		p.DomLiftMax < 0, p.DomLiftMax > 1, math.IsNaN(p.DomLiftMax), p.DomRatioLo < 1, math.IsNaN(p.DomRatioLo),
 		p.DomRatioHi < p.DomRatioLo, math.IsNaN(p.DomRatioHi), p.DomKeepRatio < 0, math.IsNaN(p.DomKeepRatio),
 		p.DomKeepRatio > 0 && p.DomKeepRatio < 1, p.DomFirstLeadMs < 0, p.DomFirstLeadMs > 5000,
+		p.DomLeadRatio < 1, math.IsNaN(p.DomLeadRatio),
 		!(p.Top1Frac >= 0 && p.Top1Frac <= 1), !(p.Top1FloorFrac >= 0 && p.Top1FloorFrac <= 1),
 		!(p.Top1Standout >= 1), !(p.Top1Slot2Frac >= 0 && p.Top1Slot2Frac <= 1),
 		!(p.Top1AccFrac >= 0 && p.Top1AccFrac <= 1), !(p.Top1HeatFrac >= 0 && p.Top1HeatFrac <= 1),
