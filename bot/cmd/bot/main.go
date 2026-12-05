@@ -49,6 +49,8 @@ func main() {
 	clockDriftMargin := fs.Int64("clock-drift-margin", 50, "with the drift model on, bids land this many ms earlier")
 	clockDateSteps := fs.Bool("clock-date-steps", true, "with the drift model on, a Date header showing a step back inside "+
 		"the round may delay the bid to the stepped clock (false: Date headers only ever make bids earlier)")
+	tick0 := fs.String("tick0", "fast", "tick-0 path: fast = sign the opening contracts as soon as the last auction round closes, "+
+		"reads in the background (card #104); classic = read everything first, then sign (before card #104)")
 	check := fs.Bool("check", false, "check the server and key (identity, phase, auction settings, round trip, clock offset), then exit: 0 = fit to play")
 	checkN := fs.Int("check-requests", 20, "--check: requests for the round-trip measurement")
 	checkStream := fs.Bool("check-stream", false, "--check: also open /stream for 5 s (replaces the stream of a bot already running with this key)")
@@ -61,6 +63,10 @@ func main() {
 	_ = level.UnmarshalText([]byte(*logLevel))
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 
+	if *tick0 != "fast" && *tick0 != "classic" {
+		fmt.Fprintln(os.Stderr, "--tick0: want fast or classic")
+		os.Exit(2)
+	}
 	if *apiKey == "" {
 		fmt.Fprintln(os.Stderr, "--api-key is required")
 		os.Exit(2)
@@ -86,12 +92,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	slog.Info("starting", "server", *server, "strategy", *strategy, "params", string(params), "ticks", *ticks)
+	slog.Info("starting", "server", *server, "strategy", *strategy, "params", string(params), "ticks", *ticks, "tick0", *tick0)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	d := live.New(live.Options{Server: *server, APIKey: *apiKey, Strategy: strat, TicksHint: *ticks,
-		LogDir: *logDir, ExitOnFinish: *exitOnFinish, NoClockClamp: !*clockClamp,
+		LogDir: *logDir, ExitOnFinish: *exitOnFinish, NoClockClamp: !*clockClamp, FastTick0: *tick0 == "fast",
 		NoClockDrift: !*clockDrift, ClockDriftMarginMs: *clockDriftMargin, NoClockDateSteps: !*clockDateSteps})
 	if err := d.Run(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("driver stopped", "err", err)

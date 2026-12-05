@@ -1,0 +1,414 @@
+G1 Game 1 - Default map (Trial run, map Default): 20 houses, 24 stores, 300 x 1000 ms, R 65.57, drills [18, 19, 22, 23, 23, 24, 24]
+G2 Game 2 - Standard 40 (Trial run, map T Forty A): 20 houses, 40 stores, 500 x 1000 ms, R 62.57, drills [18, 18, 21, 21, 22, 22, 24]
+G3 Game 3 - Standard 40 (second draw) (Trial run, map T Forty Std C): 20 houses, 40 stores, 500 x 2000 ms, R 68.57, drills [19, 20, 21, 23, 25, 26, 26]
+S1 Game 4 - Standard 24 (Trial run 2, map T Twenty-Four): 12 houses, 24 stores, 500 x 2000 ms, R 69.43, drills [18, 20, 23, 24, 25, 26, 26]
+S2 Game 5 - Standard 26 (Trial run 2, map T Twenty-Six): 13 houses, 26 stores, 500 x 2000 ms, R 67.71, drills [20, 20, 23, 23, 23, 24, 25]
+
+== family andrei
+  S1  Andrei 1      andrei/b     rank 7/12 score 1710990 | t0 [73] ['ceil(1.05R)'] empty [] | steady 2.0x late 2.17x chg 5.6
+      auction: 24 bids/5 rounds (first r3 of 24), 4.8/round, open@start 1.0, last bid 3975 ms ([175, 7851]), raise x1.367, answered 0.83 of 23 (185 ms), rep [], bal-12k 0, wins [(11, 30732, 0.307)]
+      supply: n 196 dur [[50, 142], [13, 10], [11, 8]] cap% 0.72 prem [[0, 177], [1, 19]] drill [[1, 142], [2, 42]] qty 15.0 c/st/t 0.392 cancels 173 (end-1 1.0) late ends {'to_T+1': 23} max end-T 1 probe400 1
+      t0-2: {"0": ["11x37@r1+0", "11x37@r1+0", "11x38@r1+0", "11x38@r1+0", "11x38@r1+0", "11x38@r1+0"], "2": ["50x3@r1+0"]}
+  S1  Andrei 2      andrei/a     rank 10/12 score 847148 | t0 [73] ['ceil(1.05R)'] empty [] | steady 2.0x late 2.17x chg 5.8
+      auction: 14 bids/4 rounds (first r1 of 24), 3.5/round, open@start 0.75, last bid 7875.0 ms ([6051, 9942]), raise x1.394, answered 0.77 of 13 (351.5 ms), rep [[50, 2]], bal-12k 0, wins [(1, 55888, 0.559)]
+      supply: n 131 dur [[50, 95], [18, 7], [26, 7]] cap% 0.73 prem [[0, 124], [1, 7]] drill [[1, 119], [2, 8]] qty 9 c/st/t 0.262 cancels 118 (end-1 1.0) late ends {'to_T+1': 13} max end-T 1 probe400 0
+      t0-2: {"0": ["14x19@r1+0", "14x19@r1+0", "14x19@r1+0", "14x19@r1+0", "14x20@r1+0", "14x20@r1+0"], "2": ["50x3@r1+0"]}
+  S1  Andrei 3      andrei/a     rank 1/12 score 3224146 | t0 [73] ['ceil(1.05R)'] empty [] | steady 2.0x late 2.17x chg 7.0
+      auction: 10 bids/3 rounds (first r1 of 24), 3.33/round, open@start 0.67, last bid 6372 ms ([1381, 9378]), raise x1.291, answered 0.78 of 9 (232 ms), rep [], bal-12k 0, wins [(23, 85459, 0.855)]
+      supply: n 568 dur [[50, 409], [5, 52], [7, 24]] cap% 0.72 prem [[0, 528], [1, 37]] drill [[1, 458], [2, 99]] qty 14.0 c/st/t 1.136 cancels 536 (end-1 0.96) late ends {'to_T': 1, 'to_T+1': 32} max end-T 1 probe400 0
+      t0-2: {"0": ["5x18@r1+0", "5x19@r1+0", "5x19@r1+0", "5x19@r1+0", "5x19@r1+0", "5x19@r1+0"], "1": ["5x16@r1+0", "5x17@r1+0"], "2": ["5x19@r1+1", "5x19@r1+1", "5x20@r1+0"]}
+  S2  Andrei 1      andrei/b     rank 10/13 score 1440152 | t0 [75] ['1.11 R'] empty [] | steady 1.85x late 1.95x chg 2.4
+      auction: 45 bids/11 rounds (first r1 of 26), 4.09/round, open@start 1.0, last bid 1935 ms ([375, 7984]), raise x1.402, answered 0.79 of 43 (180.0 ms), rep [[50, 10], [8975, 2]], bal-12k 0, wins [(8, 9269, 0.093), (11, 17426, 0.192)]
+      supply: n 118 dur [[50, 92], [9, 4], [11, 2]] cap% 0.78 prem [[1, 113], [2, 5]] drill [[2, 60], [1, 49]] qty 1.0 c/st/t 0.118 cancels 100 (end-1 0.95) late ends {'to_T+1': 13} max end-T 1 probe400 0
+      t0-2: {"0": ["9x109@r1+1", "9x131@r1+1"]}
+  S2  Andrei 2      andrei/a     rank 2/13 score 2290785 | t0 [75] ['1.11 R'] empty [] | steady 1.8x late 1.95x chg 8.6
+      auction: 5 bids/5 rounds (first r4 of 26), 1.0/round, open@start 0.0, last bid 861 ms ([331, 922]), raise x1.824, answered 0.0 of 3 (None ms), rep [[12204, 4]], bal-12k 0, wins [(4, 78424, 0.784), (25, 12204, 0.566)]
+      supply: n 483 dur [[50, 270], [5, 68], [6, 22]] cap% 0.56 prem [[0, 438], [1, 39]] drill [[2, 283], [1, 183]] qty 14 c/st/t 0.483 cancels 445 (end-1 0.92) late ends {'to_T': 2, 'to_T+1': 37} max end-T 1 probe400 0
+      t0-2: {"0": ["5x13@r1+0", "5x13@r1+0", "5x14@r1+0", "5x15@r1+0", "5x15@r1+0"], "1": ["5x11@r2+0", "5x6@r2+0"], "2": ["5x10@r2+0", "5x11@r2+0", "5x13@r2+0"]}
+  S2  Andrei 3      andrei/a     rank 5/13 score 2177324 | t0 [75] ['1.11 R'] empty [] | steady 1.8x late 1.95x chg 8.2
+      auction: 20 bids/5 rounds (first r2 of 26), 4.0/round, open@start 1.0, last bid 1355 ms ([743, 9911]), raise x1.372, answered 0.83 of 18 (201 ms), rep [], bal-12k 0, wins [(10, 83070, 0.831), (15, 2767, 0.163)]
+      supply: n 420 dur [[50, 212], [4, 44], [5, 29]] cap% 0.5 prem [[0, 391], [1, 24]] drill [[1, 249], [2, 145]] qty 16.0 c/st/t 0.42 cancels 375 (end-1 0.99) late ends {'to_T+1': 41} max end-T 1 probe400 0
+      t0-2: {"0": ["5x11@r1+0", "5x12@r1+0", "5x16@r1+0", "5x16@r1+0", "5x17@r1+0", "5x17@r1+0", "5x17@r1+0"], "1": ["5x20@r2+0", "5x6@r2+0"], "2": ["5x11@r2+0", "5x20@r2+0", "5x20@r2+0"]}
+  stable: empty_price, dur_mode, cancel_end-1, last_ends
+  varies: tick0_formula, premium_mode, bids_per_round, last_bid_ms_med, steady_x_cheapest, probe_400_t0
+  variant andrei/a (games ['S1', 'S2']): stable empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, probe_400_t0 | varies tick0_formula, bids_per_round, last_bid_ms_med, steady_x_cheapest
+  variant andrei/b (games ['S1', 'S2']): stable empty_price, dur_mode, cancel_end-1, last_ends | varies tick0_formula, premium_mode, bids_per_round, last_bid_ms_med, steady_x_cheapest, probe_400_t0
+
+== family dns
+  S1  Wildcard 1    dns          rank 12/12 score 100000 | t0 [] [] empty [] | steady Nonex late Nonex chg None
+      auction: 0 bids/0 rounds (first rNone of 24), None/round, open@start None, last bid None ms (None), raise xNone, answered None of 0 (None ms), rep [], bal-12k 0, wins []
+      supply: n 0 dur [] cap% None prem [] drill [] qty None c/st/t 0.0 cancels 0 (end-1 None) late ends {} max end-T None probe400 0
+      t0-2: {}
+  stable: tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, bids_per_round, last_bid_ms_med, steady_x_cheapest, probe_400_t0
+  varies: 
+
+== family moto
+  S1  Moto 1        moto/jumper  rank 5/12 score 1837689 | t0 [66] ['0.95 R'] empty [] | steady 2.06x late 2.5x chg 35.3
+      auction: 2 bids/2 rounds (first r2 of 24), 1.0/round, open@start 0.0, last bid 1094.0 ms ([817, 1371]), raise x3.515, answered None of 0 (None ms), rep [], bal-12k 0, wins [(2, 64351, 0.644), (18, 2917, 0.082)]
+      supply: n 351 dur [[6, 273], [50, 52], [7, 3]] cap% 0.15 prem [[0, 224], [1, 101]] drill [[2, 218], [1, 117]] qty 21 c/st/t 0.351 cancels 22 (end-1 0.0) late ends {'before_T': 19, 'to_T+1': 10} max end-T 1 probe400 0
+      t0-2: {"0": ["7x150@r2+0"], "1": ["3x16@r2+0", "7x66@r2+0"], "2": ["5x42@r1+1", "9x17@r1+1"]}
+  S1  Moto 2        moto/late    rank 3/12 score 2406070 | t0 [39] ['0.56 R'] empty [] | steady 2.11x late 2.39x chg 23.9
+      auction: 7 bids/6 rounds (first r2 of 24), 1.17/round, open@start 0.0, last bid 3072.0 ms ([69, 3111]), raise x1.046, answered 0.2 of 5 (1922 ms), rep [], bal-12k 0, wins [(8, 81795, 0.818), (15, 3658, 0.201)]
+      supply: n 961 dur [[20, 916], [5, 21], [10, 21]] cap% 0.0 prem [[3, 558], [2, 390]] drill [[1, 568], [2, 391]] qty 8 c/st/t 0.961 cancels 0 (end-1 None) late ends {'before_T': 45, 'to_T': 3, 'to_T+1': 3, 'past_T': 4} max end-T 4 probe400 0
+      t0-2: {"1": ["5x133@r2+1"]}
+  S2  Moto 1        moto/jumper  rank 13/13 score 508113 | t0 [68] ['ceil(R)'] empty [] | steady 1.75x late 2.2x chg 57.2
+      auction: 2 bids/2 rounds (first r10 of 26), 1.0/round, open@start 0.0, last bid 848.5 ms ([844, 853]), raise x1.221, answered 0.0 of 1 (None ms), rep [], bal-12k 0, wins [(13, 79602, 0.796)]
+      supply: n 361 dur [[3, 296], [6, 31], [4, 8]] cap% 0.01 prem [[0, 322], [1, 37]] drill [[5, 245], [4, 77]] qty 95 c/st/t 0.722 cancels 2 (end-1 0.5) late ends {'before_T': 8, 'to_T+1': 2} max end-T 1 probe400 0
+      t0-2: {"0": ["3x38@r2+2", "4x186@r1+2"], "2": ["4x64@r2+1"]}
+  S2  Moto 2        moto/late    rank 6/13 score 1905596 | t0 [40] ['2*cheapest'] empty [] | steady 1.75x late 2.2x chg 45.0
+      auction: 2 bids/2 rounds (first r16 of 26), 1.0/round, open@start 0.0, last bid 294.5 ms ([48, 541]), raise x1.028, answered None of 0 (None ms), rep [], bal-12k 0, wins [(16, 58572, 0.586), (21, 19484, 0.47)]
+      supply: n 478 dur [[20, 332], [10, 119], [5, 10]] cap% 0.0 prem [[3, 476], [1, 2]] drill [[2, 257], [1, 219]] qty 16.0 c/st/t 0.478 cancels 0 (end-1 None) late ends {'before_T': 14, 'to_T': 21} max end-T 0 probe400 0
+      t0-2: {"1": ["5x161@r2+3", "5x25@r2+3"]}
+  stable: empty_price, cancel_end-1, probe_400_t0
+  varies: tick0_formula, dur_mode, premium_mode, last_ends, bids_per_round, last_bid_ms_med, steady_x_cheapest
+  variant moto/jumper (games ['S1', 'S2']): stable empty_price, premium_mode, cancel_end-1, last_ends, bids_per_round, probe_400_t0 | varies tick0_formula, dur_mode, last_bid_ms_med, steady_x_cheapest
+  variant moto/late (games ['S1', 'S2']): stable empty_price, dur_mode, premium_mode, cancel_end-1, probe_400_t0 | varies tick0_formula, last_ends, bids_per_round, last_bid_ms_med, steady_x_cheapest
+
+== family ours
+  S1  Yolooo 1      ours/decoy   rank 9/12 score 1183226 | t0 [31] ['0.45 R'] empty [] | steady 1.72x late 1.72x chg 0.2
+      auction: 8 bids/6 rounds (first r1 of 24), 1.33/round, open@start 0.0, last bid 4861.5 ms ([3982, 8426]), raise x1.448, answered 0.33 of 6 (751.0 ms), rep [[6000, 4], [15000, 2]], bal-12k 0, wins [(4, 6000, 0.06), (6, 6000, 0.064)]
+      supply: n 77 dur [[50, 70], [42, 1], [37, 1]] cap% 0.91 prem [[0, 75], [1, 2]] drill [[1, 55], [2, 22]] qty 28 c/st/t 0.077 cancels 2 (end-1 0.0) late ends {'to_T': 7} max end-T 0 probe400 0
+      t0-2: {"1": ["50x34@r1+1", "50x34@r1+1"]}
+  S2  Yolooo 1      ours/decoy   rank 11/13 score 1136686 | t0 [34] ['0.50 R'] empty [] | steady 1.7x late 1.7x chg 0.2
+      auction: 13 bids/4 rounds (first r1 of 26), 3.25/round, open@start 0.0, last bid 6190.0 ms ([5320, 7137]), raise x1.166, answered 0.82 of 11 (790 ms), rep [[6000, 4], [9000, 3], [12000, 2]], bal-12k 0, wins [(3, 15000, 0.15), (5, 9000, 0.106)]
+      supply: n 86 dur [[50, 82], [49, 1], [46, 1]] cap% 0.95 prem [[0, 84], [1, 2]] drill [[1, 85], [2, 1]] qty 17.0 c/st/t 0.086 cancels 0 (end-1 None) late ends {'to_T': 4} max end-T 0 probe400 0
+      t0-2: {"1": ["50x26@r1+1", "50x26@r1+1"]}
+  stable: empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, probe_400_t0
+  varies: tick0_formula, bids_per_round, last_bid_ms_med, steady_x_cheapest
+  variant ours/decoy (games ['S1', 'S2']): stable empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, probe_400_t0 | varies tick0_formula, bids_per_round, last_bid_ms_med, steady_x_cheapest
+
+== family ph0en1x
+  G1  Team A 1      ph0en1x/id7  rank 7/20 score 473544 | t0 [66] ['ceil(R)'] empty [] | steady 2.0x late 2.0x chg 9.7
+      auction: 2 bids/2 rounds (first r11 of 24), 1.0/round, open@start 0.0, last bid 234.5 ms ([105, 364]), raise x2.375, answered 0.0 of 1 (None ms), rep [[11875, 2]], bal-12k 0, wins [(12, 11875, 0.119)]
+      supply: n 30 dur [[30, 25], [5, 5]] cap% 0.83 prem [[0, 26], [2, 3]] drill [[1, 14], [2, 12]] qty 61.0 c/st/t 0.1 cancels 6 (end-1 0.0) late ends {'past_T': 2} max end-T 16 probe400 0
+      t0-2: {"1": ["5x99@r1+0"]}
+  G1  Team A 2      ph0en1x/id8  rank 3/20 score 641695 | t0 [66] ['ceil(R)'] empty [] | steady 1.83x late 1.94x chg 46.0
+      auction: 1 bids/1 rounds (first r11 of 24), 1.0/round, open@start 0.0, last bid 268 ms ([268, 268]), raise x7.038, answered None of 0 (None ms), rep [], bal-12k 0, wins [(11, 83574, 0.836)]
+      supply: n 92 dur [[3, 40], [30, 22], [4, 5]] cap% 0.24 prem [[0, 52], [2, 19]] drill [[2, 49], [3, 30]] qty 78.0 c/st/t 0.307 cancels 10 (end-1 0.0) late ends {'past_T': 4} max end-T 28 probe400 0
+      t0-2: {"1": ["4x210@r1+0"], "2": ["3x22@r2+0"]}
+  G1  Team A 3      ph0en1x/id9  rank 4/20 score 598111 | t0 [66] ['ceil(R)'] empty [] | steady 2.28x late 2.28x chg 27.3
+      auction: 3 bids/2 rounds (first r1 of 24), 1.5/round, open@start 0.0, last bid 697.0 ms ([585, 809]), raise x1.095, answered 0.5 of 2 (843 ms), rep [], bal-12k 0, wins [(3, 81505, 0.815)]
+      supply: n 38 dur [[26, 35], [12, 1], [18, 1]] cap% 0.0 prem [[0, 38]] drill [[1, 23], [2, 15]] qty 32.0 c/st/t 0.127 cancels 6 (end-1 0.0) late ends {'past_T': 3} max end-T 15 probe400 0
+      t0-2: {"1": ["12x82@r1+0"]}
+  G1  Team A 4      ph0en1x/id10 rank 10/20 score 392495 | t0 [42] ['0.64 R'] empty [] | steady 2.33x late 2.28x chg 25.0
+      auction: 5 bids/2 rounds (first r6 of 24), 2.5/round, open@start 0.0, last bid 437.5 ms ([134, 741]), raise x1.444, answered 0.75 of 4 (420 ms), rep [], bal-12k 0, wins [(7, 73800, 0.738)]
+      supply: n 14 dur [[25, 14]] cap% 0.0 prem [[1, 11], [0, 3]] drill [[1, 11], [2, 3]] qty 56.5 c/st/t 0.047 cancels 1 (end-1 0.0) late ends {'past_T': 2} max end-T 10 probe400 0
+      t0-2: {"1": ["25x47@r1+0"]}
+  G1  Team A 5      ph0en1x/id11 rank 2/20 score 714332 | t0 [42] ['0.64 R'] empty [] | steady 2.94x late 3.39x chg 53.7
+      auction: 8 bids/4 rounds (first r1 of 24), 2.0/round, open@start 0.0, last bid 1009.5 ms ([392, 3378]), raise x1.389, answered 0.57 of 7 (475.0 ms), rep [], bal-12k 0, wins [(9, 43584, 0.436)]
+      supply: n 20 dur [[18, 20]] cap% 0.0 prem [[1, 17], [0, 3]] drill [[1, 12], [2, 6]] qty 74.0 c/st/t 0.067 cancels 1 (end-1 0.0) late ends {'before_T': 1, 'past_T': 1} max end-T 15 probe400 0
+      t0-2: {"1": ["18x134@r1+0"]}
+  G1  Team A 6      ph0en1x/id12 rank 1/20 score 1103325 | t0 [67] ['ceil(R)+1'] empty [] | steady 2.33x late 2.33x chg 8.0
+      auction: 1 bids/1 rounds (first r1 of 24), 1.0/round, open@start 0.0, last bid 212 ms ([212, 212]), raise x1.097, answered None of 0 (None ms), rep [], bal-12k 0, wins [(1, 86000, 0.86)]
+      supply: n 266 dur [[30, 266]] cap% 1.0 prem [[3, 261], [2, 5]] drill [[1, 266]] qty 6.0 c/st/t 0.887 cancels 0 (end-1 None) late ends {'to_T': 1, 'to_T+1': 1, 'past_T': 28} max end-T 29 probe400 0
+      t0-2: {"1": ["30x22@r1+2"]}
+  G1  Team A 7      ph0en1x/id13 rank 11/20 score 348929 | t0 [42] ['0.64 R'] empty [] | steady 1.78x late 1.83x chg 23.7
+      auction: 9 bids/5 rounds (first r1 of 24), 1.8/round, open@start 0.0, last bid 1110 ms ([75, 1902]), raise x1.252, answered 0.5 of 8 (393.5 ms), rep [], bal-12k 0, wins [(8, 60189, 0.602)]
+      supply: n 14 dur [[25, 14]] cap% 0.0 prem [[1, 9], [0, 5]] drill [[1, 8], [2, 6]] qty 81.5 c/st/t 0.047 cancels 1 (end-1 0.0) late ends {'past_T': 1} max end-T 13 probe400 0
+      t0-2: {"1": ["25x67@r1+0"]}
+  G2  Team B 1      ph0en1x/id7  rank 1/20 score 2549885 | t0 [63] ['ceil(R)'] empty [] | steady 2.06x late 2.28x chg 23.8
+      auction: 2 bids/2 rounds (first r3 of 40), 1.0/round, open@start 0.0, last bid 529.5 ms ([28, 1031]), raise x1.114, answered None of 0 (None ms), rep [], bal-12k 0, wins [(3, 55159, 0.552), (29, 36841, 0.822)]
+      supply: n 131 dur [[32, 69], [3, 31], [4, 5]] cap% 0.0 prem [[0, 87], [2, 30]] drill [[4, 38], [1, 34]] qty 83 c/st/t 0.131 cancels 14 (end-1 0.0) late ends {'before_T': 2, 'past_T': 4} max end-T 14 probe400 0
+      t0-2: {"0": ["3x60@r1+0", "3x88@r1+0"], "2": ["3x56@r2+0", "3x83@r2+0"]}
+  G2  Team B 2      ph0en1x/id8  rank 2/20 score 2453305 | t0 [63] ['ceil(R)'] empty [] | steady 2.0x late 2.33x chg 28.4
+      auction: 2 bids/2 rounds (first r27 of 40), 1.0/round, open@start 0.0, last bid 626.5 ms ([190, 1063]), raise x2.281, answered None of 0 (None ms), rep [], bal-12k 0, wins [(27, 70400, 0.704), (38, 15560, 0.526)]
+      supply: n 175 dur [[32, 68], [3, 56], [4, 11]] cap% 0.0 prem [[0, 135], [2, 26]] drill [[2, 64], [4, 56]] qty 89 c/st/t 0.175 cancels 14 (end-1 0.0) late ends {'past_T': 5} max end-T 11 probe400 0
+      t0-2: {"0": ["3x156@r1+0", "4x69@r1+0"], "1": ["3x12@r2+0"], "2": ["3x108@r2+0", "3x17@r2+0"]}
+  G2  Team B 3      ph0en1x/id9  rank 12/20 score 1770352 | t0 [63] ['ceil(R)'] empty [] | steady 2.11x late 2.11x chg 35.6
+      auction: 7 bids/7 rounds (first r8 of 40), 1.0/round, open@start 0.0, last bid 1839 ms ([199, 2374]), raise x1.041, answered 0.0 of 5 (None ms), rep [], bal-12k 0, wins [(8, 60322, 0.603), (35, 21240, 0.535)]
+      supply: n 183 dur [[24, 83], [22, 75], [5, 7]] cap% 0.0 prem [[0, 145], [1, 30]] drill [[2, 99], [1, 67]] qty 19 c/st/t 0.183 cancels 29 (end-1 0.0) late ends {'before_T': 8, 'to_T': 6} max end-T 0 probe400 0
+      t0-2: {"0": ["5x102@r1+0", "8x62@r2+0"], "1": ["5x1@r2+0", "5x2@r2+0"], "2": ["5x39@r2+0", "8x7@r2+0"]}
+  G2  Team B 4      ph0en1x/id10 rank 17/20 score 546653 | t0 [40] ['0.64 R'] empty [] | steady 2.39x late 2.33x chg 46.7
+      auction: 4 bids/2 rounds (first r1 of 40), 2.0/round, open@start 0.0, last bid 478.0 ms ([172, 784]), raise x1.8, answered 1.0 of 2 (340.0 ms), rep [], bal-12k 0, wins [(1, 24260, 0.243), (2, 38394, 0.507)]
+      supply: n 62 dur [[18, 61], [17, 1]] cap% 0.0 prem [[1, 60], [0, 2]] drill [[1, 34], [2, 28]] qty 20.0 c/st/t 0.062 cancels 0 (end-1 None) late ends {'before_T': 5} max end-T -1 probe400 0
+      t0-2: {"1": ["18x42@r2+0"], "2": ["18x21@r2+0"]}
+  G2  Team B 5      ph0en1x/id11 rank 10/20 score 1797547 | t0 [64] ['ceil(R)+1'] empty [] | steady 2.0x late 2.22x chg 9.3
+      auction: 3 bids/3 rounds (first r19 of 40), 1.0/round, open@start 0.0, last bid 308 ms ([149, 1063]), raise x2.813, answered 0.0 of 1 (None ms), rep [], bal-12k 0, wins [(19, 39913, 0.399), (28, 35785, 0.596)]
+      supply: n 565 dur [[30, 552], [28, 2], [25, 2]] cap% 0.0 prem [[2, 565]] drill [[1, 564], [2, 1]] qty 6 c/st/t 0.565 cancels 0 (end-1 None) late ends {'before_T': 21, 'to_T': 14, 'to_T+1': 1} max end-T 1 probe400 0
+      t0-2: {"0": ["30x40@r1+2"], "2": ["30x3@r1+2"]}
+  G2  Team B 6      ph0en1x/id12 rank 18/20 score 100000 | t0 [] [] empty [] | steady Nonex late Nonex chg None
+      auction: 0 bids/0 rounds (first rNone of 40), None/round, open@start None, last bid None ms (None), raise xNone, answered None of 0 (None ms), rep [], bal-12k 0, wins []
+      supply: n 0 dur [] cap% None prem [] drill [] qty None c/st/t 0.0 cancels 0 (end-1 None) late ends {} max end-T None probe400 0
+      t0-2: {}
+  G3  Team B 1      ph0en1x/id7  rank 10/20 score 1914838 | t0 [69] ['ceil(R)'] empty [] | steady 2.0x late 2.24x chg 12.0
+      auction: 2 bids/2 rounds (first r7 of 40), 1.0/round, open@start 0.0, last bid 46.0 ms ([23, 69]), raise x1.097, answered None of 0 (None ms), rep [], bal-12k 0, wins [(7, 56068, 0.561), (32, 22723, 0.517)]
+      supply: n 101 dur [[32, 70], [3, 9], [4, 3]] cap% 0.0 prem [[0, 97], [1, 4]] drill [[2, 73], [3, 16]] qty 52 c/st/t 0.101 cancels 10 (end-1 0.0) late ends {'before_T': 2, 'to_T+1': 1, 'past_T': 2} max end-T 14 probe400 0
+      t0-2: {"1": ["3x119@r1+0", "4x161@r1+0"], "2": ["3x36@r2+0"]}
+  G3  Team B 2      ph0en1x/id8  rank 1/20 score 2928934 | t0 [69] ['ceil(R)'] empty [] | steady 1.95x late 2.34x chg 25.8
+      auction: 2 bids/2 rounds (first r31 of 40), 1.0/round, open@start 0.0, last bid 199.0 ms ([186, 212]), raise x1.374, answered None of 0 (None ms), rep [], bal-12k 0, wins [(31, 70400, 0.704), (38, 16020, 0.541)]
+      supply: n 165 dur [[32, 86], [3, 43], [4, 5]] cap% 0.0 prem [[0, 153], [1, 9]] drill [[3, 74], [2, 68]] qty 60 c/st/t 0.165 cancels 13 (end-1 0.0) late ends {'before_T': 4, 'past_T': 6} max end-T 20 probe400 0
+      t0-2: {"0": ["3x142@r1+0", "3x78@r1+0"], "1": ["3x18@r1+0"], "2": ["3x46@r2+0", "3x65@r1+0", "3x73@r2+0"]}
+  G3  Team B 3      ph0en1x/id9  rank 9/20 score 1953583 | t0 [69] ['ceil(R)'] empty [] | steady 2.26x late 2.26x chg 27.5
+      auction: 11 bids/7 rounds (first r3 of 40), 1.57/round, open@start 0.0, last bid 1164 ms ([666, 2426]), raise x1.175, answered 0.44 of 9 (264.0 ms), rep [], bal-12k 0, wins [(4, 59208, 0.592), (37, 10628, 0.261)]
+      supply: n 159 dur [[24, 95], [23, 45], [9, 4]] cap% 0.0 prem [[0, 156], [1, 3]] drill [[2, 88], [1, 52]] qty 28 c/st/t 0.159 cancels 26 (end-1 0.0) late ends {'before_T': 6, 'to_T': 7} max end-T 0 probe400 0
+      t0-2: {"0": ["7x109@r1+0", "9x58@r1+0"], "1": ["10x9@r1+0", "9x5@r1+0"]}
+  G3  Team B 4      ph0en1x/id10 rank 18/20 score 469205 | t0 [44] ['0.64 R'] empty [] | steady 2.42x late 2.42x chg 43.0
+      auction: 9 bids/4 rounds (first r1 of 40), 2.25/round, open@start 0.0, last bid 386.5 ms ([87, 1557]), raise x1.173, answered 0.71 of 7 (267 ms), rep [], bal-12k 0, wins [(2, 34639, 0.346), (6, 30636, 0.469)]
+      supply: n 62 dur [[18, 61], [17, 1]] cap% 0.0 prem [[1, 62]] drill [[1, 58], [2, 4]] qty 15.0 c/st/t 0.062 cancels 0 (end-1 None) late ends {'before_T': 5} max end-T -1 probe400 0
+      t0-2: {"1": ["18x34@r1+1"], "2": ["18x17@r1+1"]}
+  G3  Team B 5      ph0en1x/id11 rank 3/20 score 2522765 | t0 [69, 70] ['ceil(R)', 'ceil(R)+1'] empty [] | steady 2.05x late 2.32x chg 10.2
+      auction: 5 bids/5 rounds (first r17 of 40), 1.0/round, open@start 0.0, last bid 486 ms ([223, 1235]), raise x1.358, answered 0.0 of 3 (None ms), rep [[21583, 2]], bal-12k 0, wins [(17, 64417, 0.644), (33, 21583, 0.607)]
+      supply: n 670 dur [[30, 655], [28, 2], [26, 2]] cap% 0.0 prem [[3, 606], [2, 64]] drill [[1, 658], [2, 12]] qty 6.0 c/st/t 0.67 cancels 0 (end-1 None) late ends {'before_T': 26, 'to_T': 17} max end-T 0 probe400 0
+      t0-2: {"0": ["30x21@r1+2"], "2": ["30x2@r1+2"]}
+  G3  Team B 6      ph0en1x/id12 rank 6/20 score 2191482 | t0 [69] ['ceil(R)'] empty [] | steady 2.05x late 2.26x chg 5.7
+      auction: 4 bids/4 rounds (first r3 of 40), 1.0/round, open@start 0.0, last bid 209.5 ms ([125, 1106]), raise x3.474, answered 0.0 of 2 (None ms), rep [[13838, 2]], bal-12k 0, wins [(3, 78741, 0.787), (39, 13146, 0.618)]
+      supply: n 561 dur [[43, 395], [6, 41], [37, 9]] cap% 0.0 prem [[1, 521], [2, 28]] drill [[2, 281], [1, 280]] qty 6 c/st/t 0.561 cancels 1 (end-1 0.0) late ends {'before_T': 5, 'to_T': 28} max end-T 0 probe400 0
+      t0-2: {"0": ["6x68@r1+0"], "2": ["6x35@r1+0"]}
+  S1  EduardNita 1  ph0en1x/eduard rank 11/12 score 200404 | t0 [28] ['0.40 R'] empty [] | steady 1.56x late 1.56x chg 0.2
+      auction: 6 bids/4 rounds (first r10 of 24), 1.5/round, open@start 1.0, last bid 7119.0 ms ([2849, 9827]), raise x1.2, answered 0.5 of 4 (213.0 ms), rep [], bal-12k 0, wins [(12, 4401, 0.044), (14, 4009, 0.042)]
+      supply: n 136 dur [[15, 136]] cap% 0.0 prem [[0, 136]] drill [[1, 68], [2, 68]] qty 8.0 c/st/t 0.136 cancels 0 (end-1 None) late ends {'before_T': 12, 'past_T': 4} max end-T 11 probe400 0
+      t0-2: {"1": ["15x8@r1+0", "15x8@r1+0", "15x8@r2+0", "15x8@r2+0"]}
+  S2  EduardNita 1  ph0en1x/eduard rank 12/13 score 1110209 | t0 [69] ['ceil(R)+1'] empty [] | steady 1.85x late 2.2x chg 13.4
+      auction: 3 bids/3 rounds (first r13 of 26), 1.0/round, open@start 0.0, last bid 141 ms ([38, 1018]), raise x4.533, answered 0.0 of 1 (None ms), rep [], bal-12k 0, wins [(14, 33781, 0.338), (18, 52219, 0.789)]
+      supply: n 402 dur [[30, 396], [29, 1], [28, 1]] cap% 0.0 prem [[3, 357], [2, 45]] drill [[1, 390], [2, 12]] qty 7.0 c/st/t 0.402 cancels 2 (end-1 0.0) late ends {'before_T': 14, 'to_T': 6} max end-T 0 probe400 0
+      t0-2: {"0": ["30x20@r1+2"], "2": ["30x2@r1+2"]}
+  stable: empty_price, cancel_end-1, probe_400_t0
+  varies: tick0_formula, dur_mode, premium_mode, last_ends, bids_per_round, last_bid_ms_med, steady_x_cheapest
+  variant ph0en1x/eduard (games ['S1', 'S2']): stable empty_price, cancel_end-1, last_ends, probe_400_t0 | varies tick0_formula, dur_mode, premium_mode, bids_per_round, last_bid_ms_med, steady_x_cheapest
+  variant ph0en1x/id10 (games ['G1', 'G2', 'G3']): stable tick0_formula, empty_price, premium_mode, cancel_end-1, probe_400_t0 | varies dur_mode, last_ends, bids_per_round, last_bid_ms_med, steady_x_cheapest
+  variant ph0en1x/id11 (games ['G1', 'G2', 'G3']): stable empty_price, cancel_end-1, last_ends, probe_400_t0 | varies tick0_formula, dur_mode, premium_mode, bids_per_round, last_bid_ms_med, steady_x_cheapest
+  variant ph0en1x/id12 (games ['G1', 'G2', 'G3']): stable empty_price, cancel_end-1, probe_400_t0 | varies tick0_formula, dur_mode, premium_mode, last_ends, bids_per_round, last_bid_ms_med, steady_x_cheapest
+  variant ph0en1x/id7 (games ['G1', 'G2', 'G3']): stable tick0_formula, empty_price, premium_mode, cancel_end-1, bids_per_round, probe_400_t0 | varies dur_mode, last_ends, last_bid_ms_med, steady_x_cheapest
+  variant ph0en1x/id8 (games ['G1', 'G2', 'G3']): stable tick0_formula, empty_price, premium_mode, cancel_end-1, last_ends, bids_per_round, probe_400_t0 | varies dur_mode, last_bid_ms_med, steady_x_cheapest
+  variant ph0en1x/id9 (games ['G1', 'G2', 'G3']): stable tick0_formula, empty_price, premium_mode, cancel_end-1, probe_400_t0 | varies dur_mode, last_ends, bids_per_round, last_bid_ms_med, steady_x_cheapest
+
+== family ra7van
+  G2  Team C 1      ra7van/nord  rank 14/20 score 1444914 | t0 [999999] ['999999'] empty [] | steady 2.0x late 2.28x chg 2.2
+      auction: 2 bids/2 rounds (first r23 of 40), 1.0/round, open@start 0.0, last bid 1146.5 ms ([1039, 1254]), raise x1.387, answered None of 0 (None ms), rep [], bal-12k 0, wins [(23, 35750, 0.357), (30, 19833, 0.309)]
+      supply: n 176 dur [[50, 150], [17, 5], [6, 4]] cap% 0.85 prem [[1, 172], [0, 4]] drill [[1, 104], [2, 72]] qty 9.0 c/st/t 0.176 cancels 0 (end-1 None) late ends {'past_T': 14} max end-T 9 probe400 0
+      t0-2: {"0": ["17x21@r1+1", "17x21@r2+1", "17x22@r1+1", "17x23@r1+1"], "1": ["15x24@r1+1", "17x22@r2+1"], "2": ["6x29@r2+1"]}
+  G2  Team C 2      ra7van/sud   rank 5/20 score 2016369 | t0 [999999] ['999999'] empty [] | steady 2.0x late 2.22x chg 3.0
+      auction: 3 bids/3 rounds (first r24 of 40), 1.0/round, open@start 0.0, last bid 1034 ms ([829, 1059]), raise x1.71, answered 0.0 of 1 (None ms), rep [], bal-12k 0, wins [(24, 35750, 0.357), (31, 24570, 0.382)]
+      supply: n 190 dur [[50, 155], [17, 7], [6, 4]] cap% 0.82 prem [[1, 188], [0, 2]] drill [[1, 111], [2, 78]] qty 12.0 c/st/t 0.19 cancels 6 (end-1 0.0) late ends {'to_T': 2, 'to_T+1': 1, 'past_T': 11} max end-T 9 probe400 0
+      t0-2: {"0": ["17x19@r1+1", "17x19@r1+1", "17x19@r2+1", "17x19@r2+1", "17x21@r1+1"], "1": ["16x20@r1+1"], "2": ["6x34@r2+0"]}
+  G2  Team C 3      ra7van/est   rank 6/20 score 1996464 | t0 [999999] ['999999'] empty [] | steady 2.11x late 2.22x chg 5.2
+      auction: 3 bids/3 rounds (first r18 of 40), 1.0/round, open@start 0.0, last bid 833 ms ([477, 1083]), raise x2.454, answered 0.0 of 1 (None ms), rep [], bal-12k 0, wins [(18, 35750, 0.357), (33, 29250, 0.455)]
+      supply: n 168 dur [[50, 131], [6, 9], [17, 6]] cap% 0.78 prem [[1, 166], [0, 2]] drill [[1, 93], [2, 75]] qty 13.0 c/st/t 0.168 cancels 0 (end-1 None) late ends {'past_T': 13} max end-T 9 probe400 0
+      t0-2: {"0": ["17x24@r1+1", "17x24@r2+1", "17x26@r1+1", "17x9@r1+1"], "1": ["15x11@r1+1", "17x9@r2+1"], "2": ["6x28@r2+1"]}
+  G2  Team C 4      ra7van/vest  rank 8/20 score 1903191 | t0 [999999] ['999999'] empty [] | steady 2.11x late 2.22x chg 3.6
+      auction: 2 bids/2 rounds (first r21 of 40), 1.0/round, open@start 0.0, last bid 573.5 ms ([493, 654]), raise x1.312, answered None of 0 (None ms), rep [], bal-12k 0, wins [(21, 35750, 0.357), (32, 29250, 0.455)]
+      supply: n 208 dur [[50, 158], [6, 10], [17, 6]] cap% 0.76 prem [[1, 199], [0, 9]] drill [[1, 105], [2, 103]] qty 12.0 c/st/t 0.208 cancels 3 (end-1 0.0) late ends {'to_T+1': 1, 'past_T': 17} max end-T 9 probe400 0
+      t0-2: {"0": ["17x14@r1+1", "17x20@r1+1", "17x20@r1+1", "17x20@r2+1"], "1": ["16x15@r1+1", "17x14@r2+1"], "2": ["6x25@r2+0"]}
+  G2  Team C 5      ra7van/centru rank 11/20 score 1786609 | t0 [999999] ['999999'] empty [] | steady 2.06x late 2.22x chg 2.7
+      auction: 4 bids/4 rounds (first r6 of 40), 1.0/round, open@start 0.0, last bid 1181.5 ms ([667, 1300]), raise x1.421, answered 0.0 of 2 (None ms), rep [], bal-12k 0, wins [(17, 35750, 0.357), (26, 22726, 0.354)]
+      supply: n 149 dur [[50, 118], [6, 8], [17, 6]] cap% 0.79 prem [[1, 139], [0, 10]] drill [[1, 90], [2, 57]] qty 12 c/st/t 0.149 cancels 3 (end-1 0.0) late ends {'to_T': 1, 'to_T+1': 1, 'past_T': 11} max end-T 9 probe400 0
+      t0-2: {"0": ["17x19@r1+1", "17x19@r2+1", "17x20@r1+1", "17x21@r1+1", "17x21@r2+1"], "1": ["16x23@r1+1"], "2": ["6x34@r2+0"]}
+  G2  Team C 6      ra7van/delta rank 3/20 score 2394013 | t0 [999999] ['999999'] empty [] | steady 2.11x late 2.28x chg 3.0
+      auction: 8 bids/8 rounds (first r22 of 40), 1.0/round, open@start 0.0, last bid 752.0 ms ([283, 1276]), raise x1.581, answered 0.0 of 6 (None ms), rep [[22298, 2]], bal-12k 0, wins [(22, 42702, 0.427), (36, 21454, 0.374)]
+      supply: n 186 dur [[50, 135], [6, 17], [17, 5]] cap% 0.73 prem [[1, 182], [0, 4]] drill [[1, 97], [2, 87]] qty 14.0 c/st/t 0.186 cancels 8 (end-1 0.0) late ends {'past_T': 14} max end-T 9 probe400 0
+      t0-2: {"0": ["17x11@r1+1", "17x11@r1+1", "17x11@r2+1", "17x24@r1+1"], "1": ["16x24@r1+1", "17x24@r2+1"], "2": ["6x20@r2+1"]}
+  G3  Team C 1      ra7van/nord  rank 16/20 score 1412211 | t0 [999999] ['999999'] empty [] | steady 2.16x late 2.32x chg 2.7
+      auction: 3 bids/3 rounds (first r17 of 40), 1.0/round, open@start 0.0, last bid 1159 ms ([360, 1159]), raise x1.626, answered 0.0 of 1 (None ms), rep [], bal-12k 0, wins [(23, 35750, 0.357), (28, 17550, 0.273)]
+      supply: n 197 dur [[50, 168], [6, 5], [17, 3]] cap% 0.85 prem [[1, 197]] drill [[1, 162], [2, 34]] qty 7 c/st/t 0.197 cancels 2 (end-1 0.0) late ends {'to_T+1': 1, 'past_T': 11} max end-T 9 probe400 0
+      t0-2: {"0": ["15x20@r1+1", "17x19@r2+1", "17x21@r2+1", "17x22@r1+1", "21x19@r1+1", "21x21@r1+1"], "1": ["6x1@r1+1"], "2": ["16x14@r1+1", "6x1@r1+1"]}
+  G3  Team C 2      ra7van/sud   rank 8/20 score 2017987 | t0 [999999] ['999999'] empty [] | steady 2.16x late 2.32x chg 3.1
+      auction: 3 bids/3 rounds (first r18 of 40), 1.0/round, open@start 0.0, last bid 778 ms ([765, 1168]), raise x1.63, answered 0.0 of 1 (None ms), rep [], bal-12k 0, wins [(20, 35750, 0.357), (27, 26742, 0.416)]
+      supply: n 206 dur [[50, 168], [6, 7], [17, 6]] cap% 0.82 prem [[1, 205], [0, 1]] drill [[1, 164], [2, 41]] qty 11.0 c/st/t 0.206 cancels 1 (end-1 0.0) late ends {'to_T': 1, 'to_T+1': 1, 'past_T': 13} max end-T 9 probe400 1
+      t0-2: {"0": ["15x22@r1+1", "17x14@r1+1", "17x14@r2+1", "17x15@r1+1", "17x20@r1+1", "17x20@r2+1"], "2": ["6x36@r1+1"]}
+  G3  Team C 3      ra7van/est   rank 4/20 score 2253970 | t0 [999999] ['999999'] empty [] | steady 2.16x late 2.32x chg 2.8
+      auction: 2 bids/2 rounds (first r21 of 40), 1.0/round, open@start 0.0, last bid 925.5 ms ([670, 1181]), raise x1.441, answered None of 0 (None ms), rep [], bal-12k 0, wins [(21, 35750, 0.357), (29, 25200, 0.392)]
+      supply: n 214 dur [[50, 171], [17, 5], [6, 5]] cap% 0.8 prem [[1, 213], [0, 1]] drill [[1, 163], [2, 50]] qty 12.0 c/st/t 0.214 cancels 0 (end-1 None) late ends {'past_T': 17} max end-T 9 probe400 0
+      t0-2: {"0": ["15x17@r1+1", "17x16@r1+1", "17x16@r2+1", "17x20@r1+1", "17x20@r1+1", "17x20@r2+1"], "2": ["6x35@r1+1"]}
+  G3  Team C 4      ra7van/vest  rank 14/20 score 1682087 | t0 [999999] ['999999'] empty [] | steady 2.16x late 2.32x chg 2.4
+      auction: 4 bids/4 rounds (first r19 of 40), 1.0/round, open@start 0.0, last bid 931.5 ms ([370, 1176]), raise x7.732, answered 0.0 of 2 (None ms), rep [], bal-12k 0, wins [(19, 35750, 0.357), (26, 17550, 0.273)]
+      supply: n 191 dur [[50, 163], [17, 4], [20, 3]] cap% 0.85 prem [[1, 190], [0, 1]] drill [[1, 172], [2, 18]] qty 8 c/st/t 0.191 cancels 0 (end-1 None) late ends {'past_T': 13} max end-T 9 probe400 0
+      t0-2: {"0": ["15x24@r1+1", "17x19@r1+1", "17x19@r2+1", "17x22@r2+1", "20x19@r1+1", "20x22@r1+1"], "2": ["11x22@r1+1"]}
+  G3  Team C 5      ra7van/centru rank 2/20 score 2696109 | t0 [999999] ['999999'] empty [] | steady 2.16x late 2.26x chg 3.1
+      auction: 6 bids/6 rounds (first r15 of 40), 1.0/round, open@start 0.0, last bid 786.0 ms ([746, 1201]), raise x1.793, answered 0.0 of 4 (None ms), rep [], bal-12k 0, wins [(18, 43901, 0.439), (36, 21099, 0.376)]
+      supply: n 183 dur [[50, 132], [6, 18], [17, 5]] cap% 0.72 prem [[1, 182], [0, 1]] drill [[1, 146], [2, 36]] qty 17 c/st/t 0.183 cancels 1 (end-1 0.0) late ends {'to_T': 1, 'to_T+1': 2, 'past_T': 11} max end-T 9 probe400 0
+      t0-2: {"0": ["14x17@r1+1", "17x16@r1+1", "17x16@r1+1", "17x16@r2+1", "17x16@r2+1", "17x17@r1+1"], "1": ["6x1@r1+1"], "2": ["6x32@r1+1"]}
+  G3  Team C 6      ra7van/delta rank 17/20 score 1188120 | t0 [999999] ['999999'] empty [] | steady 2.16x late 2.32x chg 2.8
+      auction: 2 bids/2 rounds (first r22 of 40), 1.0/round, open@start 0.0, last bid 590.0 ms ([385, 795]), raise x14.587, answered None of 0 (None ms), rep [], bal-12k 0, wins [(22, 35750, 0.357), (24, 19012, 0.296)]
+      supply: n 160 dur [[50, 130], [17, 3], [15, 3]] cap% 0.81 prem [[1, 160]] drill [[1, 136], [2, 24]] qty 7.0 c/st/t 0.16 cancels 1 (end-1 0.0) late ends {'past_T': 15} max end-T 9 probe400 0
+      t0-2: {"0": ["15x20@r1+1", "17x18@r2+1", "17x20@r2+1", "17x22@r1+1", "21x18@r1+1", "21x20@r1+1"], "1": ["6x1@r1+1"], "2": ["6x4@r1+1", "7x29@r1+1"]}
+  S2  Ra7van 1      ra7van/nord  rank 9/13 score 1542337 | t0 [999999] ['999999'] empty [] | steady 1.95x late 2.2x chg 3.5
+      auction: 2 bids/2 rounds (first r9 of 26), 1.0/round, open@start 0.0, last bid 1056.0 ms ([1044, 1068]), raise x7.405, answered None of 0 (None ms), rep [], bal-12k 0, wins [(9, 9184, 0.092), (12, 55816, 0.615)]
+      supply: n 152 dur [[50, 106], [6, 12], [9, 3]] cap% 0.7 prem [[1, 146], [0, 6]] drill [[2, 77], [1, 73]] qty 13.0 c/st/t 0.152 cancels 0 (end-1 None) late ends {'to_T': 1, 'past_T': 10} max end-T 9 probe400 0
+      t0-2: {"0": ["6x33@r1+1", "6x39@r1+1", "7x32@r2+1", "7x39@r2+1", "9x32@r1+1", "9x39@r1+1"], "2": ["11x32@r2+0", "6x3@r2+0"]}
+  S2  Ra7van 2      ra7van/sud   rank 7/13 score 1712482 | t0 [999999] ['999999'] empty [] | steady 1.85x late 2.2x chg 4.2
+      auction: 4 bids/4 rounds (first r6 of 26), 1.0/round, open@start 0.0, last bid 1097.5 ms ([1061, 1377]), raise x1.482, answered 0.0 of 2 (None ms), rep [], bal-12k 0, wins [(6, 37172, 0.372), (24, 14888, 0.237)]
+      supply: n 179 dur [[50, 137], [6, 7], [9, 6]] cap% 0.77 prem [[1, 175], [0, 4]] drill [[2, 96], [1, 82]] qty 13 c/st/t 0.179 cancels 0 (end-1 None) late ends {'to_T+1': 1, 'past_T': 13} max end-T 9 probe400 0
+      t0-2: {"0": ["11x39@r1+1", "11x42@r1+1", "6x39@r1+1", "6x44@r1+1", "9x39@r2+1", "9x42@r2+1"], "1": ["9x8@r2+0"], "2": ["42x10@r2+0"]}
+  stable: tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, bids_per_round
+  varies: last_bid_ms_med, steady_x_cheapest, probe_400_t0
+  variant ra7van/centru (games ['G2', 'G3']): stable tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, bids_per_round, probe_400_t0 | varies last_bid_ms_med, steady_x_cheapest
+  variant ra7van/delta (games ['G2', 'G3']): stable tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, bids_per_round, probe_400_t0 | varies last_bid_ms_med, steady_x_cheapest
+  variant ra7van/est (games ['G2', 'G3']): stable tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, bids_per_round, probe_400_t0 | varies last_bid_ms_med, steady_x_cheapest
+  variant ra7van/nord (games ['G2', 'G3', 'S2']): stable tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, bids_per_round, probe_400_t0 | varies last_bid_ms_med, steady_x_cheapest
+  variant ra7van/sud (games ['G2', 'G3', 'S2']): stable tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, bids_per_round | varies last_bid_ms_med, steady_x_cheapest, probe_400_t0
+  variant ra7van/vest (games ['G2', 'G3']): stable tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, bids_per_round, probe_400_t0 | varies last_bid_ms_med, steady_x_cheapest
+
+== family silent
+  G1  Team B 1      silent       rank 12/20 score 100000 | t0 [] [] empty [] | steady Nonex late Nonex chg None
+      auction: 0 bids/0 rounds (first rNone of 24), None/round, open@start None, last bid None ms (None), raise xNone, answered None of 0 (None ms), rep [], bal-12k 0, wins []
+      supply: n 0 dur [] cap% None prem [] drill [] qty None c/st/t 0.0 cancels 0 (end-1 None) late ends {} max end-T None probe400 0
+      t0-2: {}
+  G1  Team B 2      silent       rank 12/20 score 100000 | t0 [] [] empty [] | steady Nonex late Nonex chg None
+      auction: 0 bids/0 rounds (first rNone of 24), None/round, open@start None, last bid None ms (None), raise xNone, answered None of 0 (None ms), rep [], bal-12k 0, wins []
+      supply: n 0 dur [] cap% None prem [] drill [] qty None c/st/t 0.0 cancels 0 (end-1 None) late ends {} max end-T None probe400 0
+      t0-2: {}
+  G1  Team B 3      silent       rank 12/20 score 100000 | t0 [] [] empty [] | steady Nonex late Nonex chg None
+      auction: 0 bids/0 rounds (first rNone of 24), None/round, open@start None, last bid None ms (None), raise xNone, answered None of 0 (None ms), rep [], bal-12k 0, wins []
+      supply: n 0 dur [] cap% None prem [] drill [] qty None c/st/t 0.0 cancels 0 (end-1 None) late ends {} max end-T None probe400 0
+      t0-2: {}
+  G1  Team B 4      silent       rank 12/20 score 100000 | t0 [] [] empty [] | steady Nonex late Nonex chg None
+      auction: 0 bids/0 rounds (first rNone of 24), None/round, open@start None, last bid None ms (None), raise xNone, answered None of 0 (None ms), rep [], bal-12k 0, wins []
+      supply: n 0 dur [] cap% None prem [] drill [] qty None c/st/t 0.0 cancels 0 (end-1 None) late ends {} max end-T None probe400 0
+      t0-2: {}
+  G1  Team B 5      silent       rank 12/20 score 100000 | t0 [] [] empty [] | steady Nonex late Nonex chg None
+      auction: 0 bids/0 rounds (first rNone of 24), None/round, open@start None, last bid None ms (None), raise xNone, answered None of 0 (None ms), rep [], bal-12k 0, wins []
+      supply: n 0 dur [] cap% None prem [] drill [] qty None c/st/t 0.0 cancels 0 (end-1 None) late ends {} max end-T None probe400 0
+      t0-2: {}
+  G1  Team B 6      silent       rank 12/20 score 100000 | t0 [] [] empty [] | steady Nonex late Nonex chg None
+      auction: 0 bids/0 rounds (first rNone of 24), None/round, open@start None, last bid None ms (None), raise xNone, answered None of 0 (None ms), rep [], bal-12k 0, wins []
+      supply: n 0 dur [] cap% None prem [] drill [] qty None c/st/t 0.0 cancels 0 (end-1 None) late ends {} max end-T None probe400 0
+      t0-2: {}
+  G1  Team B 7      silent       rank 12/20 score 100000 | t0 [] [] empty [] | steady Nonex late Nonex chg None
+      auction: 0 bids/0 rounds (first rNone of 24), None/round, open@start None, last bid None ms (None), raise xNone, answered None of 0 (None ms), rep [], bal-12k 0, wins []
+      supply: n 0 dur [] cap% None prem [] drill [] qty None c/st/t 0.0 cancels 0 (end-1 None) late ends {} max end-T None probe400 0
+      t0-2: {}
+  stable: tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, bids_per_round, last_bid_ms_med, steady_x_cheapest, probe_400_t0
+  varies: 
+
+== family teamA
+  G1  Diana 1       teamA/diana  rank 6/20 score 576945 | t0 [1000000] ['1000000'] empty [] | steady 2.17x late 2.33x chg 21.0
+      auction: 2 bids/2 rounds (first r1 of 24), 1.0/round, open@start 0.0, last bid 1987.0 ms ([1425, 2549]), raise x1.697, answered 0.0 of 1 (None ms), rep [], bal-12k 0, wins [(2, 85505, 0.855)]
+      supply: n 75 dur [[30, 50], [8, 8], [5, 3]] cap% 0.67 prem [[0, 63], [1, 11]] drill [[2, 40], [1, 34]] qty 15 c/st/t 0.25 cancels 68 (end-1 0.94) late ends {'to_T': 1, 'to_T+1': 5} max end-T 1 probe400 0
+      t0-2: {"0": ["5x55@r2+1", "5x56@r1+2"]}
+  G1  Diana 2       teamA/diana  rank 8/20 score 459250 | t0 [1000000] ['1000000'] empty [] | steady 2.17x late 2.33x chg 17.7
+      auction: 3 bids/3 rounds (first r1 of 24), 1.0/round, open@start 0.0, last bid 1652 ms ([1391, 1892]), raise x1.853, answered 0.0 of 2 (None ms), rep [[79394, 2]], bal-12k 0, wins [(5, 79394, 0.794)]
+      supply: n 57 dur [[30, 41], [8, 6], [14, 3]] cap% 0.72 prem [[0, 49], [1, 7]] drill [[1, 29], [2, 27]] qty 13 c/st/t 0.19 cancels 48 (end-1 0.98) late ends {'to_T+1': 4} max end-T 1 probe400 1
+      t0-2: {"0": ["5x42@r1+2", "5x42@r3+1"]}
+  G1  Regular 1     teamA/regular rank 5/20 score 589032 | t0 [198] ['ceil(3R)+1'] empty [] | steady 2.28x late 2.33x chg 7.7
+      auction: 6 bids/3 rounds (first r1 of 24), 2.0/round, open@start 0.0, last bid 1498 ms ([695, 1840]), raise x1.249, answered 0.6 of 5 (274 ms), rep [], bal-12k 0, wins [(4, 64603, 0.646)]
+      supply: n 64 dur [[30, 56], [8, 2], [15, 1]] cap% 0.88 prem [[0, 33], [1, 31]] drill [[2, 29], [1, 21]] qty 12.0 c/st/t 0.213 cancels 54 (end-1 0.98) late ends {'to_T': 5} max end-T 0 probe400 0
+      t0-2: {"0": ["30x48@r3+0"], "1": ["8x19@r3+0"], "2": ["8x14@r2+0"]}
+  G1  Regular 2     teamA/regular rank 9/20 score 443005 | t0 [198] ['ceil(3R)+1'] empty [] | steady 2.11x late 2.33x chg 9.0
+      auction: 8 bids/4 rounds (first r1 of 24), 2.0/round, open@start 0.0, last bid 1026.5 ms ([451, 1394]), raise x1.113, answered 0.57 of 7 (397.5 ms), rep [], bal-12k 0, wins [(6, 69860, 0.699)]
+      supply: n 60 dur [[30, 50], [25, 3], [8, 1]] cap% 0.83 prem [[0, 60]] drill [[2, 28], [1, 20]] qty 15.0 c/st/t 0.2 cancels 51 (end-1 1.0) late ends {'to_T': 5} max end-T 0 probe400 0
+      t0-2: {"0": ["25x49@r3+0"], "1": ["8x16@r3+0"], "2": ["25x4@r2+0"]}
+  G1  apex bot      teamA/apex   rank 19/20 score 33570 | t0 [20] ['cheapest+2'] empty [] | steady 1.11x late 1.11x chg 0.3
+      auction: 52 bids/12 rounds (first r2 of 24), 4.33/round, open@start 1.0, last bid 2120.0 ms ([553, 4855]), raise x1.069, answered 0.78 of 51 (269.5 ms), rep [[5000, 8], [6000, 5], [7000, 5]], bal-12k 0, wins [(13, 5000, 0.05)]
+      supply: n 2 dur [[5, 2]] cap% 0.0 prem [[0, 2]] drill [[3, 1], [4, 1]] qty 390.0 c/st/t 0.007 cancels 0 (end-1 None) late ends {} max end-T -287 probe400 0
+      t0-2: {}
+  G1  apex bot 2    teamA/apex   rank 20/20 score 26640 | t0 [20] ['cheapest+2'] empty [] | steady 1.11x late 1.11x chg 0.3
+      auction: 50 bids/9 rounds (first r2 of 24), 5.56/round, open@start 1.0, last bid 1725 ms ([455, 2731]), raise x1.069, answered 0.84 of 49 (284 ms), rep [[5500, 5], [6500, 5], [7500, 5]], bal-12k 0, wins [(10, 10500, 0.105)]
+      supply: n 4 dur [[5, 4]] cap% 0.0 prem [[0, 4]] drill [[3, 2], [2, 1]] qty 310.0 c/st/t 0.013 cancels 0 (end-1 None) late ends {} max end-T -279 probe400 0
+      t0-2: {}
+  G2  Team A 1      teamA/diana  rank 9/20 score 1883990 | t0 [1000000] ['1000000'] empty [[1000000, 1]] | steady 2.0x late 2.28x chg 34.2
+      auction: 10 bids/8 rounds (first r2 of 40), 1.25/round, open@start 0.0, last bid 1372.5 ms ([776, 2596]), raise x2.164, answered 0.25 of 8 (572.0 ms), rep [[39532, 3]], bal-12k 3, wins [(9, 48468, 0.485), (20, 39532, 0.767)]
+      supply: n 362 dur [[8, 172], [40, 77], [3, 60]] cap% 0.0 prem [[1, 237], [0, 123]] drill [[1, 229], [2, 97]] qty 32.5 c/st/t 0.362 cancels 314 (end-1 0.9) late ends {'before_T': 30, 'to_T+1': 9} max end-T 1 probe400 1
+      t0-2: {"0": ["3x43@r1+2", "3x43@r4+1", "3x51@r1+2", "3x51@r4+1"], "1": ["3x1@r2+0", "3x1@r2+0"], "2": ["3x65@r2+0", "3x74@r2+0"]}
+  G2  Team A 2      teamA/diana  rank 7/20 score 1971898 | t0 [1000000] ['1000000'] empty [[1000000, 1]] | steady 2.0x late 2.28x chg 25.9
+      auction: 5 bids/5 rounds (first r6 of 40), 1.0/round, open@start 0.0, last bid 1324 ms ([734, 1452]), raise x1.141, answered 0.0 of 3 (None ms), rep [], bal-12k 1, wins [(12, 45106, 0.451), (13, 42894, 0.781)]
+      supply: n 405 dur [[8, 209], [40, 86], [3, 57]] cap% 0.0 prem [[1, 275], [0, 128]] drill [[1, 285], [2, 92]] qty 27 c/st/t 0.405 cancels 352 (end-1 0.93) late ends {'before_T': 31, 'to_T+1': 10} max end-T 1 probe400 0
+      t0-2: {"0": ["3x42@r1+2", "3x42@r4+1", "3x52@r1+2", "3x52@r3+1"], "1": ["3x1@r2+0", "3x1@r2+0"], "2": ["3x68@r2+0", "3x76@r2+0"]}
+  G2  Team A 3      teamA/apex   rank 19/20 score 29026 | t0 [20] ['cheapest+2'] empty [] | steady 1.11x late 1.11x chg 0.2
+      auction: 26 bids/4 rounds (first r2 of 40), 6.5/round, open@start 1.0, last bid 931.5 ms ([439, 1838]), raise x1.065, answered 0.88 of 25 (242.5 ms), rep [[5500, 2], [6500, 2], [7500, 2]], bal-12k 0, wins [(5, 8834, 0.088)]
+      supply: n 2 dur [[5, 2]] cap% 0.0 prem [[0, 2]] drill [[3, 2]] qty 400.0 c/st/t 0.004 cancels 0 (end-1 None) late ends {} max end-T -487 probe400 0
+      t0-2: {}
+  G2  Team A 4      teamA/apex   rank 20/20 score 6640 | t0 [20] ['cheapest+2'] empty [] | steady 1.11x late 1.11x chg 0.2
+      auction: 21 bids/3 rounds (first r2 of 40), 7.0/round, open@start 1.0, last bid 1486 ms ([131, 1906]), raise x1.062, answered 0.9 of 20 (347.0 ms), rep [[5000, 2], [6000, 2], [7000, 2]], bal-12k 0, wins [(4, 13180, 0.132)]
+      supply: n 2 dur [[5, 2]] cap% 0.0 prem [[0, 2]] drill [[3, 1], [1, 1]] qty 500.0 c/st/t 0.004 cancels 0 (end-1 None) late ends {} max end-T -479 probe400 0
+      t0-2: {}
+  G2  Team A 5      teamA/regular rank 13/20 score 1547808 | t0 [189] ['ceil(3R)+1'] empty [] | steady 1.94x late 2.22x chg 43.1
+      auction: 15 bids/7 rounds (first r3 of 40), 2.14/round, open@start 0.0, last bid 890 ms ([423, 1784]), raise x1.058, answered 0.62 of 13 (182.5 ms), rep [], bal-12k 0, wins [(7, 3944, 0.039), (11, 10591, 0.11)]
+      supply: n 148 dur [[50, 134], [40, 1], [30, 1]] cap% 0.91 prem [[0, 146], [1, 2]] drill [[3, 68], [1, 55]] qty 10.0 c/st/t 0.148 cancels 137 (end-1 0.99) late ends {'to_T': 11} max end-T 0 probe400 0
+      t0-2: {"0": ["30x43@r3+0", "40x62@r2+0"], "1": ["12x25@r4+0", "15x18@r1+0"]}
+  G2  Team A 6      teamA/regular rank 16/20 score 1312376 | t0 [189] ['ceil(3R)+1'] empty [] | steady 1.89x late 2.25x chg 46.3
+      auction: 25 bids/14 rounds (first r1 of 40), 1.79/round, open@start 0.0, last bid 1591.0 ms ([173, 2104]), raise x1.03, answered 0.48 of 23 (250 ms), rep [], bal-12k 0, wins [(10, 6447, 0.064), (15, 1572, 0.017)]
+      supply: n 154 dur [[50, 135], [15, 3], [40, 2]] cap% 0.88 prem [[2, 144], [0, 10]] drill [[3, 74], [1, 58]] qty 10.0 c/st/t 0.154 cancels 144 (end-1 0.98) late ends {'to_T': 10} max end-T 0 probe400 0
+      t0-2: {"0": ["40x55@r3+0"], "1": ["40x50@r1+0", "8x20@r3+0", "8x32@r3+0"]}
+  G3  Team A 1      teamA/diana  rank 12/20 score 1837091 | t0 [1000000] ['1000000'] empty [] | steady 2.0x late 2.42x chg 27.5
+      auction: 6 bids/6 rounds (first r8 of 40), 1.0/round, open@start 0.0, last bid 1708.5 ms ([1080, 2599]), raise x2.229, answered 0.0 of 4 (None ms), rep [[39576, 3]], bal-12k 3, wins [(8, 48424, 0.484), (16, 37133, 0.72)]
+      supply: n 253 dur [[40, 84], [3, 67], [8, 43]] cap% 0.0 prem [[0, 164], [1, 87]] drill [[2, 125], [1, 72]] qty 33 c/st/t 0.253 cancels 207 (end-1 0.88) late ends {'before_T': 4, 'to_T': 1, 'to_T+1': 9} max end-T 1 probe400 0
+      t0-2: {"0": ["3x47@r1+2", "3x47@r4+1", "3x59@r1+2", "3x59@r4+1"], "1": ["3x1@r2+0"], "2": ["3x64@r2+0", "3x71@r2+0"]}
+  G3  Team A 2      teamA/diana  rank 11/20 score 1902242 | t0 [1000000] ['1000000'] empty [] | steady 2.05x late 2.37x chg 26.1
+      auction: 5 bids/5 rounds (first r3 of 40), 1.0/round, open@start 0.0, last bid 1577 ms ([1135, 2284]), raise x2.271, answered 0.0 of 3 (None ms), rep [[43245, 2]], bal-12k 2, wins [(9, 44755, 0.448), (11, 43245, 0.783)]
+      supply: n 234 dur [[40, 78], [8, 68], [3, 38]] cap% 0.0 prem [[0, 136], [1, 96]] drill [[2, 110], [1, 85]] qty 30.0 c/st/t 0.234 cancels 199 (end-1 0.92) late ends {'to_T+1': 5, 'before_T': 1} max end-T 1 probe400 0
+      t0-2: {"0": ["3x41@r1+2", "3x41@r4+1", "3x49@r1+2", "3x49@r3+1"], "1": ["3x1@r2+0", "3x1@r2+0"], "2": ["3x61@r2+0", "3x64@r2+0"]}
+  G3  Team A 3      teamA/apex   rank 20/20 score 17561 | t0 [21] ['cheapest+2'] empty [] | steady 1.11x late 1.11x chg 0.2
+      auction: 200 bids/14 rounds (first r2 of 40), 14.29/round, open@start 1.0, last bid 1357.5 ms ([70, 2939]), raise x1.042, answered 0.94 of 198 (256.5 ms), rep [[5000, 10], [6000, 8], [7000, 8]], bal-12k 0, wins [(12, 22000, 0.22), (15, 29695, 0.381)]
+      supply: n 1 dur [[5, 1]] cap% 0.0 prem [[0, 1]] drill [[3, 1]] qty 450 c/st/t 0.001 cancels 0 (end-1 None) late ends {} max end-T -491 probe400 0
+      t0-2: {}
+  G3  Team A 4      teamA/apex   rank 19/20 score 28447 | t0 [21] ['cheapest+2'] empty [] | steady 1.11x late 1.11x chg 0.2
+      auction: 188 bids/13 rounds (first r2 of 40), 14.46/round, open@start 1.0, last bid 1980 ms ([16, 3234]), raise x1.042, answered 0.94 of 186 (306 ms), rep [[5500, 8], [6500, 8], [7500, 8]], bal-12k 0, wins [(5, 25025, 0.25), (14, 22000, 0.293)]
+      supply: n 1 dur [[5, 1]] cap% 0.0 prem [[0, 1]] drill [[3, 1]] qty 360 c/st/t 0.001 cancels 0 (end-1 None) late ends {} max end-T -491 probe400 0
+      t0-2: {}
+  G3  Team A 5      teamA/regular rank 7/20 score 2083149 | t0 [207] ['ceil(3R)+1'] empty [] | steady 1.89x late 2.32x chg 12.5
+      auction: 38 bids/25 rounds (first r4 of 40), 1.52/round, open@start 0.0, last bid 1940 ms ([736, 2793]), raise x1.03, answered 0.36 of 36 (313 ms), rep [], bal-12k 0, wins [(30, 27756, 0.278), (34, 23959, 0.332)]
+      supply: n 154 dur [[50, 116], [25, 5], [12, 4]] cap% 0.75 prem [[2, 137], [0, 17]] drill [[2, 81], [3, 57]] qty 18.0 c/st/t 0.154 cancels 141 (end-1 0.99) late ends {'to_T': 11} max end-T 0 probe400 0
+      t0-2: {"0": ["12x103@r2+0", "12x81@r1+0"], "1": ["5x27@r2+0", "6x15@r2+0"], "2": ["10x18@r2+0", "10x21@r2+0"]}
+  G3  Team A 6      teamA/regular rank 13/20 score 1735456 | t0 [207] ['ceil(3R)+1'] empty [] | steady 1.84x late 2.32x chg 13.0
+      auction: 9 bids/5 rounds (first r1 of 40), 1.8/round, open@start 0.0, last bid 1380 ms ([735, 2351]), raise x1.012, answered 0.57 of 7 (279.5 ms), rep [[17510, 2]], bal-12k 0, wins [(10, 43786, 0.438), (13, 42476, 0.756)]
+      supply: n 181 dur [[50, 122], [6, 13], [8, 11]] cap% 0.67 prem [[2, 146], [0, 35]] drill [[2, 108], [3, 53]] qty 16 c/st/t 0.181 cancels 165 (end-1 0.99) late ends {'to_T': 13} max end-T 0 probe400 0
+      t0-2: {"0": ["6x50@r2+0", "6x52@r2+0"], "1": ["3x10@r4+0", "3x11@r1+0"], "2": ["5x23@r2+0", "6x21@r2+0"]}
+  S1  Diana 1       teamA/v2     rank 2/12 score 3070902 | t0 [210] ['ceil(3R)+1'] empty [] | steady 2.0x late 2.44x chg 11.4
+      auction: 3 bids/3 rounds (first r2 of 24), 1.0/round, open@start 0.0, last bid 1462 ms ([981, 1617]), raise x1.118, answered 0.0 of 1 (None ms), rep [], bal-12k 0, wins [(3, 66343, 0.663), (5, 12136, 0.361)]
+      supply: n 260 dur [[50, 131], [10, 26], [12, 19]] cap% 0.5 prem [[0, 244], [1, 16]] drill [[3, 133], [2, 59]] qty 28.0 c/st/t 0.26 cancels 241 (end-1 0.99) late ends {'to_T': 17} max end-T 0 probe400 0
+      t0-2: {"0": ["6x119@r1+0", "6x53@r2+0"], "1": ["3x10@r4+0", "3x19@r3+0"], "2": ["5x30@r2+0", "5x46@r3+0"]}
+  S1  Diana 2       teamA/v2     rank 6/12 score 1727770 | t0 [210] ['ceil(3R)+1'] empty [] | steady 2.0x late 2.44x chg 35.0
+      auction: 8 bids/6 rounds (first r2 of 24), 1.33/round, open@start 0.0, last bid 1758.5 ms ([324, 2513]), raise x1.03, answered 0.33 of 6 (463.5 ms), rep [], bal-12k 0, wins [(7, 8556, 0.086), (9, 2824, 0.031)]
+      supply: n 178 dur [[50, 149], [25, 4], [40, 4]] cap% 0.84 prem [[0, 178]] drill [[3, 75], [2, 73]] qty 11.5 c/st/t 0.178 cancels 163 (end-1 1.0) late ends {'to_T': 14} max end-T 0 probe400 0
+      t0-2: {"0": ["25x67@r3+0", "30x75@r1+0"], "1": ["8x25@r2+0", "8x28@r2+0"], "2": ["25x6@r2+0", "25x6@r2+0"]}
+  S1  Wildcard 2    teamA/v2     rank 4/12 score 2363072 | t0 [210] ['ceil(3R)+1'] empty [] | steady 1.89x late 2.44x chg 9.8
+      auction: 4 bids/4 rounds (first r2 of 24), 1.0/round, open@start 0.0, last bid 1293.0 ms ([355, 1556]), raise x1.123, answered 0.0 of 2 (None ms), rep [], bal-12k 0, wins [(10, 10004, 0.1), (24, 65815, 0.731)]
+      supply: n 254 dur [[50, 139], [10, 17], [15, 16]] cap% 0.55 prem [[0, 248], [1, 6]] drill [[3, 135], [2, 66]] qty 23.0 c/st/t 0.254 cancels 236 (end-1 1.0) late ends {'to_T': 13} max end-T 0 probe400 0
+      t0-2: {"0": ["6x140@r1+0", "6x55@r2+0"], "1": ["3x12@r2+0", "3x24@r2+0"], "2": ["6x24@r2+0", "8x36@r2+0"]}
+  S2  Diana 1       teamA/v2     rank 1/13 score 2542873 | t0 [205] ['ceil(3R)+1'] empty [] | steady 1.8x late 2.2x chg 28.3
+      auction: 3 bids/3 rounds (first r17 of 26), 1.0/round, open@start 0.0, last bid 256 ms ([202, 256]), raise x3.644, answered 0.0 of 1 (None ms), rep [], bal-12k 0, wins [(20, 37696, 0.377), (23, 44469, 0.714)]
+      supply: n 233 dur [[50, 133], [8, 14], [10, 14]] cap% 0.57 prem [[0, 223], [2, 10]] drill [[3, 95], [1, 77]] qty 23 c/st/t 0.233 cancels 215 (end-1 1.0) late ends {'to_T': 14} max end-T 0 probe400 0
+      t0-2: {"0": ["6x50@r1+0", "6x72@r3+0"], "1": ["3x10@r2+0", "3x18@r2+0"], "2": ["5x19@r2+0", "5x39@r2+0"]}
+  S2  Diana 2       teamA/v2     rank 3/13 score 2278838 | t0 [205] ['ceil(3R)+1'] empty [] | steady 1.8x late 2.2x chg 10.7
+      auction: 32 bids/13 rounds (first r1 of 26), 2.46/round, open@start 0.0, last bid 1040 ms ([226, 2694]), raise x1.374, answered 0.63 of 30 (388 ms), rep [], bal-12k 0, wins [(7, 26954, 0.27), (17, 58773, 0.805)]
+      supply: n 265 dur [[50, 121], [12, 24], [10, 23]] cap% 0.46 prem [[2, 255], [0, 10]] drill [[3, 146], [2, 57]] qty 26 c/st/t 0.265 cancels 246 (end-1 1.0) late ends {'to_T': 12} max end-T 0 probe400 0
+      t0-2: {"0": ["3x143@r1+0", "3x70@r1+0"], "1": ["3x13@r3+0", "3x7@r2+0"], "2": ["3x51@r2+0", "3x92@r3+0"]}
+  S2  Wildcard 2    teamA/v2     rank 4/13 score 2241754 | t0 [205] ['ceil(3R)+1'] empty [] | steady 1.8x late 2.2x chg 17.9
+      auction: 6 bids/6 rounds (first r16 of 26), 1.0/round, open@start 0.0, last bid 765.5 ms ([234, 1305]), raise x2.456, answered 0.0 of 4 (None ms), rep [], bal-12k 0, wins [(19, 62875, 0.629), (22, 11955, 0.322)]
+      supply: n 197 dur [[50, 109], [8, 18], [12, 15]] cap% 0.55 prem [[0, 171], [2, 26]] drill [[3, 93], [1, 53]] qty 23 c/st/t 0.197 cancels 184 (end-1 0.98) late ends {'to_T': 10} max end-T 0 probe400 0
+      t0-2: {"0": ["8x47@r1+0", "8x82@r3+0"], "1": ["3x10@r3+0", "3x26@r2+0"], "2": ["5x43@r2+0", "6x16@r2+0"]}
+  stable: 
+  varies: tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, bids_per_round, last_bid_ms_med, steady_x_cheapest, probe_400_t0
+  variant teamA/apex (games ['G1', 'G2', 'G3']): stable tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, steady_x_cheapest, probe_400_t0 | varies bids_per_round, last_bid_ms_med
+  variant teamA/diana (games ['G1', 'G2', 'G3']): stable tick0_formula, cancel_end-1 | varies empty_price, dur_mode, premium_mode, last_ends, bids_per_round, last_bid_ms_med, steady_x_cheapest, probe_400_t0
+  variant teamA/regular (games ['G1', 'G2', 'G3']): stable tick0_formula, empty_price, cancel_end-1, last_ends, probe_400_t0 | varies dur_mode, premium_mode, bids_per_round, last_bid_ms_med, steady_x_cheapest
+  variant teamA/v2 (games ['S1', 'S2']): stable tick0_formula, empty_price, dur_mode, cancel_end-1, last_ends, probe_400_t0 | varies premium_mode, bids_per_round, last_bid_ms_med, steady_x_cheapest
+
+== family teamD
+  G2  Team D 1      teamD/trial  rank 4/20 score 2049749 | t0 [1000000] ['1000000'] empty [[1000000, 2]] | steady 1.94x late 2.28x chg 38.3
+      auction: 4 bids/4 rounds (first r14 of 40), 1.0/round, open@start 0.0, last bid 463.5 ms ([134, 1285]), raise x1.384, answered 0.0 of 2 (None ms), rep [[30859, 3]], bal-12k 0, wins [(14, 1808, 0.018), (34, 30859, 0.314)]
+      supply: n 114 dur [[50, 79], [5, 6], [2, 4]] cap% 0.69 prem [[2, 57], [1, 44]] drill [[2, 59], [1, 55]] qty 9.0 c/st/t 0.114 cancels 102 (end-1 0.96) late ends {'to_T': 8} max end-T 0 probe400 0
+      t0-2: {"1": ["50x72@r2+0", "5x5@r1+0"]}
+  G3  Team D 1      teamD/trial  rank 5/20 score 2216313 | t0 [1000000] ['1000000'] empty [[1000000, 2]] | steady 2.05x late 2.16x chg 41.6
+      auction: 7 bids/7 rounds (first r31 of 40), 1.0/round, open@start 0.0, last bid 825 ms ([339, 1297]), raise x1.23, answered 0.0 of 5 (None ms), rep [[13000, 2]], bal-12k 0, wins [(35, 37525, 0.375), (40, 13000, 0.208)]
+      supply: n 140 dur [[50, 101], [6, 5], [49, 3]] cap% 0.72 prem [[0, 137], [1, 2]] drill [[2, 82], [3, 49]] qty 10.0 c/st/t 0.14 cancels 129 (end-1 0.98) late ends {'to_T': 10} max end-T 0 probe400 0
+      t0-2: {"1": ["50x49@r1+0", "9x5@r2+0"]}
+  S1  ioan 1        teamD/ioan   rank 8/12 score 1362655 | t0 [1000000] ['1000000'] empty [[1000000, 2]] | steady 2.11x late 2.33x chg 33.2
+      auction: 13 bids/13 rounds (first r2 of 24), 1.0/round, open@start 0.0, last bid 4662 ms ([4140, 5815]), raise x1.756, answered 0.0 of 11 (None ms), rep [[1506, 2]], bal-12k 0, wins [(13, 7068, 0.071), (16, 3930, 0.042)]
+      supply: n 136 dur [[50, 107], [6, 3], [2, 3]] cap% 0.79 prem [[0, 122], [2, 7]] drill [[2, 119], [1, 15]] qty 7.0 c/st/t 0.136 cancels 123 (end-1 0.98) late ends {'to_T': 9} max end-T 0 probe400 0
+      t0-2: {"1": ["50x96@r1+0", "6x5@r2+0"]}
+  stable: tick0_formula, empty_price, dur_mode, cancel_end-1, last_ends, bids_per_round, probe_400_t0
+  varies: premium_mode, last_bid_ms_med, steady_x_cheapest
+  variant teamD/trial (games ['G2', 'G3']): stable tick0_formula, empty_price, dur_mode, cancel_end-1, last_ends, bids_per_round, probe_400_t0 | varies premium_mode, last_bid_ms_med, steady_x_cheapest
+
+== family teamE
+  G2  Team E 1      teamE/trial  rank 15/20 score 1424656 | t0 [33] ['0.53 R'] empty [] | steady 1.94x late 2.28x chg 2.8
+      auction: 8 bids/6 rounds (first r1 of 40), 1.33/round, open@start 0.0, last bid 688.5 ms ([289, 1047]), raise x1.064, answered 0.33 of 6 (380.0 ms), rep [], bal-12k 0, wins [(6, 53710, 0.537), (16, 2, 0.0)]
+      supply: n 151 dur [[30, 129], [3, 8], [21, 3]] cap% 0.0 prem [[0, 151]] drill [[4, 51], [3, 41]] qty 23 c/st/t 0.151 cancels 16 (end-1 0.0) late ends {'before_T': 3, 'to_T': 5} max end-T 0 probe400 0
+      t0-2: {"0": ["24x104@r1+0", "3x20@r1+0"], "2": ["3x51@r2+0"]}
+  G3  Team E 1      teamE/trial  rank 15/20 score 1482035 | t0 [36] ['0.53 R'] empty [] | steady 1.89x late 2.32x chg 1.7
+      auction: 5 bids/4 rounds (first r1 of 40), 1.25/round, open@start 0.0, last bid 933.5 ms ([128, 1630]), raise x1.06, answered 0.33 of 3 (320 ms), rep [], bal-12k 0, wins [(1, 25000, 0.25), (25, 28817, 0.384)]
+      supply: n 125 dur [[30, 103], [3, 11], [4, 2]] cap% 0.0 prem [[0, 125]] drill [[2, 75], [3, 39]] qty 24 c/st/t 0.125 cancels 2 (end-1 0.0) late ends {'before_T': 4, 'to_T': 7} max end-T 0 probe400 0
+      t0-2: {"0": ["30x80@r1+0", "3x4@r1+0"], "1": ["3x2@r2+0"], "2": ["3x39@r2+0"]}
+  stable: tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, probe_400_t0
+  varies: bids_per_round, last_bid_ms_med, steady_x_cheapest
+  variant teamE/trial (games ['G2', 'G3']): stable tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, probe_400_t0 | varies bids_per_round, last_bid_ms_med, steady_x_cheapest
+
+== family wildcard1
+  S2  Wildcard 1    wildcard1    rank 8/13 score 1614451 | t0 [69] ['ceil(R)+1'] empty [] | steady 1.8x late 2.2x chg 13.0
+      auction: 6 bids/2 rounds (first r1 of 26), 3.0/round, open@start 0.0, last bid 186.0 ms ([56, 316]), raise x1.0, answered 1.0 of 4 (552.5 ms), rep [], bal-12k 0, wins [(1, 33937, 0.339), (2, 65679, 0.994)]
+      supply: n 181 dur [[3, 113], [40, 25], [4, 12]] cap% 0.0 prem [[0, 157], [1, 11]] drill [[3, 127], [1, 41]] qty 65 c/st/t 0.181 cancels 111 (end-1 0.94) late ends {'before_T': 1, 'to_T+1': 3} max end-T 1 probe400 1
+      t0-2: {"0": ["3x1@r1+0", "3x5@r1+0"], "2": ["3x3@r1+0"]}
+  stable: tick0_formula, empty_price, dur_mode, premium_mode, cancel_end-1, last_ends, bids_per_round, last_bid_ms_med, steady_x_cheapest, probe_400_t0
+  varies: 
+

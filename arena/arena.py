@@ -66,7 +66,7 @@ GAME_SETTINGS = {
     "expose_queued_demand": "exposeQueuedDemand",
 }
 MATCH_PARAMS = {"seed", "teams", "us", "ticks", "tick_ms", "round_s", "balance", "auction", "opponents",
-                "scenario", "map", "hint_ticks", "lock_spam"} | set(GAME_SETTINGS)
+                "scenario", "map", "hint_ticks", "field_tick0", "lock_spam"} | set(GAME_SETTINGS)
 PROCS: list[subprocess.Popen] = []
 
 
@@ -273,17 +273,42 @@ OPPONENTS = {
 }
 
 
-def make_field(spec: str, n: int, rng: random.Random, ticks: int) -> list[tuple[str, list[str]]]:
+def make_field(spec: str, n: int, rng: random.Random, ticks: int, field_tick0: str = "classic") -> list[tuple[str, list[str]]]:
     """(kind, flags) for each of the n opponents. Kind "ref" runs the organizers' playbot; "zoo-<name>" runs
-    our bot binary with --strategy <name>."""
+    our bot binary with --strategy <name> and --tick0 field_tick0: the field keeps the classic tick-0 path of
+    before card #104 unless asked (a fixed field, whatever our binary's default)."""
     if spec.startswith("zoo:"):
         names = [x.strip() for x in spec[4:].split(",") if x.strip()]
         if not names:
             raise SystemExit("--opponents zoo: needs at least one strategy name")
-        return [(f"zoo-{names[i % len(names)]}", ["--strategy", names[i % len(names)]]) for i in range(n)]
+        return [(f"zoo-{names[i % len(names)]}", ["--strategy", names[i % len(names)], "--tick0", field_tick0])
+                for i in range(n)]
     if spec not in OPPONENTS:
         raise SystemExit(f"unknown --opponents {spec!r} (have {sorted(OPPONENTS)} or zoo:<name>,…)")
     return [OPPONENTS[spec](rng, ticks) for _ in range(n)]
+
+
+def playing_window(server_log: Path) -> int | None:
+    """ms from the PLAYING switch to the first PLAYING tick, from the engine's log lines ("all auction rounds
+    closed; phase=PLAYING" and "tick=1 deliveredUnits="), None if either is missing."""
+    import re
+    start = first = None
+    try:
+        lines = server_log.read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    def ms(line: str) -> int | None:
+        m = re.match(r"(?:\d{4}-\d\d-\d\d[ T])?(\d\d):(\d\d):(\d\d)[.,](\d{3})", line)
+        return None if not m else ((int(m[1]) * 60 + int(m[2])) * 60 + int(m[3])) * 1000 + int(m[4])
+    for line in lines:
+        if start is None and "all auction rounds closed; phase=PLAYING" in line:
+            start = ms(line)
+        elif start is not None and "tick=1 deliveredUnits=" in line:
+            first = ms(line)
+            break
+    if start is None or first is None:
+        return None
+    return (first - start) % 86_400_000
 
 
 def scenario_files(seed: int, out: Path) -> tuple[Path, dict]:
@@ -329,6 +354,8 @@ def main() -> int:
     ap.add_argument("--hint-ticks", action="store_true", default=env("hint_ticks", "") in ("1", "true", "yes"),
                     help="tell every bot of our binary the game length (--ticks playingTicks); default off: the finals "
                          "may not announce it, and the bot then learns it from the contract duration cap")
+    ap.add_argument("--field-tick0", default=env("field_tick0", "classic"), choices=["classic", "fast"],
+                    help="tick-0 path of the zoo field (our binary's --tick0; card #104): classic by default")
     ap.add_argument("--bot-flag", action="append", default=[], metavar="NAME=VALUE", help="extra flag for our bot")
     ap.add_argument("--out", default=os.environ.get("LAB_OUTPUT_DIR") or str(REPO / "arena-out" / time.strftime("%Y%m%d-%H%M%S")))
     a = ap.parse_args()
@@ -374,7 +401,7 @@ def main() -> int:
 
     # Houses: ours first in the name list, then the field; the roster order is shuffled by the seed.
     houses = [(f"us-{i + 1}", "us", bot_flags_from_env_and_args(a.bot_flag)) for i in range(a.us)]
-    for i, (kind, flags) in enumerate(make_field(a.opponents, a.teams - a.us, rng, a.ticks)):
+    for i, (kind, flags) in enumerate(make_field(a.opponents, a.teams - a.us, rng, a.ticks, a.field_tick0)):
         houses.append((f"{kind}-{i + 1}", kind, flags))
     rng.shuffle(houses)
     names = [h[0] for h in houses] + (["spam"] if a.lock_spam > 0 else [])
@@ -461,6 +488,16 @@ def main() -> int:
             for f in sorted((out / "bots" / name).glob("*.jsonl")):
                 print(botlog.summarize(f))
 
+    # Tick 0 (card #104): who got contracts in before the first PLAYING tick, from every log of our binary.
+    t0 = {}
+    for name, kind, _ in houses:
+        for f in sorted((out / "bots" / name).glob("*.jsonl")):
+            t0[name] = botlog.tick0(f)
+    window = playing_window(out / "server.log")
+    if t0:
+        hits = {n: k["hit"] for n, k in t0.items() if k["hit"] is not None}
+        print(f"\ntick 0: first PLAYING tick {window} ms after PLAYING began (server log); engine tick-0 contracts per "
+              f"house: " + ", ".join(f"{n}={'Y' if h else 'n'}" for n, h in sorted(hits.items())))
     # Bid timing (card #97): round trips and landing margins of every house of our binary (zoo bots log too),
     # and the server's own lock and bid timers over the auction.
     import auctionstats  # noqa: E402
@@ -501,6 +538,17 @@ def main() -> int:
         "auction_s": round((playing_at or time.time()) - t_auction, 1),
         **timing,
     }
+    if window is not None:
+        metrics["tick0_window_ms"] = window
+    us_t0 = t0.get(me["teamName"], {})
+    if us_t0.get("hit") is not None:
+        metrics["tick0_us"] = int(us_t0["hit"])
+        for k in ("close_to_call", "close_to_sign", "close_to_tick1"):
+            if us_t0.get(k) is not None:
+                metrics[f"tick0_{k}_ms"] = us_t0[k]
+    field_hits = [k["hit"] for n, k in t0.items() if kinds.get(n) != "us" and k["hit"] is not None]
+    if field_hits:
+        metrics["tick0_field"] = round(sum(field_hits) / len(field_hits), 3)
     for kind in sorted({k for _, k, _ in houses if k != "us"}):
         scores = [s["finalScore"] for s in standings if kinds.get(s["teamName"]) == kind]
         if scores:

@@ -52,6 +52,8 @@ func (b *bot) tick0Price(o *core.Obs, m core.MyStore, T int64) int64 {
 		return int64(math.Ceil(R)) + 1
 	case "shield":
 		return int64(b.p.Tick0Value)
+	case "ceilRx": // regular / Diana v2: 3 x ceil(R) (189 / 207 on the trial maps, 210 on T Twenty-Four)
+		return int64(b.p.Tick0Value) * int64(math.Ceil(R))
 	case "avg9":
 		return int64(b.p.Tick0Value) * int64(math.Round(kit.AvgListed(o)))
 	case "fracR":

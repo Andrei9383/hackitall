@@ -18,6 +18,11 @@ import (
 //   - trial-edge    m2 + m3: two other 40-store maps on the trial server that no exported game used (3 drills at
 //     1/5/7 with 8 zones of 6 stores; 70 zones, 69 of them 20-people monopolies/duopolies)
 //   - triallike     a generator recipe matching t40a/t40c (new random instance per variant)
+//   - trial24       t24: 'T Twenty-Four', the map of a rival-hosted test game (card #134, 12 houses, 500 ticks x 2 s,
+//     max 2): the same generator at 24 stores (2 per house, ~330 people per house)
+//   - trial26       t26: 'T Twenty-Six', the map of the second rival-hosted test game (card #136, 13 houses, 500 ticks
+//     x 2 s, max 2): the same generator at 26 stores (2 per house, ~384 people per house)
+//   - trial-scrim   t24 + t26
 //
 // The fixed trial maps are the same for every variant: the league's variety comes from seats and seeds.
 func trialEntries() []SuiteMap {
@@ -44,6 +49,12 @@ func trialEntries() []SuiteMap {
 		{Name: "trial-m3", Tags: []string{"trial-edge", "trial-all"},
 			Desc:     "40-store map found on the trial server, never played: 70 zones, 69 of 20 people, one of 1,040 with a single store, stores in 1–4 zones, shelves 20–790",
 			Stresses: "one super-store worth more than the rest of the map; DNQ risk in an auction of crumbs", Build: fixed("m3")},
+		{Name: "trial-t24", Tags: []string{"trial24", "trial-scrim"},
+			Desc:     "rival-hosted test map 'T Twenty-Four' (card #134): 24 stores, 8 zones (340–610), 75/25 % 1/2-zone, 7 drills 18–26, cap/d 1.25",
+			Stresses: "the organizers' generator at 12 houses: six 2-zone stores decide the ranking", Build: fixed("t24")},
+		{Name: "trial-t26", Tags: []string{"trial26", "trial-scrim"},
+			Desc:     "rival-hosted test map 'T Twenty-Six' (card #136): 26 stores, 8 zones (470–740), 69/31 % 1/2-zone, 7 drills 20–25 (two at 20), cap/d 1.25",
+			Stresses: "13 houses x 2 slots = 26 stores: no late bargains for 2-zone stores, efficiency decides", Build: fixed("t26")},
 		{Name: "trial-like", Tags: []string{"triallike"},
 			Desc:     "generator recipe of the trial maps: 40 stores, ~12 zones of ~4, 80/20 % 1/2-zone, ~6,300 people (±8 % per variant, zones ±40 %), shelf = largest zone's population, 7 drills @ 22 ± 20 % with capacity independent of price (±20 %), cap/d 1.25",
 			Stresses: "many instances of Sunday's most likely shape", Build: trialLike},

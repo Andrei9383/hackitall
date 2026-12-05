@@ -1253,7 +1253,7 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 			break
 		}
 	}
-	lowCashT0 := s.p.HighPenGuard && o.Tick == 0 && !s.penKnown() && o.Set.StartingBalance > 0 &&
+	lowCashT0 := s.p.HighPenGuard && s.p.LowCashT0 && o.Tick == 0 && !s.penKnown() && o.Set.StartingBalance > 0 &&
 		o.Balance < o.Set.StartingBalance*30/100
 	protect := (s.p.Tick0PenProbe && s.penKnown() && s.m.penPct >= 40 && (o.Tick <= 1 || (s.p.HighPenGuard && !hasActive))) || lowCashT0
 	if protect {
