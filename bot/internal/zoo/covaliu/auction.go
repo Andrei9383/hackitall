@@ -6,8 +6,9 @@ import (
 	"sort"
 )
 
-// Port of covaliu's spicebot/internal/strat/auction.go @ d9ff9a4 (line numbers below are theirs). The only
-// change: the token share 0.05 (line 299) is Params.TokenFrac (default 0.05) so perturbed copies can move it.
+// Port of covaliu's spicebot/internal/strat/auction.go (@ d9ff9a4 for the helpers, @ 13e49ff for BidAmountOpts and
+// the knobs added since; line numbers are theirs) and strat/auction_plan.go @ 13e49ff. The only change: the token
+// share 0.05 (auction.go:470 @13e49ff) is Params.TokenFrac (default 0.05) so perturbed copies can move it.
 
 // auctionView is their AuctionView (types.go:124-149): what the brain sees when it decides a round.
 type auctionView struct {
@@ -26,7 +27,7 @@ type auctionView struct {
 	Stores        map[int64]*storeInfo
 	Params        gameParams
 	RivalBalances map[string]int64 // empty = unknown
-	WeakTeams     map[string]bool  // never filled live unless --intel: Neighbor is OFF anyway
+	WeakTeams     map[string]bool  // live: intel from earlier rounds, else the in-auction detection (LiveWeak)
 }
 
 // storeValue (auction.go:54-64): counts(id) says whether a store of the zone takes a share (nil = all do).
@@ -137,14 +138,19 @@ func maxStoresOf(v auctionView) int {
 	return v.Params.MaxStoresPerTeam
 }
 
-// bidAmount is BidAmountOpts (auction.go:165-320) with the AuctionOpts taken from Params.
+// bidAmount is BidAmountOpts (strat/auction.go:223-491 @13e49ff) with the AuctionOpts taken from Params. Line
+// numbers in this function are theirs at 13e49ff.
 func (b *brain) bidAmount(v auctionView) int64 {
 	c := &b.Cfg
 	maxStores := maxStoresOf(v)
-	if v.MyStores >= maxStores || v.Leader == v.Me {
+	myMax := maxStores // 228-231
+	if c.MaxWant > 0 && c.MaxWant < myMax {
+		myMax = c.MaxWant
+	}
+	if v.MyStores >= myMax || v.Leader == v.Me {
 		return 0
 	}
-	need := maxStores - v.MyStores
+	need := myMax - v.MyStores
 	spend := v.Balance - c.AuctionReserve
 	if spend < 0 {
 		spend = 0
@@ -165,7 +171,10 @@ func (b *brain) bidAmount(v auctionView) int64 {
 		}
 	}
 	value := func(sid int64) float64 { return storeValue(v.Stores, v.Zones, sid, counts) }
-	weakOwned := 0 // 8a00ea1 auction.go:232-239: Neighbor waits until weak teams own NeighborMin stores
+	if c.InferWeak { // 256-263 (IgnoreWeakList is a test switch of theirs: not ported)
+		v.WeakTeams = inferWeak(v, v.WeakTeams)
+	}
+	weakOwned := 0 // 264-271: Neighbor waits until weak teams own NeighborMin stores
 	if c.NeighborMin > 0 {
 		for _, s := range v.Stores {
 			if s != nil && s.Owner != "" && v.WeakTeams[s.Owner] {
@@ -173,24 +182,73 @@ func (b *brain) bidAmount(v auctionView) int64 {
 			}
 		}
 	}
-	if c.Neighbor && len(v.Remaining) > 0 && weakOwned >= c.NeighborMin {
+	neighborOn := c.Neighbor && len(v.Remaining) > 0 && weakOwned >= c.NeighborMin // 272-295
+	if neighborOn || (c.ExpectSold && len(v.Remaining) > 0) {
 		weakW := c.WeakW
 		if weakW <= 0 {
 			weakW = 0.1
+		}
+		leftW := func(int64) float64 { return 1 }
+		if c.ExpectSold {
+			leftW = sellProb(v, left, c.ExpectPrior)
 		}
 		weight := func(id int64) float64 {
 			s := v.Stores[id]
 			switch {
 			case left[id] || s == nil:
-				return 1
+				return leftW(id)
 			case s.Owner == "":
 				return 0
-			case v.WeakTeams[s.Owner]:
+			case neighborOn && v.WeakTeams[s.Owner]:
 				return weakW
 			}
 			return 1
 		}
 		value = func(sid int64) float64 { return storeValueW(v.Stores, v.Zones, sid, weight) }
+	}
+	if c.Monopoly > 0 && v.MyStores > 0 { // 296-332
+		base := value
+		value = func(sid int64) float64 {
+			x := base(sid)
+			st := v.Stores[sid]
+			if st == nil {
+				return x
+			}
+			for _, zid := range st.Zones {
+				for i := range v.Zones {
+					if v.Zones[i].ID != zid {
+						continue
+					}
+					ours, rivals := 0, 0
+					for _, y := range v.Zones[i].Stores {
+						if y == sid {
+							continue
+						}
+						s := v.Stores[y]
+						switch {
+						case s != nil && s.Owner == v.Me:
+							ours++
+						case left[y] || s == nil || s.Owner != "":
+							rivals++
+						}
+					}
+					if ours > 0 {
+						x += c.Monopoly * float64(v.Zones[i].Pop) / float64(1+rivals)
+					}
+				}
+			}
+			return x
+		}
+	}
+	if c.MultiZone > 0 { // 333-342
+		base := value
+		value = func(sid int64) float64 {
+			x := base(sid)
+			if st := v.Stores[sid]; st != nil && len(st.Zones) >= 2 {
+				x *= 1 + c.MultiZone
+			}
+			return x
+		}
 	}
 	val := value(v.StoreID)
 	var vals []float64
@@ -246,6 +304,38 @@ func (b *brain) bidAmount(v auctionView) int64 {
 	if failsafe && c.ExactFailsafe && sure {
 		return G
 	}
+	if c.LateOnly > 0 && !failsafe && float64(v.RoundsLeft) > c.LateOnly*float64(max(v.TotalStores, 1)) { // 403-405
+		return 0
+	}
+	patient := c.AdaptivePatience && selectiveField(v, c) // 406
+
+	if c.ZonePlan > 0 && !failsafe { // 408-434
+		if zid, best := zonePlan(v, left, need, value); zid != 0 {
+			if !inZone(v, v.StoreID, zid) {
+				skip := c.ZonePlanSkip
+				if skip <= 0 {
+					skip = 1.5
+				}
+				if val < skip*best {
+					return 0
+				}
+			} else {
+				W := c.ZonePlan * float64(spend)
+				if sure && float64(G) <= W {
+					return G
+				}
+				amt := int64(max(float64(v.HighBid+1), W)) + jitterFor(v.Me, c.Jitter)
+				amt = min(amt, v.Balance)
+				if c.ExactCap && known {
+					amt = min(amt, G)
+				}
+				if amt <= v.HighBid || amt < 1 {
+					return 0
+				}
+				return amt
+			}
+		}
+	}
 
 	if !failsafe && c.GuarFrac > 0 && sure && float64(G)*float64(need) <= c.GuarFrac*float64(spend) {
 		if better < need {
@@ -268,9 +358,15 @@ func (b *brain) bidAmount(v auctionView) int64 {
 		} else {
 			share = math.Max(2*c.ShareLo, math.Min(1, 2*share))
 		}
+		if patient && c.PatienceShare > 0 {
+			share *= c.PatienceShare
+		}
 		W = float64(spend) * share
 		if quant < skipQ && v.RoundsLeft > need*6 {
-			W = float64(spend) * c.TokenFrac
+			if c.NoTokenBid || patient { // 464-469
+				return 0
+			}
+			W = float64(spend) * c.TokenFrac // their literal 0.05 (470)
 			skipBid = true
 		}
 	}
@@ -291,6 +387,161 @@ func (b *brain) bidAmount(v auctionView) int64 {
 		amt = G
 	}
 	return amt
+}
+
+// selectiveField (strat/auction.go:496-531 @13e49ff): many stores unsold, or sold cheaply, so far.
+func selectiveField(v auctionView, c *Params) bool {
+	minObs, uThr, pThr := c.PatienceMin, c.PatienceU, c.PatienceP
+	if minObs <= 0 {
+		minObs = 4
+	}
+	if uThr <= 0 {
+		uThr = 0.3
+	}
+	if pThr <= 0 {
+		pThr = 0.1
+	}
+	closed := v.TotalStores - v.RoundsLeft
+	if closed < minObs || closed <= 0 {
+		return false
+	}
+	sold := 0
+	for _, s := range v.Stores {
+		if s != nil && s.Owner != "" {
+			sold++
+		}
+	}
+	if float64(closed-sold)/float64(closed) >= uThr {
+		return true
+	}
+	start := v.Params.StartingBalance
+	if sold == 0 || start <= 0 || len(v.RivalBalances) == 0 {
+		return false
+	}
+	spent := start - v.Balance
+	for team, bal := range v.RivalBalances {
+		if team != v.Me {
+			spent += max(0, start-bal)
+		}
+	}
+	return float64(spent)/float64(sold) <= pThr*float64(start)
+}
+
+// inferWeak (strat/auction.go:548-572 @13e49ff): known plus the rivals whose auction spending matches the
+// organizers' reference bot (1-2 per store, or 0.3 / 0.51 x the starting balance for one / two stores, +-1 %).
+func inferWeak(v auctionView, known map[string]bool) map[string]bool {
+	start := v.Params.StartingBalance
+	if start <= 0 || len(v.RivalBalances) == 0 {
+		return known
+	}
+	out := make(map[string]bool, len(known)+4)
+	for k, x := range known {
+		out[k] = x
+	}
+	near := func(spent int64, frac float64) bool {
+		return math.Abs(float64(spent)-frac*float64(start)) <= 0.01*float64(start)
+	}
+	for team, bal := range v.RivalBalances {
+		n := v.Owned[team]
+		if team == v.Me || n == 0 {
+			continue
+		}
+		spent := start - bal
+		if spent <= int64(2*n) || (n == 1 && near(spent, 0.3)) || (n == 2 && near(spent, 0.51)) {
+			out[team] = true
+		}
+	}
+	return out
+}
+
+// sellProb (strat/auction.go:577-616 @13e49ff, ExpectSold): the observed chance that a store still to be auctioned
+// sells, per half (base value at or above the median, or below), with `prior` virtual sales per half (0 = 3).
+func sellProb(v auctionView, left map[int64]bool, prior float64) func(int64) float64 {
+	if prior <= 0 {
+		prior = 3
+	}
+	base := map[int64]float64{}
+	var all []float64
+	for id := range v.Stores {
+		x := storeValue(v.Stores, v.Zones, id, nil)
+		base[id] = x
+		all = append(all, x)
+	}
+	if len(all) == 0 {
+		return func(int64) float64 { return 1 }
+	}
+	sort.Float64s(all)
+	med := all[len(all)/2]
+	var sold, closed [2]float64
+	for id, s := range v.Stores {
+		if left[id] || s == nil {
+			continue
+		}
+		h := 0
+		if base[id] >= med {
+			h = 1
+		}
+		closed[h]++
+		if s.Owner != "" {
+			sold[h]++
+		}
+	}
+	var p [2]float64
+	for h := range p {
+		p[h] = (sold[h] + prior) / (closed[h] + prior)
+	}
+	return func(id int64) float64 {
+		if base[id] >= med {
+			return p[1]
+		}
+		return p[0]
+	}
+}
+
+// zonePlan (strat/auction_plan.go:12-44 @13e49ff): with one slot left, the most populous zone where we own a store,
+// no rival owns one and some store is still to be auctioned (0 = none), and the best value among those stores.
+func zonePlan(v auctionView, left map[int64]bool, need int, value func(int64) float64) (zone int64, best float64) {
+	if need != 1 || v.MyStores == 0 {
+		return 0, 0
+	}
+	bestPop := -1
+	for i := range v.Zones {
+		z := &v.Zones[i]
+		mine, rival := false, false
+		var open []int64
+		for _, sid := range z.Stores {
+			s := v.Stores[sid]
+			switch {
+			case s != nil && s.Owner == v.Me:
+				mine = true
+			case s != nil && s.Owner != "":
+				rival = true
+			case left[sid]:
+				open = append(open, sid)
+			}
+		}
+		if !mine || rival || len(open) == 0 || z.Pop <= bestPop {
+			continue
+		}
+		bestPop, zone = z.Pop, z.ID
+		best = 0
+		for _, sid := range open {
+			best = max(best, value(sid))
+		}
+	}
+	return zone, best
+}
+
+// inZone (strat/auction_plan.go:47-54 @13e49ff).
+func inZone(v auctionView, sid, zid int64) bool {
+	if s := v.Stores[sid]; s != nil {
+		for _, z := range s.Zones {
+			if z == zid {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // sureWin (auction.go:326-333): bidding `amount` now cannot be beaten (>= G and affordable).

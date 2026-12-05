@@ -305,10 +305,11 @@ func tickZero(t *testing.T, name string, wantPrice int64) {
 	}
 }
 
-// Neighbor (8a00ea1, ON with NeighborMin 2) changes nothing until weak teams own two stores. Their weak teams come
-// from between-round intel (never in round 1) and our view never fills them, so the HEAD bid is the d9ff9a4 one.
+// Neighbor (8a00ea1, ON with NeighborMin 2) changes nothing until weak teams own two stores. At 8a00ea1 weak teams
+// came only from between-round intel; since d893444 (13e49ff) the live runner also detects them in the auction
+// (LiveWeak, covaliu_v2_test.go). With no lead seen yet, every version bids the d9ff9a4 numbers.
 func TestNeighborGate(t *testing.T) {
-	for _, name := range []string{"covaliu", "covaliu-d9ff"} {
+	for _, name := range []string{"covaliu", "covaliu-8a00", "covaliu-d9ff"} {
 		if got := amount(t, name, auctionObs(40, ladder, 0, 40, rich)); got != 66_000+jit {
 			t.Errorf("%s: top store bid %d, want 66,014", name, got)
 		}
