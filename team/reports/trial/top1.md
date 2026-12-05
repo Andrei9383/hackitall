@@ -1,0 +1,99 @@
+# Card #148: top1SealedCap (win a standout #1 store against a 70.4k sealed bench bid)
+
+Branch `card/148` (on top of #131, merged). Code: `bot/internal/spice/auction_top1.go`, hooks in `auction.go`
+(decisive bid, report) and `auction_guard.go` (`v2Worth` -> `v2WorthGate`), tests `auction_top1_test.go`, presets
+`bot/params/c148-*.json`, paired A/B driver `team/reports/trial/top1_ab.py`. **Off by default** (`top1Frac 0`):
+with it off the auction is the base's, bit for bit (section 4).
+
+## TL;DR
+
+(filled below)
+
+## 1. The rule
+
+Holding no store with two slots (`maxStores == 2`, nothing owned or led, not desperate, starting cash known), on
+the best unsold store by our profit per tick (`v2Pi`, rank 0 among every store not sold, closed or ours), when all of:
+
+1. **standout**: pi_1 / pi_3 >= `top1Standout` (1.25); pi_3 = the third-best unsold store, this one included
+   (t40c 1.37 at the start; t40a 1.14, t24 1.02, t26 1.05);
+2. **slot-2 affordability**: the cheapest predicted price of an *acceptable* second store (an alternative with
+   pi >= `top1AccFrac` x pi_3, 0.5: crumbs at the minimum bid do not count) <= `top1Slot2Frac` x (free - 2 wc).
+   The price is v2Worth's own for that alternative: the I18 ladder's `ladderAltPrice` when the ladder is on, else
+   the top rival's predicted bid, the minimum bid for a guaranteed leftover;
+3. **room heat** (closed and open rounds, v2's log of leaders; names only to count distinct houses): >= K distinct
+   rivals won or led a round at >= `top1HeatFrac` (0.48) x the starting cash, K = `top1HeatK` (2), +1 in rooms of
+   >= 15 houses; and >= 2 rivals with a free slot still hold >= `top1HeatCash` (0.55) x the starting cash;
+
+then v2Worth's slot-cap share for that store rises from `firstStoreBudgetFrac` 0.50 (or #131's lift, if larger)
+to `top1Frac` (0.835), and the decisive bid is at least min(cap, `top1FloorFrac` (0.72) x the starting cash).
+
+Safety, by construction:
+- `top1Frac 0` returns before anything is evaluated: no report key, no change (section 4, unit test
+  `TestTop1NoOpWhenOff`).
+- The slot cap only ever LOWERS v2Worth's `avail` = free - 2 wc - reserve, where reserve = the cheapest
+  alternative's predicted price: the cash for slot 2 and both working capitals stay (card #135's `topLiftFrac`
+  bypassed that reserve; this rule cannot). The floor is min(cap, 72k), so never above the cap either.
+- It acts only on the best unsold store. #131's reserve for a dominant store elsewhere (`domSlot`, the store is not
+  the best) is untouched; on the dominant store itself the larger share wins (`max`), so m3's capture cannot drop.
+- Never with a store held or a round led (`TestTop1NeverWithStoreHeld`), never with three or more slots, never in
+  the desperate path; bidCap's endgame and cash limits (richest rival + 1, MaxBid, free cash) still apply.
+- Report keys (on only): `aguard_top1_{top,standout,afford,heat,on,floor}` (stores / rounds where each held),
+  `top1_cost2_ratio` (lowest slot-2 cost / budget seen), `top1_won/top1_paid/top1_lost/top1_lost_price/top1_bid`.
+
+## 2. Gate statistics per room
+
+PLACEHOLDER_GATE
+
+## 3. Results (paired total score)
+
+PLACEHOLDER_RESULTS
+
+## 4. No-op when off
+
+PLACEHOLDER_NOOP
+
+## 5. Recommended between-round switch
+
+PLACEHOLDER_SWITCH
+
+## 6. Method and commands
+
+Every comparison is paired: `top1_ab.py` plays the base and each variant on the same games (same `--seed` and
+`--games`: same map, seats, latencies, clocks; league defaults `--jitter 10 --clock-skew 10`), with spice in the
+room's free seat. The headline is the change of our TOTAL score, (sum var - sum base) / sum base, with a 95 %
+interval from the per-game differences (Student t), not a mean of per-game ratios. A game where the gate never
+opened plays bit for bit the same in both arms: the script checks that every such game has a difference of
+exactly 0 ("sanity" line; 0 exceptions in every run below), so the variance comes only from the games where it
+fired.
+
+Base = `bot/params/c148-base.json` = the I18 overlay (`ladderPrice 2, rivalCond 2, ladderFitFloor 0.1,
+ladderFitScope 1`, card #147, merging next) on main with #131. Variants (`bot/params/`):
+
+| preset | top1 settings (others = defaults) | meaning |
+|---|---|---|
+| `c148-base.json` | top1Frac 0 | the rule off (I18 on) |
+| `c148-on.json` | top1Frac 0.835 | the reviewed rule, all three conditions at their suggested values |
+| `c148-s30.json` | + top1Slot2Frac 0.30 | slot-2 test loosened |
+| `c148-s100.json` | + top1Slot2Frac 1 | slot-2 test off in practice (standout + heat only): **the recommended switch** |
+| `c148-nogate.json` | + top1Slot2Frac 1, top1HeatK 0, top1HeatCash 0 | standout only (no heat gate) |
+| `c148-on-noi18.json` | top1Frac 0.835, no I18 overlay | for a base without I18 |
+
+Commands (lab, `--cpus 4`, `--mem 2G` trial rooms / `3G` v3-bot rooms; each run = 100 games x (1 + variants)):
+
+```
+lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --room trialfield-g3 \
+  --room-params trial-ph-bench=params/zoo/bench{bench}.json --label g3b{bench} --games 100 \
+  --var params/c148-on.json+params/c148-s30.json+params/c148-s100.json+params/c148-nogate.json" \
+  --grid bench=70,79 --grid seed=148100,148200 --cpus 4 --mem 2G
+lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --games 100 --var ..." \
+  --grid room=trialfield-g3-bench,trialfield-sunday-v2,trialfield-sunday-v2-sniper,trialfield-g2,trialfield-scrim-t24,trialfield-scrim-t26 ...
+lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --games 100 --suite finals40 --var params/c148-s100.json" \
+  --grid mix=mixed,ra7van,covaliu --grid seed=148100,148200 --cpus 4 --mem 3G
+lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --games 100 --mix mixed --var params/c148-s100.json" \
+  --grid suite=likely,trial-m3 --grid seed=148100,148200 --cpus 4 --mem 3G
+lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py ... --seed 148400 --var params/c148-s100.json" --grid ticks=400,600 ...
+lab submit 148 --run league --cmd "python3 team/reports/97/dnq_scan.py --suite crowded --games 64 --us {us} --seed 148500" \
+  --grid us=spice@bot/params/c148-base.json,spice@bot/params/c148-s100.json,spice@bot/params/c148-nogate.json --cpus 4 --mem 3G
+# pool the per-game lines of every run (lab logs <run> > run.log):
+python3 team/reports/trial/top1_ab.py --pool *.log
+```
