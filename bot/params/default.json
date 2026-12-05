@@ -137,7 +137,7 @@
   "sealFloorMu": 0,
   "topLiftFrac": 0,
   "domLiftMax": 0.95,
-  "domRatioLo": 2,
+  "domRatioLo": 1.25,
   "domRatioHi": 4,
   "domKeepRatio": 3,
   "domFullBid": true,

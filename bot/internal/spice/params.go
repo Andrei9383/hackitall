@@ -606,7 +606,7 @@ func DefaultParams() Params {
 		ScarceMaxPremium:   6,
 
 		DomLiftMax:     0.95, // card #131 (team/reports/trial/dominant-store.md): on by default
-		DomRatioLo:     2,
+		DomRatioLo:     1.25,
 		DomRatioHi:     4,
 		DomKeepRatio:   3,
 		DomFullBid:     true,

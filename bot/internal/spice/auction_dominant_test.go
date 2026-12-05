@@ -29,9 +29,10 @@ func crowd(o *core.Obs) *core.Obs {
 	return o
 }
 
-// domOff: every card #131 switch off (main before the rule). domNew(t, extra) = domOff plus the given fields
-// ("" = off), so each part is tested alone whatever the defaults are (encoding/json keeps a key's last value).
-const domOff = `"domLiftMax": 0, "domKeepRatio": 0, "domFullBid": false, "domFirstLeadMs": 0`
+// domOff: every card #131 switch off (main before the rule), on the tests' ramp rho 2..4. domNew(t, extra) =
+// domOff plus the given fields ("" = off), so each part is tested alone whatever the defaults are
+// (encoding/json keeps a key's last value).
+const domOff = `"domLiftMax": 0, "domKeepRatio": 0, "domFullBid": false, "domFirstLeadMs": 0, "domRatioLo": 2, "domRatioHi": 4`
 
 func domNew(t *testing.T, extra string) *Spice {
 	t.Helper()
@@ -43,12 +44,12 @@ func domNew(t *testing.T, extra string) *Spice {
 
 func TestDomParams(t *testing.T) {
 	p := DefaultParams()
-	if p.DomLiftMax != 0.95 || p.DomRatioLo != 2 || p.DomRatioHi != 4 || p.DomKeepRatio != 3 || !p.DomFullBid ||
+	if p.DomLiftMax != 0.95 || p.DomRatioLo != 1.25 || p.DomRatioHi != 4 || p.DomKeepRatio != 3 || !p.DomFullBid ||
 		p.DomFirstLeadMs != 700 {
-		t.Fatalf("card #131: the rule is on by default (c131-dom-lead.json's values): %+v", p)
+		t.Fatalf("card #131: the rule is on by default (c131-dom-gl.json's values): %+v", p)
 	}
-	if d := parseFile(t, "../../params/c131-dom-lead.json"); d != p {
-		t.Fatal("c131-dom-lead.json differs from DefaultParams()")
+	if d := parseFile(t, "../../params/c131-dom-gl.json"); d != p {
+		t.Fatal("c131-dom-gl.json differs from DefaultParams()")
 	}
 	if d := parseFile(t, "../../params/c131-off.json"); d.DomLiftMax != 0 || d.DomKeepRatio != 0 || d.DomFullBid || d.DomFirstLeadMs != 0 {
 		t.Fatalf("c131-off.json must turn every switch off: %+v", d)
