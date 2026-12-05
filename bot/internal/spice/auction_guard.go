@@ -854,9 +854,20 @@ func (s *Spice) v2Worth(o *core.Obs, ix *index, v *auctionView, st *core.Store) 
 	if slotEnd {
 		applySlotCap = false
 	}
+	frac := s.p.FirstStoreBudgetFrac
+	if s.p.DomLiftMax > 0 && k >= 2 && !slotEnd { // card #131
+		best, second := 0.0, 0.0 // alts are sorted by pi, ascending
+		if n := len(alts); n > 0 {
+			best = alts[n-1].pi
+			if n > 1 {
+				second = alts[n-2].pi
+			}
+		}
+		frac, applySlotCap = s.domSlot(st, piNow, best, second, frac, applySlotCap)
+	}
 	if applySlotCap {
 		// When we still need another store, keep at least (1 - FirstStoreBudgetFrac) of spendable cash.
-		slotCap := s.p.FirstStoreBudgetFrac * float64(free-int64(v.holding+k)*v.wc)
+		slotCap := frac * float64(free-int64(v.holding+k)*v.wc)
 		if slotCap < avail {
 			avail = slotCap
 		}

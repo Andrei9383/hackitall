@@ -411,6 +411,32 @@ type Params struct {
 	// (the first-store budget is what stops us otherwise).
 	TopLiftFrac float64 `json:"topLiftFrac"`
 
+	// ---- card #131: a dominant store (auction_dominant.go); DomLiftMax 0 and DomKeepRatio 0 = main ----
+
+	// Dominance rho of the best unsold store = its profit per tick (v2Pi) / the best other unsold store's.
+	// DomLiftMax > 0: with two or more free slots, that store's share of the cash for the free slots (v2Worth's
+	// first-store budget) rises from FirstStoreBudgetFrac at rho <= DomRatioLo to DomLiftMax at rho >= DomRatioHi,
+	// linearly between; while it is unsold, any other store may take at most 1 - that share (cash kept for it).
+	DomLiftMax float64 `json:"domLiftMax"`
+	DomRatioLo float64 `json:"domRatioLo"`
+	DomRatioHi float64 `json:"domRatioHi"`
+	// DomKeepRatio > 0: holding a store, with one free slot left, no bid on another store while an unsold store
+	// with rho >= DomKeepRatio is still to come (the slot is kept for it; never with no store held).
+	DomKeepRatio float64 `json:"domKeepRatio"`
+	// DomFullBid: on the best unsold store, the decisive bid is at least base + t x (cap - base), t the DomRatioLo ->
+	// DomRatioHi ramp of its rho (the sealed-bid optimizer prices rivals by the room's price per customer, learned
+	// on far smaller stores).
+	DomFullBid bool `json:"domFullBid"`
+	// DomFirstLeadMs > 0: on the best unsold store with rho >= DomLeadRatio (and > DomRatioLo), while no bid round
+	// trip has been measured yet, the decisive bid fires at least this many ms before the deadline (the prior
+	// one-way latency of 60 ms makes a first bid from a slow network arrive late; with the cash kept for it, the
+	// dominant store is often our first bid).
+	DomFirstLeadMs int64 `json:"domFirstLeadMs"`
+	// DomLeadRatio: DomFirstLeadMs only from this rho (strong dominance, as DomKeepRatio; the m3 super-store it was
+	// added for is at rho 18). The rho 1.25-3 gains of the wide ramp owe nothing to it: the ramp from 2 with and
+	// without it was identical off m3 (review #425).
+	DomLeadRatio float64 `json:"domLeadRatio"`
+
 	// ---- premium only where priority pays (card #101) ----
 
 	// PremSwitch: a map-level switch read at the first supply call: on a map where supply is the binding
@@ -593,6 +619,14 @@ func DefaultParams() Params {
 		ScarceBusyPremium:  2,
 		ScarceMaxPremium:   6,
 
+		DomLiftMax:     0.95, // card #131 (team/reports/trial/dominant-store.md): on by default
+		DomRatioLo:     1.25,
+		DomRatioHi:     4,
+		DomKeepRatio:   3,
+		DomFullBid:     true,
+		DomFirstLeadMs: 700,
+		DomLeadRatio:   3,
+
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
 		DumpShieldMaxRun: 4,
@@ -639,6 +673,10 @@ func (p Params) validate() error {
 		p.LadderFitFloor < 0, p.LadderFitFloor >= 1, math.IsNaN(p.LadderFitFloor), p.LadderFitScope < 0, p.LadderFitScope > 2,
 		p.SealFloorMu < 0, p.SealFloorMu > 1, math.IsNaN(p.SealFloorMu), p.TopLiftFrac < 0, p.TopLiftFrac > 1,
 		math.IsNaN(p.TopLiftFrac),
+		p.DomLiftMax < 0, p.DomLiftMax > 1, math.IsNaN(p.DomLiftMax), p.DomRatioLo < 1, math.IsNaN(p.DomRatioLo),
+		p.DomRatioHi < p.DomRatioLo, math.IsNaN(p.DomRatioHi), p.DomKeepRatio < 0, math.IsNaN(p.DomKeepRatio),
+		p.DomKeepRatio > 0 && p.DomKeepRatio < 1, p.DomFirstLeadMs < 0, p.DomFirstLeadMs > 5000,
+		p.DomLeadRatio < 1, math.IsNaN(p.DomLeadRatio),
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
