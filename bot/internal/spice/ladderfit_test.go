@@ -204,3 +204,21 @@ func TestLadderFitScopeWithoutWalk(t *testing.T) {
 			s2.amt, raw.amt, s2.other)
 	}
 }
+
+// Card #147 (I18, card #139's gauntlet): the defaults are ladder-sq-v2, field for field, and default.json says so.
+func TestI18DefaultsAreLadderSqV2(t *testing.T) {
+	p := DefaultParams()
+	v2 := parseFile(t, "../../params/ladder-sq-v2.json")
+	if p.LadderPrice != v2.LadderPrice || p.RivalCond != v2.RivalCond || p.LadderFitFloor != v2.LadderFitFloor ||
+		p.LadderFitScope != v2.LadderFitScope {
+		t.Fatalf("defaults ladderPrice %d rivalCond %d ladderFitFloor %v ladderFitScope %d, ladder-sq-v2 %d %d %v %d",
+			p.LadderPrice, p.RivalCond, p.LadderFitFloor, p.LadderFitScope,
+			v2.LadderPrice, v2.RivalCond, v2.LadderFitFloor, v2.LadderFitScope)
+	}
+	if p.LadderPrice != 2 || p.RivalCond != 2 || p.LadderFitFloor != 0.1 || p.LadderFitScope != 1 {
+		t.Fatalf("ladder-sq-v2 changed: %d %d %v %d", p.LadderPrice, p.RivalCond, p.LadderFitFloor, p.LadderFitScope)
+	}
+	if d := parseFile(t, "../../params/default.json"); d != p {
+		t.Fatal("default.json is not DefaultParams()")
+	}
+}
