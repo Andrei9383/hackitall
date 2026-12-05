@@ -1,10 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"hackitall/bot/internal/core"
 )
 
 func TestPairedTotal(t *testing.T) {
@@ -164,5 +167,44 @@ func TestWorstGroups(t *testing.T) {
 	groupWeight = 0.5
 	if g := objective(eps, o).Objective; math.Abs(g-(0.5*plain+0.5*0.6)) > 1e-12 {
 		t.Fatalf("group objective %v, plain %v", g, plain)
+	}
+}
+
+func TestTrimStores(t *testing.T) {
+	m := core.MapDef{Name: "m",
+		Stores: []core.MapStore{{Name: "a"}, {Name: "b"}, {Name: "c"}, {Name: "d"}, {Name: "e"}, {Name: "f"}},
+		Zones: []core.MapZone{{Name: "z1", Population: 10, Stores: []string{"a", "b"}},
+			{Name: "z2", Population: 20, Stores: []string{"c"}}, {Name: "z3", Population: 30, Stores: []string{"d", "e", "f"}}}}
+	for seed := int64(1); seed <= 20; seed++ {
+		got := trimStores(m, 3, seed)
+		if len(got.Stores) != 3 || got.Name != "m-s3" {
+			t.Fatalf("seed %d: %d stores, name %s", seed, len(got.Stores), got.Name)
+		}
+		if len(got.Zones) != 3 { // 3 zones, 3 stores: every zone keeps exactly one
+			t.Fatalf("seed %d: a zone lost its last store although another could go: %+v", seed, got.Zones)
+		}
+		have := map[string]bool{}
+		for _, s := range got.Stores {
+			have[s.Name] = true
+		}
+		for _, z := range got.Zones {
+			for _, s := range z.Stores {
+				if !have[s] {
+					t.Fatalf("seed %d: zone %s lists dropped store %s", seed, z.Name, s)
+				}
+			}
+		}
+		if again := trimStores(m, 3, seed); fmt.Sprint(again) != fmt.Sprint(got) {
+			t.Fatalf("seed %d: not deterministic", seed)
+		}
+	}
+	if got := trimStores(m, 1, 5); len(got.Stores) != 1 || len(got.Zones) != 1 {
+		t.Fatalf("n=1: %+v", got)
+	}
+	if got := trimStores(m, 6, 5); got.Name != "m" || len(got.Stores) != 6 {
+		t.Fatalf("n=len: map changed: %+v", got)
+	}
+	if len(m.Stores) != 6 || len(m.Zones[2].Stores) != 3 {
+		t.Fatal("trimStores changed its input")
 	}
 }

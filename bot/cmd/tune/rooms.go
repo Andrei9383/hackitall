@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"os"
 	"sort"
@@ -37,6 +38,10 @@ type Room struct {
 	// Trialfield: a trialfield room of league --room by name (card #132, bot/maps/trialrooms.go, e.g. trialfield-g3):
 	// its field, suites and settings fill this room (name, weight and ticks given here are kept). Card #139.
 	Trialfield string `json:"trialfield,omitempty"`
+	// StoresPerHouse: trim every map of the room to round(x × houses) stores (card #139: the store-scarcity sweep),
+	// dropping stores at random (seeded by the episode) but never a zone's last store while another will do.
+	// 0 = the map as built. A map with fewer stores is kept as it is.
+	StoresPerHouse float64 `json:"storesPerHouse,omitempty"`
 }
 
 // presets are league's --preset settings (bot/cmd/league): keep the two in step.
@@ -428,6 +433,9 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 		if room.Houses > 0 && room.Diverse == "" {
 			houses = room.Houses
 		}
+		if room.StoresPerHouse > 0 {
+			e.m = trimStores(e.m, int(math.Round(room.StoresPerHouse*float64(houses))), s)
+		}
 		if len(room.Ticks) > 0 {
 			e.cfg.PlayingTicks = room.Ticks[c%len(room.Ticks)]
 		}
@@ -643,6 +651,68 @@ func expandTrialfield(rooms []*Room) ([]*Room, error) {
 		r.Lineup, r.Suite, r.Preset, r.Config, r.HideTicks, r.Visible = d.Lineup, d.Suite, d.Preset, d.Config, d.HideTicks, d.Visible
 	}
 	return rooms, nil
+}
+
+// trimStores returns m with only n stores (n >= 1; m itself if it has n or fewer), named "<map>-s<n>". The stores
+// to drop are drawn from seed; a store is kept while it is the last one of a zone and another store can go instead.
+// Zones left without a store are dropped (their people have nowhere to shop).
+func trimStores(m core.MapDef, n int, seed int64) core.MapDef {
+	if n < 1 {
+		n = 1
+	}
+	if len(m.Stores) <= n {
+		return m
+	}
+	inZone := map[string][]int{} // store -> zones that list it
+	left := make([]int, len(m.Zones))
+	for zi, z := range m.Zones {
+		for _, st := range z.Stores {
+			inZone[st] = append(inZone[st], zi)
+		}
+		left[zi] = len(z.Stores)
+	}
+	drop := map[string]bool{}
+	order := rand.New(rand.NewSource(seed*7919 + 104729)).Perm(len(m.Stores))
+	for pass := 0; pass < 2 && len(m.Stores)-len(drop) > n; pass++ {
+		for _, i := range order {
+			if len(m.Stores)-len(drop) <= n {
+				break
+			}
+			name := m.Stores[i].Name
+			if drop[name] {
+				continue
+			}
+			last := false
+			for _, zi := range inZone[name] {
+				last = last || left[zi] <= 1
+			}
+			if last && pass == 0 {
+				continue
+			}
+			drop[name] = true
+			for _, zi := range inZone[name] {
+				left[zi]--
+			}
+		}
+	}
+	out := core.MapDef{Name: fmt.Sprintf("%s-s%d", m.Name, n), Suppliers: append([]core.MapSupplier(nil), m.Suppliers...)}
+	for _, st := range m.Stores {
+		if !drop[st.Name] {
+			out.Stores = append(out.Stores, st)
+		}
+	}
+	for _, z := range m.Zones {
+		c := core.MapZone{Name: z.Name, Population: z.Population}
+		for _, st := range z.Stores {
+			if !drop[st] {
+				c.Stores = append(c.Stores, st)
+			}
+		}
+		if len(c.Stores) > 0 {
+			out.Zones = append(out.Zones, c)
+		}
+	}
+	return out
 }
 
 // withTicks sets every room's game length to t (tune --ticks: the same rooms at another length, card #139).

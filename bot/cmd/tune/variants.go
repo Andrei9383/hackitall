@@ -93,6 +93,7 @@ func runVariants(vs []variant, eps []*episode, ev *evaluator, info map[string]an
 			ep.Score = append(ep.Score, o.score)
 			ep.Rank = append(ep.Rank, o.rank)
 			ep.DNQ = append(ep.DNQ, d)
+			ep.Stores = append(ep.Stores, o.store)
 		}
 		b, _ := json.Marshal(ep)
 		fmt.Printf("VARIANT_EP %s\n", b)
@@ -102,13 +103,14 @@ func runVariants(vs []variant, eps []*episode, ev *evaluator, info map[string]an
 
 // variantEp is one VARIANT_EP line: an episode and every variant's result in it (in --variants order).
 type variantEp struct {
-	Seed  int64   `json:"seed"`
-	Room  string  `json:"room"`
-	Map   string  `json:"map"`
-	T     int     `json:"t"`
-	Score []int64 `json:"score"`
-	Rank  []int   `json:"rank"`
-	DNQ   []int   `json:"dnq"`
+	Seed   int64   `json:"seed"`
+	Room   string  `json:"room"`
+	Map    string  `json:"map"`
+	T      int     `json:"t"`
+	Score  []int64 `json:"score"`
+	Rank   []int   `json:"rank"`
+	DNQ    []int   `json:"dnq"`
+	Stores []int   `json:"stores"` // stores held at the end
 }
 
 // pairedTotal: the change of the total, (sum b - sum a) / sum a, and the half-width of its 95 % interval from the

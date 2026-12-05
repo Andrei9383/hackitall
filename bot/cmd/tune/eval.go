@@ -30,6 +30,7 @@ type outcome struct {
 	rank  int
 	score int64
 	dnq   bool
+	store int // stores held at the end (card #139: the stores-won distribution of a variant)
 }
 
 type evaluator struct {
@@ -186,7 +187,7 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 	if best > 0 {
 		ratio = math.Min(3, math.Max(0, float64(me.Score)/float64(best)))
 	}
-	return outcome{ratio: ratio, rank: me.Rank, score: me.Score, dnq: me.Class != ""}, nil
+	return outcome{ratio: ratio, rank: me.Rank, score: me.Score, dnq: me.Class != "", store: me.Stores}, nil
 }
 
 // summarize: the objective 0.7 × mean ratio + 0.3 × mean of the worst 10 % − DNQ rate.
