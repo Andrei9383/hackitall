@@ -1,0 +1,153 @@
+# Game 5 - Standard 26 (game 15, map 10): 500 ticks x 2000 ms, rounds 10 s, max 2 stores, contract cap 50 ticks
+  stores 26 (shelf total 16710), zones 8 (pop 4990), drills 7 prices [20, 20, 23, 23, 23, 24, 25] cap 9361/tick
+  /game/state zones[].storeIds: True; map geometry: True; rounds 26 (unsold 1), round 10000.0 ms, gap 249 ms (max 253), auction 265.0 s
+  tick gap ms med 2001 p05 477 p95 3529 (<half 33, >1.5x 33); playing wall 998.2 s
+
+## Standings and score decomposition
+ # house      family        score   revenue stores$   contr$ refund   margin    inv   cref resid
+ 1 Diana 1    teamA-v2    2542873   6497700   82165  4180384 204042  2521358   3680      0 0
+ 2 Andrei 2   andrei      2290785   5259089   90628  3218985 227085  2267189   5840   8384 0
+ 3 Diana 2    teamA-v2    2278838   7324924   85727  5338320 273341  2259945   4620      0 0
+ 4 Wildcard 2 teamA-v2    2241754   6109274   74830  4095305 199435  2213404   3180      0 0
+ 5 Andrei 3   andrei      2177324   5070686   85837  3152954 230489  2148221   6140   8800 0
+ 6 Moto 2     moto        1905596   6033177   78056  4149625      0  1883552    100      0 0
+ 7 Ra7van 2   ra7van      1712482   3946669   52060  2312373      0  1634296   3180  27066 0
+ 8 Wildcard 1 wildcard1   1614451   4753225   99616  3544522 390235  1598938   7620   7509 0
+ 9 Ra7van 1   ra7van      1542337   3572789   65000  2092232      0  1480557   2420  24360 0
+10 Andrei 1   andrei      1440152   3737501   26695  2886330 505425  1356596   3660   6591 0
+11 Yolooo 1   ours-deco   1136686   2664206   24000  1613100      0  1051106   9580      0 0
+12 EduardNita 1 ph0en1x-l   1110209   2954584   86000  1869115   5280  1090749   5460      0 0
+13 Moto 1     moto         508113   3261518   79602  2788002  10535   484051      0   3664 0
+
+## Auction (per house)
+- Diana 1: 3 bids in 3 rounds (first r17, shelf rank med 10, pop rank med 6); open med None first med 44469 (x3.64 of high) at +9744 ms; mixed (inc med 32265, ratio 2.735-3.661); last bid 256 ms before end (min 202); max 56142 = 71% bal; outbid 1x answered 0 in None ms; gap min None ms; after-max bids 0; errors {BID_TOO_LOW:3}
+    wins: r20 Dustveil Exchange shelf 660 (#14, pop#12) 37696 = 38% bal; r23 Cedar Bazaar shelf 700 (#5, pop#6) 44469 = 71% bal
+- Andrei 2: 5 bids in 5 rounds (first r4, shelf rank med 5, pop rank med 6); open med 12204.0 first med 12204 (x1.82 of high) at +9139 ms; mixed (inc med 35432, ratio 1.824-1.824); last bid 861 ms before end (min 331); max 78424 = 78% bal; outbid 3x answered 0 in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r4 Sunbleach Storehouse shelf 700 (#5, pop#6) 78424 = 78% bal; r25 Sunstone Provision House shelf 660 (#14, pop#12) 12204 = 57% bal
+- Diana 2: 32 bids in 13 rounds (first r1, shelf rank med 16, pop rank med 14); open med 15275 first med 8175 (x45.3 of high) at +7817 ms; mixed (inc med 2057, ratio 1.03-1.637); last bid 1040 ms before end (min 226); max 58773 = 80% bal; outbid 30x answered 0.63 in 388 ms; gap min 563 ms; after-max bids 0; errors {}
+    wins: r7 Sandfire Market Hall shelf 690 (#10, pop#11) 26954 = 27% bal; r17 Dustveil Outfitter shelf 690 (#10, pop#4) 58773 = 80% bal
+- Wildcard 2: 6 bids in 6 rounds (first r16, shelf rank med 3.0, pop rank med 7.0); open med 15365.0 first med 37488.0 (x2.46 of high) at +9234.5 ms; mixed (inc med 22037.0, ratio 1.129-3.782); last bid 765.5 ms before end (min 234); max 62875 = 63% bal; outbid 4x answered 0 in None ms; gap min None ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r19 Sandgrouse Trade Depot shelf 740 (#1, pop#5) 62875 = 63% bal; r22 Nomad Outfitter shelf 700 (#5, pop#17) 11955 = 32% bal
+- Andrei 3: 20 bids in 5 rounds (first r2, shelf rank med 10, pop rank med 8); open med 405.5 first med 433 (x92.3 of high) at +82 ms; mixed (inc med 4457.5, ratio 1.306-1.447); last bid 1355 ms before end (min 743); max 83070 = 83% bal; outbid 18x answered 0.83 in 201 ms; gap min 552 ms; after-max bids 0; errors {ROUND_EXPIRED:1}
+    wins: r10 Creosote Provision House shelf 690 (#10, pop#1) 83070 = 83% bal; r15 Sunstone Caravan Market shelf 470 (#24, pop#24) 2767 = 16% bal
+- Moto 2: 2 bids in 2 rounds (first r16, shelf rank med 12.5, pop rank med 13.5); open med None first med 39028.0 (x1.03 of high) at +9705.5 ms; mixed (inc med 800.0, ratio 1.014-1.043); last bid 294.5 ms before end (min 48); max 58572 = 59% bal; outbid 0x answered - in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r16 Duneshade Outfitter shelf 740 (#1, pop#3) 58572 = 59% bal; r21 Blackglass Spice Vault shelf 470 (#24, pop#24) 19484 = 47% bal
+- Ra7van 2: 4 bids in 4 rounds (first r6, shelf rank med 18.0, pop rank med 17.0); open med 16786.0 first med 23256.0 (x1.48 of high) at +8902.5 ms; mixed (inc med 10565.5, ratio 1.481-1.482); last bid 1097.5 ms before end (min 1061); max 37172 = 44% bal; outbid 2x answered 0 in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r6 Goldsand Supply Counter shelf 650 (#16, pop#14) 37172 = 37% bal; r24 Cinder Outfitter shelf 540 (#20, pop#20) 14888 = 24% bal
+- Wildcard 1: 6 bids in 2 rounds (first r1, shelf rank med 5.5, pop rank med 5.0); open med None first med 40924.5 (x1.02 of high) at +7518.5 ms; mixed (inc med 7.0, ratio 1.0-1.039); last bid 186.0 ms before end (min 56); max 65679 = 99% bal; outbid 4x answered 1 in 552.5 ms; gap min 633 ms; after-max bids 0; errors {INSUFFICIENT_FUNDS:1}
+    wins: r1 Sunbleach Market Hall shelf 740 (#1, pop#9) 33937 = 34% bal; r2 Eastgate Spice Vault shelf 690 (#10, pop#1) 65679 = 99% bal
+- Ra7van 1: 2 bids in 2 rounds (first r9, shelf rank med 18.0, pop rank med 17.0); open med None first med 32500.0 (x7.41 of high) at +8944.0 ms; mixed (inc med 25887.5, ratio 1.0-13.809); last bid 1056.0 ms before end (min 1044); max 55816 = 62% bal; outbid 0x answered - in None ms; gap min None ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r9 Blackglass Trading Post shelf 540 (#20, pop#20) 9184 = 9% bal; r12 Duneshade Night Market shelf 650 (#16, pop#14) 55816 = 62% bal
+- Andrei 1: 45 bids in 11 rounds (first r1, shelf rank med 10, pop rank med 14); open med 50.0 first med 50 (x1.5 of high) at +91 ms; mixed (inc med 2975, ratio 1.25-1.496); last bid 1935 ms before end (min 375); max 51940 = 57% bal; outbid 43x answered 0.79 in 180.0 ms; gap min 547 ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r8 Mesquite Spice Vault shelf 540 (#20, pop#20) 9269 = 9% bal; r11 Mirage Waystation shelf 650 (#16, pop#14) 17426 = 19% bal
+- Yolooo 1: 13 bids in 4 rounds (first r1, shelf rank med 5.0, pop rank med 13.0); open med None first med 6000.0 (x120 of high) at +1693.0 ms; mixed (inc med 2640, ratio 1.106-120.0); last bid 6190.0 ms before end (min 5320); max 21000 = 25% bal; outbid 11x answered 0.82 in 790 ms; gap min 365 ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r3 Wayfarer Caravan Market shelf 700 (#5, pop#17) 15000 = 15% bal; r5 Ibex Exchange shelf 470 (#24, pop#24) 9000 = 11% bal
+- EduardNita 1: 3 bids in 3 rounds (first r13, shelf rank med 5, pop rank med 9); open med None first med 52219 (x4.53 of high) at +9859 ms; mixed (inc med 26328, ratio 1.876-4.973); last bid 141 ms before end (min 38); max 61892 = 79% bal; outbid 1x answered 0 in None ms; gap min None ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r14 Ironwood Water Market shelf 700 (#5, pop#17) 33781 = 34% bal; r18 Lizard Night Market shelf 740 (#1, pop#9) 52219 = 79% bal
+- Moto 1: 2 bids in 2 rounds (first r10, shelf rank med 13.0, pop rank med 4.5); open med None first med 77991.5 (x1.22 of high) at +9151.5 ms; mixed (inc med 14003.5, ratio 1.156-1.286); last bid 848.5 ms before end (min 844); max 79602 = 80% bal; outbid 1x answered 0 in None ms; gap min None ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r13 Sandfire Outfitter shelf 650 (#16, pop#8) 79602 = 80% bal
+
+## Supply
+house         n  dur @cap  qty  q/sh prem drill        qdel lead  cad canc cLast plan/t sold/t  fill   so% full%  waste last L30
+Diana 1     233   50 0.57   23 0.033    0 [[1,135],[2,98]]    1   41    2  215     1    183    183     1     0     0      0  498   6
+Andrei 2    483   50 0.56   14 0.021    0 [[1,466],[2,17]]    1   43    1  445  0.92    145    144     1     0     0      0  497  15
+Diana 2     265   37 0.46   26 0.038    2 [[2,153],[1,112]]    1   37    2  246     1    208    208     1     0     0      0  498   7
+Wildcard 2  197   50 0.55   23 0.032    0 [[1,102],[2,95]]    1   38    2  184  0.98    174    174     1     0     0      0  488  10
+Andrei 3    420   50  0.5   16 0.026    0 [[1,394],[2,26]]    1   41    1  375  0.99    140    139     1     0 0.032    462  496  18
+Moto 2      478   20    0   16 0.024    3 [[1,476],[2,2]]    1   19    1    0     -    169    169 0.997 0.039     0      0  498  24
+Ra7van 2    179   50 0.77   13 0.022    1 [[1,178],[2,1]]    1   44    4    0     -    106    106 0.999 0.004     0      0  499   9
+Wildcard 1  181    3    0   65 0.094    0 [[2,130],[1,51]]    1    2    1  111  0.94    131    130     1     0     0      0  494   2
+Ra7van 1    152   50  0.7   13 0.022    1 [[1,150],[2,2]]    1   44    3    0     -   95.4   95.3 0.999 0.002     0      0  499   9
+Andrei 1    118   50 0.78    1 0.002    1 [[1,109],[2,9]]    1   44    3  100  0.95    102    102     1     0     0      0  497   4
+Yolooo 1     86   50 0.95   17 0.026    0 [[1,86]]        1   43  6.5    0     -   78.8   78.4 0.972  0.06     0      0  472   1
+EduardNita 1  402   30    0    7 0.009    3 [[1,402]]       1   28    2    2     0   78.5   78.3     1 0.016     0      0  477   6
+Moto 1      361    3 0.01   95 0.146    0 [[2,322],[1,39]]    1    2    1    2   0.5    180    180 0.999 0.076     0      0  492   4
+
+## Pricing and rating
+house      warm-up t0-5            med  p10  p90  xchp  peer chg/100  step  upSO   dnF  cStk  cRat  L30  r@10  r@50       rEnd fillL30
+Diana 1    [205,55,52,46,43]        36   30   44   1.8     1    28.3 0.032     0  0.08  0.21  0.33   44  3.03  3.36 [4.99,4.98]       1
+Andrei 2   [75,61,59,55,57]         36   34   39   1.8     1     8.6 0.035     0     0 -0.25  0.27   39  2.97  3.02 [4.65,4.83]       1
+Diana 2    [205,50,48,53,54]        36   30   44   1.8 0.989    10.7 0.033     0     0 -0.24  0.33   44  2.99  3.24   [4.99,5]       1
+Wildcard 2 [205,55,51,44,47]        36   29   44   1.8 0.994    17.9  0.03     0     0  0.21  0.35   44  3.04  3.34   [4.97,5]       1
+Andrei 3   [75,57,54,48,51]         36   34   39   1.8  1.02     8.2 0.029     0     0 -0.13   0.3   39     3  2.99 [4.14,4.7]       1
+Moto 2     [40,44,47,42,43]         36   30   43   1.8  0.99      45 0.031  0.04     0  0.09  0.72   44  2.91  3.13   [4.86,5]       1
+Ra7van 2   [999999,40,38,36,999999]   37   34   44  1.85  1.04     4.2 0.053     0     0 -0.25 -0.07   44  3.04  3.15 [4.16,4.46]       1
+Wildcard 1 [69,67,68,66,67]         37   31   44  1.85     1      13 0.039     0     0 -0.24  0.31   44   2.9  2.14 [4.14,3.46]       1
+Ra7van 1   [999999,37,39,999999,41]   36   34   44   1.8  1.03     3.5 0.053  0.06     0 -0.17 -0.08   44  3.02  3.15 [4.51,4.16]       1
+Andrei 1   [75,34,75,34]            37   34   39  1.85 0.991     2.4 0.029     0     0  0.16  0.57   39  3.07  3.21      [5,5]       1
+Yolooo 1   [34,34]                  34   34   34   1.7 0.938     0.2     -     -     -     -     -   34  2.83  2.75      [5,5]       1
+EduardNita 1 [69,61,60,59,69]         38   35   44   1.9  1.05    13.4 0.038  0.04  0.49 -0.72   0.4   44  2.95  2.69 [3.28,3.84]       1
+Moto 1     [68,29,33,31,30]         35   34   44  1.75     1    57.2 0.029   0.2     0  0.36  0.55   44   3.1  3.17     [4.91]       1
+
+## API fingerprint (server.log: only non-2xx, bids, contracts are logged; warnings are rate-limited)
+- Diana 1: submits 233 over 198 ticks, latency after tick med 244 ms (p10 188, p90 337); non-2xx {POST /auction/bid 400 @AUCTION:3}; rules {BID_TOO_LOW@tick0:3}
+- Andrei 2: submits 483 over 194 ticks, latency after tick med 146.5 ms (p10 71, p90 331); non-2xx {}; rules {}
+- Diana 2: submits 265 over 197 ticks, latency after tick med 240 ms (p10 188, p90 329); non-2xx {}; rules {}
+- Wildcard 2: submits 197 over 156 ticks, latency after tick med 253 ms (p10 199, p90 327); non-2xx {POST /auction/bid 400 @AUCTION:1}; rules {BID_TOO_LOW@tick0:1}
+- Andrei 3: submits 420 over 151 ticks, latency after tick med 146 ms (p10 74, p90 332); non-2xx {POST /auction/bid 409 @AUCTION:1}; rules {ROUND_EXPIRED@tick0:1}
+- Moto 2: submits 478 over 374 ticks, latency after tick med 255.0 ms (p10 95, p90 611); non-2xx {}; rules {}
+- Ra7van 2: submits 179 over 163 ticks, latency after tick med 328 ms (p10 129, p90 487); non-2xx {}; rules {}
+- Wildcard 1: submits 181 over 118 ticks, latency after tick med 69 ms (p10 39, p90 138); non-2xx {POST /auction/bid 400 @AUCTION:1,POST /contracts 400 @PLAYING:1}; rules {INSUFFICIENT_FUNDS@tick0:1}
+- Ra7van 1: submits 152 over 124 ticks, latency after tick med 331.5 ms (p10 124, p90 481); non-2xx {POST /auction/bid 400 @AUCTION:1}; rules {BID_TOO_LOW@tick0:1}
+- Andrei 1: submits 118 over 109 ticks, latency after tick med 95.0 ms (p10 57, p90 254); non-2xx {POST /auction/bid 400 @AUCTION:1}; rules {BID_TOO_LOW@tick0:1}
+- Yolooo 1: submits 86 over 66 ticks, latency after tick med 43.5 ms (p10 21, p90 141); non-2xx {POST /auction/bid 400 @AUCTION:1}; rules {BID_TOO_LOW@tick0:1}
+- EduardNita 1: submits 402 over 329 ticks, latency after tick med 174 ms (p10 123, p90 285); non-2xx {POST /auction/bid 400 @AUCTION:1}; rules {BID_TOO_LOW@tick0:1}
+- Moto 1: submits 361 over 356 ticks, latency after tick med 76 ms (p10 55, p90 133); non-2xx {POST /auction/bid 400 @AUCTION:1}; rules {BID_TOO_LOW@tick0:1}
+
+## Families
+- andrei: seats Andrei 2 (2290785), Andrei 3 (2177324), Andrei 1 (1440152); best Andrei 2
+    auction.open_bid_med: Andrei 2=12204, Andrei 3=406, Andrei 1=50
+    auction.first_bid_med: Andrei 2=12204, Andrei 3=433, Andrei 1=50
+    auction.max_bid: Andrei 2=78424, Andrei 3=83070, Andrei 1=51940
+    auction.max_pct_balance: Andrei 2=0.784, Andrei 3=0.831, Andrei 1=0.572
+    auction.inc_mode: Andrei 2=35432, Andrei 3=3866, Andrei 1=2975
+    auction.ratio_med: Andrei 2=1.82, Andrei 3=1.37, Andrei 1=1.4
+    auction.last_bid_t_end_ms_med: Andrei 2=861, Andrei 3=1355, Andrei 1=1935
+    auction.n_rounds_bid: Andrei 2=5, Andrei 3=5, Andrei 1=11
+    supply.qty_med: Andrei 2=14, Andrei 3=16, Andrei 1=1
+    supply.qty_per_shelf_med: Andrei 2=0.021, Andrei 3=0.026, Andrei 1=0.002
+    supply.premium_med: Andrei 2=0, Andrei 3=0, Andrei 1=1
+    supply.cancels: Andrei 2=445, Andrei 3=375, Andrei 1=100
+    supply.overflow_units: Andrei 2=0, Andrei 3=462, Andrei 1=0
+    pricing.changes_per_100_ticks_per_store: Andrei 2=8.6, Andrei 3=8.2, Andrei 1=2.4
+- moto: seats Moto 2 (1905596), Moto 1 (508113); best Moto 2
+    auction.first_bid_med: Moto 2=39028, Moto 1=77992
+    auction.max_bid: Moto 2=58572, Moto 1=79602
+    auction.max_pct_balance: Moto 2=0.586, Moto 1=0.796
+    auction.inc_mode: Moto 2=800, Moto 1=10297
+    auction.ratio_med: Moto 2=1.03, Moto 1=1.22
+    auction.last_bid_t_end_ms_med: Moto 2=294, Moto 1=848
+    supply.dur_med: Moto 2=20, Moto 1=3
+    supply.qty_med: Moto 2=16, Moto 1=95
+    supply.qty_per_shelf_med: Moto 2=0.024, Moto 1=0.146
+    supply.premium_med: Moto 2=3, Moto 1=0
+    supply.reup_lead_med: Moto 2=19, Moto 1=2
+    supply.cancels: Moto 2=0, Moto 1=2
+    pricing.changes_per_100_ticks_per_store: Moto 2=45, Moto 1=57.2
+- ours-decoy: seats Yolooo 1 (1136686); best Yolooo 1
+- ph0en1x-ladder: seats EduardNita 1 (1110209); best EduardNita 1
+- ra7van: seats Ra7van 2 (1712482), Ra7van 1 (1542337); best Ra7van 2
+    auction.first_bid_med: Ra7van 2=23256, Ra7van 1=32500
+    auction.max_bid: Ra7van 2=37172, Ra7van 1=55816
+    auction.max_pct_balance: Ra7van 2=0.443, Ra7van 1=0.615
+    auction.inc_mode: Ra7van 2=12078, Ra7van 1=1
+    auction.ratio_med: Ra7van 2=1.48, Ra7van 1=7.41
+    auction.n_rounds_bid: Ra7van 2=4, Ra7van 1=2
+    pricing.changes_per_100_ticks_per_store: Ra7van 2=4.2, Ra7van 1=3.5
+- teamA-v2: seats Diana 1 (2542873), Diana 2 (2278838), Wildcard 2 (2241754); best Diana 1
+    auction.first_bid_med: Diana 1=44469, Diana 2=8175, Wildcard 2=37488
+    auction.max_bid: Diana 1=56142, Diana 2=58773, Wildcard 2=62875
+    auction.max_pct_balance: Diana 1=0.714, Diana 2=0.805, Wildcard 2=0.629
+    auction.inc_mode: Diana 1=40806, Diana 2=102, Wildcard 2=42497
+    auction.ratio_med: Diana 1=3.64, Diana 2=1.37, Wildcard 2=2.46
+    auction.last_bid_t_end_ms_med: Diana 1=256, Diana 2=1040, Wildcard 2=766
+    auction.n_rounds_bid: Diana 1=3, Diana 2=13, Wildcard 2=6
+    supply.dur_med: Diana 1=50, Diana 2=37, Wildcard 2=50
+    supply.qty_med: Diana 1=23, Diana 2=26, Wildcard 2=23
+    supply.qty_per_shelf_med: Diana 1=0.033, Diana 2=0.038, Wildcard 2=0.032
+    supply.premium_med: Diana 1=0, Diana 2=2, Wildcard 2=0
+    supply.reup_lead_med: Diana 1=41, Diana 2=37, Wildcard 2=38
+    supply.cancels: Diana 1=215, Diana 2=246, Wildcard 2=184
+    pricing.changes_per_100_ticks_per_store: Diana 1=28.3, Diana 2=10.7, Wildcard 2=17.9
+- wildcard1: seats Wildcard 1 (1614451); best Wildcard 1
+check: standings vs SUMMARY.md: OK (13 rows)
