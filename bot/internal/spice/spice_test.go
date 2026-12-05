@@ -231,7 +231,9 @@ func auctionWorld() *core.Obs {
 }
 
 func TestAuctionWaitsThenBidsLateWithinCap(t *testing.T) {
-	for _, params := range []string{"", v2Off} {
+	// Card #131's rule off: the store on sale is the best of this world (rho > 1.25), so its first snipe would fire
+	// domFirstLeadMs early (tested in auction_dominant_test.go). Here: main's snipe time and cap.
+	for _, params := range []string{"{" + domOff + "}", "{" + domOff + ", " + v2Off[1:]} {
 		testAuctionWaitsThenBidsLateWithinCap(t, params)
 	}
 }

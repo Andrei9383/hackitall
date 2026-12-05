@@ -79,7 +79,9 @@ func TestWhaleFlagAtRoundOpen(t *testing.T) {
 	if off.rep["whale_flags"] != 0 {
 		t.Fatal("default: no flag counted")
 	}
-	on := mustNew(t, flagOn)
+	// Card #131's rule off: this world's best store is dominant, and its first snipe (no RTT yet) would fire
+	// domFirstLeadMs early (tested in auction_dominant_test.go). Here: the flag and main's snipe time.
+	on := mustNew(t, "{"+domOff+", "+flagOn[1:])
 	acts, wake = on.Act(o)
 	b := bidsOf(acts)
 	if len(b) != 1 || b[0].Amount != 30_000 || b[0].Tag != "flag" || b[0].Round != 101 {
