@@ -91,7 +91,7 @@ def main(paths):
     print("|---|---|---|---|---|---|---|---|---|---|---|")
     for t in ts:
         rooms = sorted(r for tt, r in cells if tt == t)
-        rooms = ["control"] + [r for r in rooms if r != "control"]
+        rooms = [r for r in rooms if r == "control"] + [r for r in rooms if r != "control"]
         for r in rooms:
             c = cell_stats(cells[(t, r)]["us"], cells[(t, r)]["base"])
             print(f"| {t} | {r} | {c['n']} | {pc(c['diff'])} | [{pc(c['lo'])}, {pc(c['hi'])}] | {100 * c['sig']:.1f}% | "
