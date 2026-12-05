@@ -52,13 +52,16 @@ T95 = [(1, 12.71), (2, 4.30), (3, 3.18), (4, 2.78), (5, 2.57), (8, 2.31), (10, 2
 COUNTERS = ("aguard_toplift", "aguard_slot2fill", "aguard_cpartner")
 TRIAL_ZOO11 = ("trial-ph-bench:1+trial-ph-sniper:1+trial-ph-ladder:1+ra7van-trial:2+trial-diana:2+trial-regular:1+"
                "trial-teamd:1+trial-teame:1+trial-apex:1")
+SCRIM_S1 = "trial-andrei:3+trial-moto2:1+trial-moto1:1+trial-regular:3+trial-teamd:1+trial-ph-weak:1+idle:1"
 ZOO11 = "vanilla-gemini-v3:2+vanilla-gemini-v2:2+vanilla-opus-v3:2+vanilla-opus-v2:2+sniper:1+whale:1+covaliu:1"
 # Named cells (a --cells entry may be one of these names); the scrimmage rooms are the 24-store, 12-house map of
-# card #134 with 11 rivals: trial-server imitations (card #132) or our zoo.
+# card #134 with 11 rivals: trial-server imitations (card #132), the scrimmage's own families (card #138: Andrei x3,
+# Moto x2, Diana v2 = Regular's code, ioan = Team D, the decoy, an idle seat), or our zoo.
 NAMED = {
     **{f"tf-{r}": f"room@trialfield-{r}" for r in ("g2", "g3", "g2-bench", "g3-bench", "sunday", "sunday-trial",
                                                    "sunday-finals40", "sunday-triallike")},
     "scrim-tf": "map@maps/trial/t24.json@" + TRIAL_ZOO11,
+    "scrim-s1": "map@maps/trial/t24.json@" + SCRIM_S1,
     "scrim-zoo": "map@maps/trial/t24.json@" + ZOO11,
 }
 
