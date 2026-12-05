@@ -19,6 +19,8 @@ Code: bot/internal/zoo/rayman. Source: github.com/raymanandrei/SpiceRush, folder
 - On likely maps it ends without a store in 11-16 % of its games (DNQ). Its median rule leaves it the leftovers.
 - Not added to the tune rooms: it is weaker than every rival already there.
 - Audit: clean. The only network peer is the server URL; there are no dependencies outside the Go standard library.
+- Fidelity: 5 sandboxed matches against their original binary: port +9.9 % ± 33 %, same rank (15.4 vs 15.5) and
+  the same auction spend (§4).
 
 ## 1. Lab cells (spice's paired total-score change vs control; the rayman house's own numbers)
 
@@ -74,20 +76,33 @@ See the package comment of bot/internal/zoo/rayman/rayman.go. In short:
   from flags.
 - Nothing in the port makes outside calls: it is core actions only.
 
-## 4. Fidelity (their original vs the port): not run
+## 4. Fidelity: their original vs the port, in the organizers' engine
 
-- Their binary was built inside the bubblewrap sandbox from #102: `--unshare-all`, `GOPROXY=off`, read-only
-  sources, a cleared environment. The harness is `team/reports/rival-fidelity/sandbox.sh` plus `fidelity.py`. It
-  stages the jar, the bots and the maps into a loopback-only sandbox. Before every match a probe checks that TCP
-  to 1.1.1.1:443, 8.8.8.8:53 and 140.82.112.3:443, a UDP DNS query and getaddrinfo all fail. If any of them
-  succeeds, the match does not run.
+Run locally on 2026-12-05, never on the lab, with team/reports/rival-fidelity (sandbox.sh match + fidelity.py):
+the organizers' game server (local profile), their bot and ours all inside one bubblewrap sandbox (every namespace
+unshared: network = loopback only, no home directory, empty /run /var /tmp, cleared environment). Before every match
+the probe inside the sandbox printed "TCP/UDP/DNS to the outside all fail". No keys or secrets of ours went in.
+Each match: 3 houses of their original, 3 of our port, 14 zoo houses (vanilla-gemini-v3:3, vanilla-opus-v3:3,
+vanilla-gemini-v2:2, vanilla-opus-v2:2, spice, sniper, whale, creeper), 20 houses, 500 ms ticks, 6 s rounds,
+map visible. "Paid" = starting cash minus cash when PLAYING starts. Up to 7 matches ran at once on an 8-core machine
+(load ~10): the original and the port shared that load in every match.
+Their binary: weak_bot built offline in the sandbox (`sandbox.sh build-go`), run as `--playing-ticks {T}` (the true
+game length); the port with `playingTicks = T`, so both know T.
+
+| match | map, ticks | original: mean score (rank), paid | port: mean score (rank), paid | spice score (rank) |
+|---|---|---|---|---|
+| m1 | finals40-01, 200 | 426,388 (17.0), 74.5 k | 446,549 (16.0), 72.7 k | 987,112 (2) |
+| m2 | finals40-02, 300 | 462,573 (12.7), 76.7 k | 340,249 (18.3), 76.7 k | 995,852 (2) |
+| m3 | finals40-03, 300 | 646,846 (17.0), 65.3 k | 853,408 (13.7), 63.0 k | 2,025,665 (1) |
+| m4 | finals40-04, 300 | 380,685 (16.0), 73.3 k | 425,697 (15.0), 78.5 k | 1,542,926 (1) |
+| m5 | finals40-05, 300 | 304,777 (15.0), 78.7 k | 374,872 (14.0), 80.7 k | 1,160,991 (1) |
+| pooled (15 houses each) |  | 444,254 (15.5), 73.7 k | 488,155 (15.4), 74.3 k |  () |
+
+Port minus original per match: +44 k on average (+9.9 %), sd 118 k over 5 matches (about ±33 % at 95 %): no
+difference we can see. Every house of both kinds won exactly 2 stores, and the auction spend agrees to within 1 %
+(several houses of both kinds paid the identical 62,516 / 74,472 / 81,259: the same snipe at high + 1). Rank is the
+same (15.5 vs 15.4). Verdict: the port is a faithful stand-in for their bot; section 1's cost to spice stands.
+
 - Limit: in `match` the untrusted rival shares the sandbox, /out and 127.0.0.1 with the game server, and
   arena.py's local ADMIN_SECRET is readable there, so a malicious rival could tamper with that local match and
-  its logs (not with the host or the network).
-- Starting the match was refused by this session's permission policy, so the fidelity table is still to do. The
-  command is in fidelity.py's docstring. Planned:
-  - 3 original houses, 3 `rayman` houses and the zoo field;
-  - org-12/finals40 maps, T = 200-300;
-  - a same-state bid comparison, as in #102 §3.
-- Until then the port rests on reading their code and on unit tests worked from it (rayman_test.go: reservation,
-  pricing branches, ticks and duration, the duration retry, the snipe window).
+  its logs (not with the host or the network). Nothing in the results suggests it did (server-side standings).

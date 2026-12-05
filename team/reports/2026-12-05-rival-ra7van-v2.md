@@ -17,7 +17,7 @@ Code: bot/internal/zoo/ra7van (the new behaviour is Params fields, off unless a 
 - So v2 is added to the finals tune rooms: a new mix `ra7van` = `ra7van-v2:2` + the strong LLM field, weight 1,
   like the gta67 and rusher rooms. This shifts tune scores. bot/cmd/tune/rooms.go and its test have the change.
 - Audit: the bot talks only to the game server it is given. Nothing phones home. Details in §3.
-- Fidelity against their original was **not run**: see §4.
+- Fidelity: 4 sandboxed matches against their original Python bot: port +2.7 % ± 9 %, same auction spend (§4).
 
 ## 1. Lab cells (spice's paired total-score change vs control; the Ra7van house's own numbers)
 
@@ -101,17 +101,32 @@ Left out of the port:
 
 Nothing in the port makes outside calls: it is core actions only.
 
-## 4. Fidelity (their original vs the port): not run
+## 4. Fidelity: their original vs the port, in the organizers' engine
 
-The plan was #102's procedure:
-- their Python package inside the bubblewrap sandbox from #102 (loopback-only network, no $HOME, cleared env);
-- an outside-network probe before each match;
-- 3 + 3 houses per match.
+Run locally on 2026-12-05, never on the lab, with team/reports/rival-fidelity (sandbox.sh match + fidelity.py):
+the organizers' game server (local profile), their bot and ours all inside one bubblewrap sandbox (every namespace
+unshared: network = loopback only, no home directory, empty /run /var /tmp, cleared environment). Before every match
+the probe inside the sandbox printed "TCP/UDP/DNS to the outside all fail". No keys or secrets of ours went in.
+Each match: 3 houses of their original, 3 of our port, 14 zoo houses (vanilla-gemini-v3:3, vanilla-opus-v3:3,
+vanilla-gemini-v2:2, vanilla-opus-v2:2, spice, sniper, whale, creeper), 20 houses, 500 ms ticks, 6 s rounds,
+map visible. "Paid" = starting cash minus cash when PLAYING starts. Up to 7 matches ran at once on an 8-core machine
+(load ~10): the original and the port shared that load in every match.
+Their package: spicebot/spicebot at 4847a8f, run with the system Python 3.14 and `requests` 2.34 from the read-only
+/usr (nothing installed). Because their bot writes `memory/` next to its package, a small launcher of ours copies
+the package into the sandbox's own tmpfs per house (`/tmp/r7-<key>`) and runs `python3 -m spicebot --server …
+--api-key … --log-dir …` there, with their default config (no `--config` = their tuned Sunday defaults). Every
+house starts with an empty memory, as the port does.
 
-The harness is ready (team/reports/rival-fidelity/sandbox.sh and fidelity.py, on card/120). But this session's
-permission policy refused to start the sandboxed match. The original also needs `requests` inside the sandbox
-(not tested). Until it is run, the port's fidelity rests on two things:
-- the #102 port, whose base matched the original within noise;
-- unit tests of each new piece against values worked from their code (TestDecideV2, TestV2Pieces).
+| match | map, ticks | original: mean score (rank), paid | port: mean score (rank), paid | spice score (rank) |
+|---|---|---|---|---|
+| r1 | finals40-11, 300 | 976,117 (7.0), 97.3 k | 924,910 (8.0), 97.5 k | 1,799,623 (1) |
+| r2 | finals40-12, 300 | 938,121 (12.7), 77.5 k | 1,017,067 (10.0), 62.6 k | 1,354,574 (2) |
+| r3 | finals40-13, 300 | 889,669 (11.7), 97.6 k | 918,631 (9.7), 97.8 k | 1,611,185 (2) |
+| r4 | finals40-14, 300 | 1,066,868 (8.7), 97.7 k | 1,114,815 (5.7), 97.6 k | 1,991,366 (1) |
+| pooled (12 houses each) |  | 967,694 (10.0), 92.5 k | 993,856 (8.4), 88.9 k |  () |
 
-The v2 pieces are ports by reading only, not yet checked against a run of their bot.
+Port minus original per match: +26 k on average (+2.7 %), sd 56 k over 4 matches (about ±9 % at 95 %): no
+difference we can see. Auction spend matches in r1, r3 and r4 to within 0.5 %; in r2 the port paid 15 k less for
+the same two stores. One original house won a single store (r1); every port house won two. Verdict: the v2 port
+is a faithful stand-in, at most slightly stronger than the original, so section 1 (v2 costs spice more than the
+old ra7van) is not an artifact of the port.
