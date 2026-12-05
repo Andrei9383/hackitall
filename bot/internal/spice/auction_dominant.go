@@ -28,7 +28,8 @@ import (
 //   Auction v2's optimizer predicts the rivals' bids from the room's price per customer, learned on stores 15-50x
 //   smaller: early in the sale it expected ~5k bids on the m3 store and sent 39-40k, then lost it to 42-49k.
 //
-//   DomFirstLeadMs (the snipe time): on that store, while no bid round trip is known, fire at least this early.
+//   DomFirstLeadMs (the snipe time): on that store, if rho >= DomLeadRatio (3, as DomKeepRatio: strong dominance
+//   only; the m3 super-store is at rho 18), while no bid round trip is known, fire at least this early.
 //   The cash kept for the dominant store makes it often our first bid of the sale, and a first bid uses a 60 ms
 //   one-way prior: from a 150-300 ms network it arrived 19-43 ms late (6 of 64 diverse-room games on m3).
 
@@ -118,7 +119,7 @@ func (s *Spice) domLead(o *core.Obs, ix *index, v *auctionView, r *core.Round, l
 	if s.p.DomFirstLeadMs <= lead || s.rttMs > 0 {
 		return lead
 	}
-	if top, rho := s.domTop(o, ix, v); top != r.StoreID || s.domRamp(rho) <= 0 {
+	if top, rho := s.domTop(o, ix, v); top != r.StoreID || rho < s.p.DomLeadRatio || s.domRamp(rho) <= 0 {
 		return lead
 	}
 	s.guardMark("dom_lead", r.ID)
