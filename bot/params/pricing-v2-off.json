@@ -1,0 +1,8 @@
+{
+  "softHiddenHorizon": false,
+  "censoredRatingUpdate": false,
+  "asymCapDip": false,
+  "jointOwnZones": false,
+  "zeroStockMaxShield": false,
+  "usePublicPrice": false
+}

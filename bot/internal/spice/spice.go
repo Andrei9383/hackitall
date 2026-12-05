@@ -31,6 +31,7 @@ type Spice struct {
 	gd          *guard  // auction_guard.go (card #49); nil until first used
 
 	// pricing
+	assume     map[int64]int64 // the price each of our stores is expected to charge at the next shopping (this call)
 	pendPrice  map[int64]int64 // SetPrice sent, result not seen
 	accPrice   map[int64]int64 // last price the server accepted
 	priceFails map[int64]int   // refusals since the last tick
@@ -60,7 +61,7 @@ func New(params json.RawMessage, seed int64) (*Spice, error) {
 	}
 	s := &Spice{
 		p: p, rng: rand.New(rand.NewSource(seed)), rep: map[string]float64{},
-		bids: map[int64]*bidState{}, pendPrice: map[int64]int64{}, accPrice: map[int64]int64{},
+		bids: map[int64]*bidState{}, assume: map[int64]int64{}, pendPrice: map[int64]int64{}, accPrice: map[int64]int64{},
 		priceFails: map[int64]int{}, cancelSent: map[int64]bool{}, cancelTries: map[int64]int{},
 		cancelPenalty: map[int64]float64{}, avoid: map[int64]int64{}, decTick: -1,
 	}
@@ -133,6 +134,16 @@ func (s *Spice) playing(o *core.Obs, ix *index) []core.Action {
 // observeTick feeds the completed tick to the model and the report.
 func (s *Spice) observeTick(o *core.Obs, ix *index) {
 	consecutive := s.decTick >= 0 && o.Tick == s.decTick+1
+	s.m.observePublic(ix) // rating scales and rivals' prices first: our own stores' observation uses them
+	if ps := s.m.pub; ps != nil && ps.dumpTicks > 0 {
+		s.rep["rival_dump_ticks"] = float64(ps.dumpTicks)
+	}
+	if s.m.penScale > 0 {
+		s.rep["pen_scale"] = s.m.penScale
+	}
+	if s.m.rewardScale > 0 {
+		s.rep["reward_scale"] = s.m.rewardScale
+	}
 	from := s.shieldFrom(ix)
 	for _, id := range ix.owned {
 		t := s.m.track(id)
