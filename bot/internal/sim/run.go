@@ -99,6 +99,15 @@ type TickTrace struct {
 	Score   []int64   `json:"score"`
 	Rating  []float64 `json:"rating"`
 	Stock   []int     `json:"stock"`
+	// Per store (card #77): owner (house index, -1 none), price in force, units sold, willing demand and the
+	// price term of its rating change at this tick's shopping; per zone: the units-weighted average price
+	// (0 = fewer than two sellers, no price term).
+	Owner      []int     `json:"owner,omitempty"`
+	Price      []int64   `json:"price,omitempty"`
+	Sold       []int     `json:"sold,omitempty"`
+	Willing    []int     `json:"willing,omitempty"`
+	PriceDelta []float64 `json:"priceDelta,omitempty"`
+	ZoneAvg    []float64 `json:"zoneAvg,omitempty"`
 }
 
 // Result of a game.
@@ -586,8 +595,17 @@ func (rn *runner) record() {
 		t.Score = append(t.Score, g.score(h).score)
 	}
 	for i := range g.stores {
-		t.Rating = append(t.Rating, g.stores[i].rating)
-		t.Stock = append(t.Stock, g.stores[i].stock)
+		s := &g.stores[i]
+		t.Rating = append(t.Rating, s.rating)
+		t.Stock = append(t.Stock, s.stock)
+		t.Owner = append(t.Owner, s.owner)
+		t.Price = append(t.Price, s.price)
+		t.Sold = append(t.Sold, s.sold)
+		t.Willing = append(t.Willing, s.demanded)
+		t.PriceDelta = append(t.PriceDelta, s.priceDelta)
+	}
+	for i := range g.zones {
+		t.ZoneAvg = append(t.ZoneAvg, g.zones[i].avg)
 	}
 	rn.trace = append(rn.trace, t)
 }
