@@ -1,0 +1,117 @@
+{
+  "_about": "Per-family behaviour measured on the organizers' TRIAL server, 2026-12-05 (G1 = game 1 Default map 300 ticks x 1 s, 5 s rounds, max 1 store; G2 = game 4 'T Forty A' 40 stores 500 ticks x 1 s, 5 s rounds, max 2; G3 = game 5 'T Forty Std C' 40 stores 500 ticks x 2 s, 10 s rounds, max 2). Numbers come from arena/trial/profile.py on the admin exports (per-house data: team/reports/trial/game{1,2,3}-profile.json). R = 3 x average list price of all drills (the reservation price); 'cheapest' = cheapest list price. 'ms_before_end' = endsAt - bid time as accepted by the server. Fields marked 'guess' are inferences, everything else is measured.",
+  "engine": {
+    "zones_storeIds_in_game_state": {"G1": false, "G2": true, "G3": true, "note": "server upgraded between 19:00 and 19:17 (zone key order also changed)"},
+    "map_geometry_in_game_map": {"G1": false, "G2": true, "G3": true},
+    "auction": {"round_ms": "exactly auctionRoundDurationSeconds", "gap_between_rounds_ms": 249, "order": "arbitrary (corr with store id 0.06/-0.19/0.17, with shelf 0.34/0.12/0.05)", "latest_accepted_bid_ms_before_end": 16, "round_expired_arrivals_ms_after_end": [1, 224], "unsold_stores": {"G1": "11/24", "G2": "4/40", "G3": "0/40"}},
+    "ticks": {"every_s": 31, "anomaly": "two ticks fire back to back: at 1 s ticks tick N+1 reaches the stream 130-700 ms BEFORE tick N, then a 2.1-2.7 s gap; at 2 s ticks a 730-800 ms gap then 3.2 s", "count": {"G1": 10, "G2": 15, "G3": 30}},
+    "contract_delivery": "a contract submitted at tick s is activated at s+1 and delivers on ticks s+2 .. min(s+D, cancel tick): D-1 deliveries for D paid ticks (exact stock rebuild of every store in 3 games)",
+    "cancel_refund": "(D - (cancelTick - startTick)) x qty x price x 0.8 (exact money identity for all 60 houses)",
+    "market_price_creep": {"G2_realized_price": [34.8, 40.1], "G3_realized_price": [36.4, 43.5], "note": "ticks 51-100 vs 451-500, sales-weighted, all houses but apex; fill 0.997-0.999 from tick 51"}
+  },
+  "families": {
+    "ph0en1x": {
+      "identity": "display names 'ph0en1x N' / 'benchmark_ph0en1x'; G1 Team A 1-7 (ids 7-13), G2 Team B 1-5 (ids 7-11, B6 = id 12 DNS), G3 Team B 1-6 (ids 7-12). Won all three games.",
+      "results": {"G1": {"Team A 6": [1, 1103325], "Team A 5": [2, 714332], "Team A 2": [3, 641695], "Team A 3": [4, 598111], "Team A 1": [7, 473544], "Team A 4": [10, 392495], "Team A 7": [11, 348929]},
+                  "G2": {"Team B 1": [1, 2549885], "Team B 2": [2, 2453305], "Team B 5": [10, 1797547], "Team B 3": [12, 1770352], "Team B 4": [17, 546653], "Team B 6": [18, 100000, "DNS"]},
+                  "G3": {"Team B 2": [1, 2928934], "Team B 5": [3, 2522765], "Team B 6": [6, 2191482], "Team B 3": [9, 1953583], "Team B 1": [10, 1914838], "Team B 4": [18, 469205]}},
+      "shared": {
+        "pricing": {"empty_or_tick0": "by seat: ids 7/8/9 ceil(R) (66 G1, 63 G2, 69 G3); ladder ids 11/12 ceil(R)+1 (67 G1 A6, 64 G2, 70 G3); id 10 and G1 ids 11/13 start near 2.2 x cheapest (40-44)", "steady": "about 2.0 x cheapest (36-39), level with zone peers (median price / zone-peer price 0.97-1.02 for ids 7/8; 1.13-1.21 for ids 9/10), mostly +-1 moves; ids 7/8 price rises with their rating (corr 0.42-0.71)", "changes_per_100_ticks_per_store": [6, 47], "endgame": "drifts up with the market to 42-46, no dump"},
+        "supply": {"premium": "0 (chunk seats) / +2..+3 (ladder seats)", "end": "contracts are NOT trimmed: last ones end at T+11..T+20 (paid_beyond_T 25-60k per game; 80 % returns as contract refund value)", "fill_ratio": 1.0}
+      },
+      "variants": {
+        "id8_benchmark": {
+          "seats": ["G1 Team A 2", "G2 Team B 2", "G3 Team B 2"], "result": "3rd / 2nd / 1st",
+          "auction": {"targets": "the top store by population share (pop rank 1 in G2 and G3, rank 2 in G1) plus one cheap store late in the auction (round 38 of 40)", "bids_per_round": 1, "amount": "70400 for the top store in G2 and G3 (83574 in G1, max 1 store); second store 15560 / 16020", "ms_before_end": [186, 268], "second_store_ms_before_end": [186, 1063], "answers_outbid": "never observed (one bid per round)"},
+          "supply": {"phase1": "ticks 0-~100: 3-4 tick contracts, qty 75-156, list price, cheapest-to-third-cheapest drill", "phase2": "32-tick contracts, qty 15-90 (median 57-60), list price, re-up 3-7 ticks before coverage ends", "cancels_per_game": [13, 14]},
+          "pricing": {"tick0": "ceil(R)", "median_price": [36, 37], "x_cheapest": [1.95, 2.0], "changes_per_100": [26, 28]}
+        },
+        "id7_sniper": {
+          "seats": ["G1 Team A 1", "G2 Team B 1", "G3 Team B 1"], "result": "7th / 1st / 10th",
+          "auction": {"targets": "one strong store early (pop rank 4-6) + one later", "amount": "55159 (G2 r3), 56068 (G3 r7); second 36841 / 22723; G1: 11875 in r11 (outbid) and again in r12 (won)", "ms_before_end": [23, 1031], "note": "first store sniped 28 ms (G2) and 23 ms (G3) before the end; one ROUND_EXPIRED in G3"},
+          "supply": "same two-phase plan as id8 (3-4 tick chunks, then 32-tick, qty 36-111)",
+          "pricing": {"median_price": [37, 38], "changes_per_100": [12, 24]}
+        },
+        "id11_id12_ladder": {
+          "seats": ["G1 Team A 6 (won G1)", "G2 Team B 5", "G3 Team B 5", "G3 Team B 6"], "result": "1st (G1) / 10th / 3rd / 6th",
+          "auction": {"amount": "86000 in G1 r1 at 212 ms; G2 39913 + 35785 at 149-308 ms; G3 64417 + 21583 at 223-508 ms", "ms_before_end": [149, 508]},
+          "supply": {"rule": "about one new contract per tick house-wide (266 in G1, 565 in G2, 670/561 in G3): qty 6 (some 3/7/11/12), duration 30 (id 11) or 43 (id 12 in G3), premium +2..+3 (id 11) / +1 (id 12), so ~29-42 overlapping small contracts", "cancels": 0, "contracts_per_game": [266, 670]},
+          "pricing": {"tick0": "ceil(R)+1 then ceil(R)", "steady": "slow descent to ~2.0-2.3 x cheapest, 6-10 changes per 100 ticks"}
+        },
+        "id9_mid": {
+          "seats": ["G1 Team A 3", "G2 Team B 3", "G3 Team B 3"], "result": "4th / 12th / 9th",
+          "auction": {"rule": "cheap early opening bids in many rounds (2.9k-10.6k, about 1.8-2.4 s before the end), then a late snipe", "won": "60322 + 21240 (G2), 59208 + 10628 (G3)"},
+          "supply": {"duration": [22, 24], "qty_median": [19, 28], "premium": 0},
+          "pricing": {"median_price": [39, 43], "price_vs_peers": [1.15, 1.21]}
+        },
+        "id10_weak": {
+          "seats": ["G1 Team A 4", "G2 Team B 4", "G3 Team B 4"], "result": "10th / 17th / 18th",
+          "auction": {"rule": "bids from round 1 (12k, then ~24k ~170-450 ms before the end); won r1+r2 in G2 (24260 + 38394), r2+r6 in G3 (34639 + 30636)", "ms_before_end": [87, 1615]},
+          "supply": {"duration": 18, "qty_median": [15, 20], "premium": 1, "rule": "one contract per store, a new one when the old one expires (re-up lead 2 ticks, submit every ~16 ticks)"},
+          "outcome": "stockout on 87-89 % of ticks, rating 0.5 on both stores, price 43-47: probably a deliberately starved control or a bug (guess)"
+        }
+      }
+    },
+    "ra7van": {
+      "identity": "display names Razvan_Nord/Sud/Est/Vest/Centru/Delta = Team C 1-6 (ids 13-18) in G2 and G3. G1 'Team B 1-7' (ids 14-20, no display names) held SSE streams (Team B 6 received 1126 events up to tick 229) but never bid or signed a contract on a server without zones[].storeIds; that they were the Razvan bot is a guess (overlapping ids only).",
+      "results": {"G2": {"Team C 6": [3, 2394013], "Team C 2": [5, 2016369], "Team C 3": [6, 1996464], "Team C 4": [8, 1903191], "Team C 5": [11, 1786609], "Team C 1": [14, 1444914]},
+                  "G3": {"Team C 5": [2, 2696109], "Team C 3": [4, 2253970], "Team C 2": [8, 2017987], "Team C 4": [14, 1682087], "Team C 1": [16, 1412211], "Team C 6": [17, 1188120]}},
+      "seat_differences": "none measurable: every knob is the same on all 6 seats (duration 50, premium +1, 2-5 price changes per 100 ticks, same timing); results differ by store (best seat C6 in G2, C5 in G3)",
+      "auction": {
+        "start": "first bid between round 15 and 24 of 40 (G2: r18-r24, except C5 at r6; G3: r15-r22), i.e. after ~40 % of the auction",
+        "budget": "store budget = 65 % of starting cash (65000, port: reserve 35 %): usual first-store bid 0.55 x 65000 = 35750 (won 9 times); higher on stores it values more (42702 won, 43390, 43901 won, 47450 = 0.73 x 65000); second store <= 65000 - first price (29250 twice), lower on weaker stores (17550 = 0.6 x 29250 twice)",
+        "amount": "usually the cap itself: 35750 won 9 times; totals 65000 exactly in 3 seat-games",
+        "timing": "one shot per round, 283-1300 ms before the end in 5 s AND 10 s rounds; when two seats bid in the same round they fire 3-31 ms apart (9 rounds), so a shared clock/trigger",
+        "answers_outbid": "never (answered share 0); BID_TOO_LOW 1-6 per seat per game, mostly sibling seats colliding",
+        "after_max_stores": "stops"
+      },
+      "supply": {
+        "tick0": "3 contracts per store, duration 17 (some 15/20/21), qty ~20 each, list+1, on the two cheapest drills; tick 1: a qty-1 6-tick contract",
+        "early": "ticks 2-10: 6-tick contracts",
+        "steady": "50-tick (= cap) contracts, qty 3-21 (median 7-17), list+1, cheapest drill on 75-100 % of contracts, a new one every 2-3 ticks, re-up lead 45-48 ticks (continuous ladder), queue delay >1 tick on 6-28 % of contracts, almost no cancels",
+        "end": "contracts run to tick 509 (assumes T = 10 x cap + 9): paid beyond T 18-41k per seat-game"
+      },
+      "pricing": {"empty": 999999, "tick0": 999999, "warmup": "ticks 1-20 alternate around 2 x cheapest (e.g. 39/41/37/39)", "steady": "2.0-2.16 x cheapest (36-41), only 2.2-5.2 changes per 100 ticks per store, step ~5 %", "endgame": "from tick ~484 (= 509 - 25): 44-48 for a few ticks then 43-45", "stockout": "back to 999999 when empty"},
+      "api": {"submit_latency_ms_after_tick": {"1s_ticks": [331, 354], "2s_ticks": [467, 620]}}
+    },
+    "diana": {
+      "identity": "G1 'Diana 1/2' (display 'dianas bot', ids 1-2); G2/G3 'Team A 1/2' (ids 1-2, no display name). Same signatures in all games: 1,000,000 price at tick 0, cancel at EndTick-1, second store = balance - 12000.",
+      "results": {"G1": {"Diana 1": [6, 576945], "Diana 2": [8, 459250]}, "G2": {"Team A 2": [7, 1971898], "Team A 1": [9, 1883990]}, "G3": {"Team A 2": [11, 1902242], "Team A 1": [12, 1837091]}},
+      "auction": {"timing_ms_before_end": [734, 2599], "first_store": "34-48k (G2/G3), 85505 / 79394 in G1 (1 store max)", "second_store": "exactly balance - 12000 (39532, 42894, 39576, 43245): total spend 88000 in 3 of 4 seat-games", "answers_outbid": "rarely (0-25 %)"},
+      "supply": {"tick0": "4 x 3-tick contracts on 2 drills at list+1/+2, tick 1: qty-1 3-tick contracts at list on a third drill", "steady": "mix of 8-tick (qty ~20-40) and 40-tick contracts, premium 0-1, cancel at EndTick-1 on 88-94 % of cancels (199-352 cancels per game)", "end": "last contracts end at T+1"},
+      "pricing": {"tick0": 1000000, "steady": "about 2.0 x cheapest, 26-34 changes per 100 ticks per store, larger steps (5-6 %) with 1-tick spikes to 57-70", "endgame": "45-46"},
+      "api": {"submit_latency_ms_after_tick": [107, 175]}
+    },
+    "regular": {
+      "identity": "G1 'Regular 1/2' (ids 5-6); G2/G3 'Team A 5/6' (ids 5-6). Signature: tick-0 price 9 x round(avg list) = 198 / 189 / 207.",
+      "results": {"G1": {"Regular 1": [5, 589032], "Regular 2": [9, 443005]}, "G2": {"Team A 5": [13, 1547808], "Team A 6": [16, 1312376]}, "G3": {"Team A 5": [7, 2083149], "Team A 6": [13, 1735456]}},
+      "auction": {"rule": "starts 2-3 s before the end with small bids (1-15k), raises by ~3 % (ratio 1.03) or jumps, both seats fire at the same time (BID_TOO_LOW 4-5 per game), answers 36-62 % of outbids, median delay 183-398 ms", "cap_pct_balance": [0.54, 0.71], "store_spend": {"G2": [14535, 8019], "G3": [51715, 86262], "G1": [64603, 69860]}},
+      "supply": {"tick0": "two long contracts (40 and 30 ticks, or 12/6 in G3) of 50-100 units", "steady": "cap-length (50) contracts, qty 6-18, premium 0 (seat 5) / +2 (seat 6 and seat 5 in G3), cancel at EndTick-1 (98-99 %)", "end": "trimmed to end exactly at T"},
+      "pricing": {"tick0": "9 x round(avg list) (= 3R)", "warmup": "falls to ~2 x cheapest within 5-7 ticks", "steady": "1.9-2.3 x cheapest, +-1 oscillation, 8-46 changes per 100 ticks", "endgame": "rises to 44-45 (G3), last-tick 53"},
+      "api": {"submit_latency_ms_after_tick": [251, 331]}
+    },
+    "apex": {
+      "identity": "G1 'apex bot'/'apex bot 2' (ids 3-4); G2/G3 'Team A 3/4' (ids 3-4). Loses money in every game (6.6k-33.6k final).",
+      "auction": {"rule": "opens at 5000 right after the round opens, then +500 per bid (the two seats raise each other), stops around 33-35 % of balance (G1/G2) or 19-25k (G3)", "store_spend": [5000, 51695]},
+      "supply": {"rule": "5-tick contracts of qty = full shelf at list price, a handful per game; POST /contracts refused every 4-8 ticks all game (33-68 x 400 per seat-game)", "fill_ratio": [0.02, 0.14]},
+      "pricing": {"price": "cheapest + 2 (20, 20, 21), set once", "rating": 0.5},
+      "api": {"errors": "OUTSIDE_GAME_MAP 409 on PUT /stores/{id}/pricing (stale store ids from another map, G2), NO_OPEN_ROUND, one cooldown 429"}
+    },
+    "teamD": {
+      "identity": "Team D 1 (id 19), no display name, G2 and G3 only. Not a known public bot; not our spice (see report).",
+      "results": {"G2": [4, 2049749], "G3": [5, 2216313]},
+      "auction": {"rule": "few rounds (4 in G2, 7 in G3), one bid per round 134-1297 ms before the end, repeated identical amounts (30859 x3 in G2, 13000 x2 in G3), wins cheap/late stores", "store_spend": {"G2": [1808, 30859], "G3": [37525, 13000]}},
+      "supply": {"tick0": "no action at tick 0 (no price, no contract); tick 1: price 1000000 on both stores, and both contracts on one store: 50 ticks (qty 72 G2 / 49 G3) + 5 or 9 ticks (qty 5)", "steady": "50-tick contracts, qty 5-37, one new contract most ticks, premium 0 -> +2 escalating in G2, 0 in G3, cancel at EndTick-1 (96-98 %)", "end": "trimmed to end at T", "waste": "overflow 3865 units (77k) in G2, 1219 units (25k) in G3"},
+      "pricing": {"empty": 1000000, "warmup": "each store keeps 1000000 until stocked, then starts at 57-67 and walks down 1-5 per tick (alternating +-8 on one G3 store) to ~38-41 within 15-30 ticks; a store stocked from tick 2 in G2 started at 36", "steady": "2.0-2.05 x cheapest, 38-42 changes per 100 ticks, +-1-2", "endgame": "41-44"},
+      "api": {"submit_latency_ms_after_tick": [111, 136]}
+    },
+    "teamE": {
+      "identity": "Team E 1 (id 20), no display name, G2 and G3 only.",
+      "results": {"G2": [15, 1424656], "G3": [15, 1482035]},
+      "auction": {"rule": "bids from round 1; first bid in a round = current high x 1.055-1.065, later a jump to its cap (53710 in G2, 25000 and 28817 in G3); bids 2 on a round nobody bid on (won a 510-shelf store for 2 in G2); 2 bids ROUND_EXPIRED (16-76 ms late) in G2", "ms_before_end": [128, 1630]},
+      "supply": {"tick0": "one 24-tick (qty 104, G2) / 30-tick (qty 80, G3) contract on one store + a 3-tick one (qty 20 / 4) on the other", "early": "3-tick contracts until ~tick 10", "steady": "30-tick contracts (not the 50 cap), qty 15-26, list price, mostly the 2nd-cheapest drill", "end": "trimmed to end at T"},
+      "pricing": {"tick0": "about 0.525 x R (33 in G2, 36 in G3)", "steady": "held for long stretches (1.7-2.8 changes per 100 ticks), rises with rating (corr 0.83-0.86), +1 every ~12 ticks late", "endgame": "44"},
+      "api": {"submit_latency_ms_after_tick": [111, 136]}
+    }
+  }
+}

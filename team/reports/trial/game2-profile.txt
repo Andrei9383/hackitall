@@ -1,0 +1,202 @@
+# Game 2 - Standard 40 (game 4, map 4): 500 ticks x 1000 ms, rounds 5 s, max 2 stores, contract cap 50 ticks
+  stores 40 (shelf total 21520), zones 12 (pop 6260), drills 7 prices [18, 18, 21, 21, 22, 22, 24] cap 11742/tick
+  /game/state zones[].storeIds: True; map geometry: True; rounds 40 (unsold 4), round 5000.0 ms, gap 248 ms (max 272), auction 208.5 s
+  tick gap ms med 1000 p05 968 p95 1032 (<half 15, >1.5x 15); playing wall 499.1 s
+
+## Standings and score decomposition
+ # house      family        score   revenue stores$   contr$ refund   margin    inv   cref resid
+ 1 Team B 1   ph0en1x     2549885   6364851   92000  4398081 538278  2505048   3312  33525 0
+ 2 Team B 2   ph0en1x     2453305   6381938   85960  4279802 286389  2388525    288  50452 0
+ 3 Team C 6   ra7van      2394013   4975089   64156  2780700 123025  2317414   3834  36921 0
+ 4 Team D 1   teamD       2049749   4600929   32667  2751130 121529  1971328  11088      0 0
+ 5 Team C 2   ra7van      2016369   4285123   60320  2431303  91849  1945669   3978  27042 0
+ 6 Team C 3   ra7van      1996464   4073424   65000  2146487      0  1926937   3852  30675 0
+ 7 Team A 2   diana       1971898   4488509   88000  2973979 437296  1951826   2106   5966 0
+ 8 Team C 4   ra7van      1903191   3967914   65000  2145400  12742  1835256   2808  30127 0
+ 9 Team A 1   diana       1883990   4342245   88000  2973563 496465  1865147   1224   5619 0
+10 Team B 5   ph0en1x     1797547   4088065   75698  2316740      0  1771325   1728    192 0
+11 Team C 5   ra7van      1786609   3741767   58476  2038682  16569  1719654   4104  21327 0
+12 Team B 3   ph0en1x     1770352   3759763   81562  2405019 397134  1751878     36      0 0
+13 Team A 5   regular     1547808   3250963   14535  1860120  70312  1461155   1188      0 0
+14 Team C 1   ra7van      1444914   2964169   55583  1589956      0  1374213   3924  22360 0
+15 Team E 1   teamE       1424656   3527771   53712  2317932 167485  1377324   1044      0 0
+16 Team A 6   regular     1312376   3193972    8019  2056420  81565  1219117   1278      0 0
+17 Team B 4   ph0en1x      546653    950892   62654   441585      0   509307      0      0 0
+18 Team B 6   ph0en1x      100000         0       0        0      0        0      0      0 0  DNS
+19 Team A 3   apex          29026     21860    8834    84000      0   -62140      0      0 0
+20 Team A 4   apex           6640     17320   13180    97500      0   -80180      0      0 0
+
+## Auction (per house)
+- Team B 1: 2 bids in 2 rounds (first r3, shelf rank med 8.5, pop rank med 4.0); open med None first med 46000.0 (x1.11 of high) at +4470.5 ms; mixed (inc med 3892.5, ratio 1.034-1.194); last bid 529.5 ms before end (min 28); max 55159 = 82% bal; outbid 0x answered - in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r3 Ginger Supply Counter shelf 540 (#16, pop#6) 55159 = 55% bal; r29 Basalt Market Hall shelf 760 (#1, pop#2) 36841 = 82% bal
+- Team B 2: 2 bids in 2 rounds (first r27, shelf rank med 10.5, pop rank med 11.0); open med 15560 first med 42980.0 (x2.28 of high) at +4373.5 ms; mixed (inc med 39541, ratio 2.281-2.281); last bid 626.5 ms before end (min 190); max 70400 = 70% bal; outbid 0x answered - in None ms; gap min None ms; after-max bids 0; errors {ROUND_EXPIRED:1}
+    wins: r27 Lowmarch Provision House shelf 660 (#5, pop#1) 70400 = 70% bal; r38 Camel Spice Vault shelf 540 (#16, pop#21) 15560 = 53% bal
+- Team C 6: 8 bids in 8 rounds (first r22, shelf rank med 18.0, pop rank med 15.5); open med 20474.5 first med 21045.5 (x1.58 of high) at +4248.0 ms; mixed (inc med 6795.0, ratio 1.045-2.117); last bid 752.0 ms before end (min 283); max 42702 = 43% bal; outbid 6x answered 0 in None ms; gap min 4041 ms; after-max bids 0; errors {BID_TOO_LOW:6}
+    wins: r22 Brasswork Waystation shelf 650 (#9, pop#4) 42702 = 43% bal; r36 Stillwater Storehouse shelf 530 (#20, pop#23) 21454 = 37% bal
+- Team D 1: 4 bids in 4 rounds (first r14, shelf rank med 8.5, pop rank med 2.5); open med 30859 first med 30859.0 (x1.38 of high) at +4536.5 ms; mixed (inc med 8561, ratio 1.141-3.37); last bid 463.5 ms before end (min 134); max 30859 = 31% bal; outbid 2x answered 0 in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r14 Sage Storehouse shelf 400 (#30, pop#31) 1808 = 2% bal; r34 Ironwood Supply Counter shelf 620 (#12, pop#3) 30859 = 31% bal
+- Team C 2: 3 bids in 3 rounds (first r24, shelf rank med 22, pop rank med 28); open med 19541 first med 24570 (x1.71 of high) at +3966 ms; mixed (inc med 11326.0, ratio 1.105-2.316); last bid 1034 ms before end (min 829); max 35750 = 38% bal; outbid 1x answered 0 in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r24 Lowmarch Dry Goods shelf 370 (#34, pop#34) 35750 = 36% bal; r31 Yucca Market Hall shelf 760 (#1, pop#10) 24570 = 38% bal
+- Team C 3: 3 bids in 3 rounds (first r18, shelf rank med 30, pop rank med 10); open med 35750 first med 29250 (x2.45 of high) at +4167 ms; mixed (inc med 14240.5, ratio 1.558-3.351); last bid 833 ms before end (min 477); max 35750 = 46% bal; outbid 1x answered 0 in None ms; gap min None ms; after-max bids 0; errors {BID_TOO_LOW:2}
+    wins: r18 Smuggler Water Market shelf 350 (#39, pop#39) 35750 = 36% bal; r33 Cactus Outfitter shelf 400 (#30, pop#9) 29250 = 46% bal
+- Team A 2: 5 bids in 5 rounds (first r6, shelf rank med 12, pop rank med 16); open med None first med 38932 (x1.14 of high) at +3676 ms; mixed (inc med 5574, ratio 1.054-2.171); last bid 1324 ms before end (min 734); max 45106 = 78% bal; outbid 3x answered 0 in None ms; gap min 540 ms; after-max bids 0; errors {BID_TOO_LOW:2}
+    wins: r12 Agave Salt Shop shelf 620 (#12, pop#18) 45106 = 45% bal; r13 Wayfarer Market Hall shelf 660 (#5, pop#13) 42894 = 78% bal
+- Team C 4: 2 bids in 2 rounds (first r21, shelf rank med 19.0, pop rank med 12.5); open med 35750 first med 32500.0 (x1.31 of high) at +4426.5 ms; mixed (inc med 6952, ratio 1.312-1.312); last bid 573.5 ms before end (min 493); max 35750 = 46% bal; outbid 0x answered - in None ms; gap min None ms; after-max bids 0; errors {BID_TOO_LOW:4}
+    wins: r21 Eastgate Provision House shelf 620 (#12, pop#18) 35750 = 36% bal; r32 Falcon Provision House shelf 500 (#26, pop#7) 29250 = 46% bal
+- Team A 1: 10 bids in 8 rounds (first r2, shelf rank med 9.0, pop rank med 14.5); open med 37129 first med 38075.5 (x3.38 of high) at +3574.0 ms; mixed (inc med 16827, ratio 1.957-3.385); last bid 1372.5 ms before end (min 776); max 48468 = 77% bal; outbid 8x answered 0.25 in 572.0 ms; gap min 544 ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r9 Greystone Water Market shelf 650 (#9, pop#16) 48468 = 48% bal; r20 Lowmarch Market Hall shelf 760 (#1, pop#10) 39532 = 77% bal
+- Team B 5: 3 bids in 3 rounds (first r19, shelf rank med 5, pop rank med 10); open med 40877 first med 39913 (x2.81 of high) at +4692 ms; mixed (inc med 14207.5, ratio 1.01-4.617); last bid 308 ms before end (min 149); max 40877 = 68% bal; outbid 1x answered 0 in None ms; gap min 4895 ms; after-max bids 0; errors {ROUND_EXPIRED:1}
+    wins: r19 Sunbleach Water Market shelf 760 (#1, pop#10) 39913 = 40% bal; r28 Addax Dry Goods 2 shelf 660 (#5, pop#13) 35785 = 60% bal
+- Team C 5: 4 bids in 4 rounds (first r6, shelf rank med 12.0, pop rank med 18.0); open med 22726 first med 33166.5 (x1.42 of high) at +3818.5 ms; mixed (inc med 10105, ratio 1.055-5.419); last bid 1181.5 ms before end (min 667); max 35750 = 36% bal; outbid 2x answered 0 in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r17 Ironwood Provision House shelf 650 (#9, pop#16) 35750 = 36% bal; r26 Drywell Spice Vault shelf 370 (#34, pop#34) 22726 = 35% bal
+- Team B 3: 7 bids in 7 rounds (first r8, shelf rank med 16, pop rank med 9); open med 8729 first med 9158 (x1.04 of high) at +3161 ms; mixed (inc med 1839.5, ratio 1.029-1.054); last bid 1839 ms before end (min 199); max 60322 = 60% bal; outbid 5x answered 0 in None ms; gap min None ms; after-max bids 0; errors {}
+    wins: r8 Farwatch Trading Post shelf 540 (#16, pop#5) 60322 = 60% bal; r35 Lowmarch Outfitter shelf 500 (#26, pop#25) 21240 = 54% bal
+- Team A 5: 15 bids in 7 rounds (first r3, shelf rank med 16, pop rank med 18); open med 1775 first med 10117 (x1.04 of high) at +3216 ms; mixed (inc med 1233.5, ratio 1.03-1.279); last bid 890 ms before end (min 423); max 57246 = 60% bal; outbid 13x answered 0.62 in 182.5 ms; gap min 555 ms; after-max bids 0; errors {BID_TOO_LOW:5}
+    wins: r7 Smuggler Storehouse shelf 350 (#39, pop#39) 3944 = 4% bal; r11 Windscar Waystation shelf 500 (#26, pop#25) 10591 = 11% bal
+- Team C 1: 2 bids in 2 rounds (first r23, shelf rank med 19.0, pop rank med 24.5); open med None first med 27791.5 (x1.39 of high) at +3853.5 ms; mixed (inc med 7865.0, ratio 1.015-1.76); last bid 1146.5 ms before end (min 1039); max 35750 = 36% bal; outbid 0x answered - in None ms; gap min 4060 ms; after-max bids 0; errors {BID_TOO_LOW:1}
+    wins: r23 Mesa Outfitter shelf 540 (#16, pop#21) 35750 = 36% bal; r30 Nomad Trade Depot shelf 510 (#22, pop#28) 19833 = 31% bal
+- Team E 1: 8 bids in 6 rounds (first r1, shelf rank med 24.0, pop rank med 26.5); open med 2 first med 11620.5 (x1.06 of high) at +4311.5 ms; multiplicative x1.064 (inc med 640, ratio 1.061-1.065); last bid 688.5 ms before end (min 289); max 53710 = 54% bal; outbid 6x answered 0.33 in 380.0 ms; gap min 575 ms; after-max bids 0; errors {ROUND_EXPIRED:2}
+    wins: r6 Greystone Caravan Market shelf 620 (#12, pop#18) 53710 = 54% bal; r16 Creosote Storehouse shelf 510 (#22, pop#28) 2 = 0% bal
+- Team A 6: 25 bids in 14 rounds (first r1, shelf rank med 21.0, pop rank med 24.0); open med 9822 first med 7467.5 (x1.03 of high) at +2984.5 ms; mixed (inc med 960.5, ratio 1.03-1.295); last bid 1591.0 ms before end (min 173); max 53819 = 54% bal; outbid 23x answered 0.48 in 250 ms; gap min 556 ms; after-max bids 0; errors {BID_TOO_LOW:4}
+    wins: r10 Smuggler Salt Shop shelf 510 (#22, pop#28) 6447 = 6% bal; r15 Heat Haze Caravan Market shelf 400 (#30, pop#31) 1572 = 2% bal
+- Team B 4: 4 bids in 2 rounds (first r1, shelf rank med 27.0, pop rank med 28.5); open med None first med 14702.5 (x5.34 of high) at +3452.5 ms; mixed (inc med 8796.5, ratio 1.674-1.926); last bid 478.0 ms before end (min 172); max 38394 = 51% bal; outbid 2x answered 1 in 340.0 ms; gap min 696 ms; after-max bids 0; errors {}
+    wins: r1 Cinder Supply Counter shelf 370 (#34, pop#34) 24260 = 24% bal; r2 Lizard Provision House shelf 530 (#20, pop#23) 38394 = 51% bal
+- Team B 6: no bids; errors {}
+- Team A 3: 26 bids in 4 rounds (first r2, shelf rank med 23.0, pop rank med 24.0); open med 5000.0 first med 5250.0 (x1.1 of high) at +545.0 ms; fixed step +500 (inc med 500.0, ratio 1.056-1.083); last bid 931.5 ms before end (min 439); max 34904 = 35% bal; outbid 25x answered 0.88 in 242.5 ms; gap min 518 ms; after-max bids 0; errors {}
+    wins: r5 Cinder Spice Vault shelf 400 (#30, pop#31) 8834 = 9% bal
+- Team A 4: 21 bids in 3 rounds (first r2, shelf rank med 20, pop rank med 23); open med 5000.0 first med 5000 (x1.1 of high) at +58 ms; fixed step +500 (inc med 500, ratio 1.048-1.077); last bid 1486 ms before end (min 131); max 14098 = 14% bal; outbid 20x answered 0.9 in 347.0 ms; gap min 541 ms; after-max bids 0; errors {}
+    wins: r4 Yucca Outfitter shelf 500 (#26, pop#25) 13180 = 13% bal
+
+## Supply
+house         n  dur @cap  qty  q/sh prem drill        qdel lead  cad canc cLast plan/t sold/t  fill   so% full%  waste last L30
+Team B 1    131   32    0   83 0.124    0 [[2,67],[1,64]]    1    4    2   14     0    170    170     1 0.013     0      0  482   3
+Team B 2    175   13    0   89 0.143    0 [[1,88],[2,87]]    1    3    1   14     0    179    178     1 0.006 0.018    790  479   5
+Team C 6    186   50 0.73   14 0.023    1 [[1,184],[2,2]]    1   46    2    8     0    131    130 0.991 0.019 0.059    334  499  13
+Team D 1    114   50 0.69    9 0.018  1.5 [[1,114]]       1   48    1  102  0.96    131    126 0.995 0.013 0.156   3865  488   5
+Team C 2    190   50 0.82   12 0.024    1 [[1,189],[2,1]]    1   47    2    6     0    117    116 0.996 0.008 0.038    240  499   9
+Team C 3    168   50 0.78   13 0.034    1 [[1,168]]       1   46    2    0     -    108    107 0.995 0.015 0.017     82  497  10
+Team A 2    405    8    0   27 0.042    1 [[1,377],[2,28]]    1   22    1  352  0.93    126    126     1 0.005     0      0  485  22
+Team C 4    208   50 0.76   12 0.022    1 [[1,208]]       1   47    2    3     0    106    106 0.989  0.03 0.004     72  499  16
+Team A 1    362    8    0 32.5 0.043    1 [[1,326],[2,36]]    1   20    1  314   0.9    122    122     1 0.005 0.023     20  486  18
+Team B 5    565   30    0    6 0.009    2 [[1,565]]       1   28    2    0     -    112    112     1 0.013     0      0  482  13
+Team C 5    149   50 0.79   12 0.026    1 [[1,147],[2,2]]    1   46    2    3     0    101    101 0.991 0.022 0.011     33  499   7
+Team B 3    183   22    0   19 0.037    0 [[1,166],[2,17]]    1   18    3   29     0   97.5   97.5     1 0.008     0      0  488   6
+Team A 5    148   50 0.91   10 0.026    0 [[1,79],[2,69]]    1   46    2  137  0.99   89.7   89.6     1     0 0.006     33  494   6
+Team C 1    176   50 0.85    9 0.017    1 [[1,176]]       1   47    2    0     -   80.2     80 0.998 0.007     0      0  499   7
+Team E 1    151   30    0   23  0.04    0 [[2,92],[1,59]]    1   25    3   16     0    100    100 0.993 0.012 0.011    271  498   4
+Team A 6    154   50 0.88   10 0.022    2 [[1,80],[2,74]]    1   46    2  144  0.98   90.3   90.2     1     0 0.005     52  494   9
+Team B 4     62   18    0   20 0.046    1 [[1,62]]        1    2   16    0     -   21.9   21.9 0.868 0.866     0      0  482   2
+Team B 6      0
+Team A 3      2    5    0  400     1    0 [[2,2]]         1  0.5    4    0     -    6.4    2.2 0.087  0.98 0.016   2107    8   0
+Team A 4      2    5    0  500     1    0 [[2,1],[1,1]]    1    0   12    0     -      4    1.7 0.055 0.988 0.008   1134   16   0
+
+## Pricing and rating
+house      warm-up t0-5            med  p10  p90  xchp  peer chg/100  step  upSO   dnF  cStk  cRat  L30  r@10  r@50       rEnd fillL30
+Team B 1   [63,51,52,42,51]         37   35   40  2.06 0.996    23.8 0.028  0.03     0  0.02  0.42   41  2.98  3.17 [4.65,4.78]       1
+Team B 2   [63,46,45,51,37]         36   32   42     2 0.973    28.4  0.03  0.01     0  0.25  0.71   42  3.03  3.33      [5,5]       1
+Team C 6   [999999,36,38,36,38]     38   38   38  2.11 0.991       3 0.051  0.33  0.23  0.11 -0.05   41  2.95  3.04 [4.76,4.28]       1
+Team D 1   [1000000,36,32,37,38]    36   35   41     2  1.07    38.3 0.029  0.02  0.26 -0.09 -0.07   41  2.84  2.85 [4.84,4.77]       1
+Team C 2   [999999,38,40,37,39]     36   35   40     2 0.974       3 0.053  0.19  0.08  0.12 -0.07   40  2.97  3.11      [5,5]       1
+Team C 3   [999999,38,34,36,38]     38   36   38  2.11  1.06     5.2 0.051  0.23     0  0.22 -0.05   40  2.93     3 [4.72,4.51]       1
+Team A 2   [1000000,40,44,34,33]    36   31   41     2     1    25.9 0.056  0.01     0 -0.03  -0.1   41  3.03  3.17   [4.92,5]       1
+Team C 4   [999999,36,38,34,36]     38   36   38  2.11  1.06     3.6 0.055   0.4     0  0.41 -0.03   40  2.89   2.9 [4.43,3.98]       1
+Team A 1   [1000000,41,40,45,34]    36   31   41     2 0.982    34.2 0.057     0  0.08 -0.02 -0.11   41  3.03  3.24      [5,5]       1
+Team B 5   [64,64,55,54,53]         36   35   40     2     1     9.3 0.028  0.03  0.43 -0.68  0.05   40  2.97  2.93 [4.66,4.73]       1
+Team C 5   [999999,34,38,34,999999]   37   35   40  2.06     1     2.7 0.053  0.23  0.25  0.39 -0.06   40  2.97  3.06 [4.93,4.62]       1
+Team B 3   [63,47,46,40,56]         39   37   40  2.17  1.15    35.6 0.051  0.01     0 -0.13 -0.04   38   2.9  2.85 [3.81,3.99]       1
+Team A 5   [189,43,36,35,34]        35   33   40  1.94  1.04    43.1 0.029     0  0.03 -0.03  0.21   40  3.04  3.31      [5,5]       1
+Team C 1   [999999,34,38,36,999999]   36   35   40     2     1     2.2 0.056  0.31     0   0.1 -0.06   41  3.03  3.11   [4.64,5]       1
+Team E 1   [33,32,33,32]            35   33   39  1.94 0.971     2.8 0.029     0     0 -0.25  0.86   41  2.98  3.25      [5,5]       1
+Team A 6   [189,46,37,36,35]        34   32   40  1.89  1.04    46.3 0.031     0     0 -0.04  0.16 40.5  3.01  3.24      [5,5]       1
+Team B 4   [40,39,44,47,49]         43   39   47  2.39  1.13    46.7 0.025  0.87     0 -0.36  0.59   42  2.79  2.33 [0.56,0.5]   0.864
+Team A 3   [20]                     20   20   20  1.11 0.556     0.2     -     -     -     -     -   20  2.91  1.71      [0.5]       0
+Team A 4   [20]                     20   20   20  1.11 0.531     0.2     -     -     -     -     -   20   2.9  1.46      [0.5]       0
+
+## API fingerprint (server.log: only non-2xx, bids, contracts are logged; warnings are rate-limited)
+- Team B 1: submits 131 over 105 ticks, latency after tick med 179 ms (p10 131, p90 256); non-2xx {}; rules {}
+- Team B 2: submits 175 over 135 ticks, latency after tick med 189 ms (p10 136, p90 277); non-2xx {POST /auction/bid 409 @AUCTION:1}; rules {ROUND_EXPIRED@tick0:1}; slow [[/game/map,828]]
+- Team C 6: submits 186 over 151 ticks, latency after tick med 351.0 ms (p10 269, p90 404); non-2xx {POST /auction/bid 400 @AUCTION:6}; rules {BID_TOO_LOW@tick0:6}
+- Team D 1: submits 114 over 90 ticks, latency after tick med 111.5 ms (p10 81, p90 184); non-2xx {}; rules {}
+- Team C 2: submits 190 over 164 ticks, latency after tick med 354.0 ms (p10 271, p90 415); non-2xx {}; rules {}
+- Team C 3: submits 168 over 150 ticks, latency after tick med 353.0 ms (p10 272, p90 426); non-2xx {POST /auction/bid 400 @AUCTION:2}; rules {BID_TOO_LOW@tick0:2}
+- Team A 2: submits 405 over 273 ticks, latency after tick med 112 ms (p10 61, p90 240); non-2xx {POST /auction/bid 400 @AUCTION:2}; rules {BID_TOO_LOW@tick0:2}
+- Team C 4: submits 208 over 184 ticks, latency after tick med 352.0 ms (p10 254, p90 414); non-2xx {POST /auction/bid 400 @AUCTION:4}; rules {BID_TOO_LOW@tick0:4}
+- Team A 1: submits 362 over 247 ticks, latency after tick med 107.5 ms (p10 58, p90 212); non-2xx {POST /auction/bid 400 @AUCTION:1,POST /contracts 400 @PLAYING:1}; rules {BID_TOO_LOW@tick0:1}
+- Team B 5: submits 565 over 417 ticks, latency after tick med 191.5 ms (p10 133, p90 277); non-2xx {POST /auction/bid 409 @AUCTION:1}; rules {ROUND_EXPIRED@tick0:1}
+- Team C 5: submits 149 over 126 ticks, latency after tick med 331.5 ms (p10 243, p90 398); non-2xx {}; rules {}
+- Team B 3: submits 183 over 159 ticks, latency after tick med 191 ms (p10 129, p90 287); non-2xx {}; rules {}
+- Team A 5: submits 148 over 140 ticks, latency after tick med 251.0 ms (p10 193, p90 365); non-2xx {POST /auction/bid 400 @AUCTION:5}; rules {BID_TOO_LOW@tick0:5}
+- Team C 1: submits 176 over 165 ticks, latency after tick med 336.0 ms (p10 248, p90 395); non-2xx {POST /auction/bid 400 @AUCTION:1}; rules {BID_TOO_LOW@tick0:1}
+- Team E 1: submits 151 over 138 ticks, latency after tick med 111 ms (p10 66, p90 237); non-2xx {POST /auction/bid 409 @AUCTION:2}; rules {ROUND_EXPIRED@tick0:2}
+- Team A 6: submits 154 over 125 ticks, latency after tick med 263.0 ms (p10 202, p90 403); non-2xx {POST /auction/bid 400 @AUCTION:4}; rules {BID_TOO_LOW@tick0:4}
+- Team B 4: submits 62 over 62 ticks, latency after tick med 170.5 ms (p10 120, p90 255); non-2xx {}; rules {}
+- Team B 6: submits 0 over 0 ticks, latency after tick med None ms (p10 None, p90 None); non-2xx {}; rules {}; sse {sse.send_timeout:1}
+- Team A 3: submits 2 over 2 ticks, latency after tick med 163.0 ms (p10 115, p90 211); non-2xx {PUT /stores/{id}/pricing 409 @PLAYING:54,POST /contracts 400 @PLAYING:33,POST /contracts 409 @PLAYING:4}; rules {OUTSIDE_GAME_MAP@tick>0:56}; error tick gaps [[6,15],[5,14]]
+- Team A 4: submits 2 over 2 ticks, latency after tick med 191.0 ms (p10 173, p90 209); non-2xx {POST /contracts 400 @PLAYING:31,PUT /stores/{id}/pricing 409 @PLAYING:36,POST /contracts 409 @PLAYING:1}; rules {OUTSIDE_GAME_MAP@tick>0:39}; error tick gaps [[4,11],[5,8]]
+
+## Families
+- apex: seats Team A 3 (29026), Team A 4 (6640); best Team A 3
+    auction.max_bid: Team A 3=34904, Team A 4=14098
+    auction.max_pct_balance: Team A 3=0.349, Team A 4=0.141
+    auction.last_bid_t_end_ms_med: Team A 3=932, Team A 4=1486
+    auction.n_rounds_bid: Team A 3=4, Team A 4=3
+    supply.qty_med: Team A 3=400, Team A 4=500
+    supply.reup_lead_med: Team A 3=0.5, Team A 4=0
+    supply.fill_ratio: Team A 3=0.087, Team A 4=0.055
+    supply.overflow_units: Team A 3=2107, Team A 4=1134
+- diana: seats Team A 2 (1971898), Team A 1 (1883990); best Team A 2
+    auction.inc_mode: Team A 2=12949, Team A 1=16827
+    auction.ratio_med: Team A 2=1.14, Team A 1=2.16
+    auction.n_rounds_bid: Team A 2=5, Team A 1=8
+    supply.qty_med: Team A 2=27, Team A 1=32.5
+    supply.cancels: Team A 2=352, Team A 1=314
+    supply.overflow_units: Team A 2=0, Team A 1=20
+    pricing.changes_per_100_ticks_per_store: Team A 2=25.9, Team A 1=34.2
+- ph0en1x: seats Team B 1 (2549885), Team B 2 (2453305), Team B 5 (1797547), Team B 3 (1770352), Team B 4 (546653), Team B 6 (100000); best Team B 1
+    auction.open_bid_med: Team B 1=-, Team B 2=15560, Team B 5=40877, Team B 3=8729, Team B 4=-, Team B 6=-
+    auction.first_bid_med: Team B 1=46000, Team B 2=42980, Team B 5=39913, Team B 3=9158, Team B 4=14702, Team B 6=-
+    auction.max_bid: Team B 1=55159, Team B 2=70400, Team B 5=40877, Team B 3=60322, Team B 4=38394, Team B 6=-
+    auction.max_pct_balance: Team B 1=0.822, Team B 2=0.704, Team B 5=0.68, Team B 3=0.603, Team B 4=0.507, Team B 6=-
+    auction.inc_mode: Team B 1=1803, Team B 2=39541, Team B 5=381, Team B 3=3076, Team B 4=10516, Team B 6=-
+    auction.ratio_med: Team B 1=1.11, Team B 2=2.28, Team B 5=2.81, Team B 3=1.04, Team B 4=1.8, Team B 6=-
+    auction.last_bid_t_end_ms_med: Team B 1=530, Team B 2=626, Team B 5=308, Team B 3=1839, Team B 4=478, Team B 6=-
+    auction.n_rounds_bid: Team B 1=2, Team B 2=2, Team B 5=3, Team B 3=7, Team B 4=2, Team B 6=-
+    supply.dur_med: Team B 1=32, Team B 2=13, Team B 5=30, Team B 3=22, Team B 4=18, Team B 6=-
+    supply.qty_med: Team B 1=83, Team B 2=89, Team B 5=6, Team B 3=19, Team B 4=20, Team B 6=-
+    supply.qty_per_shelf_med: Team B 1=0.124, Team B 2=0.143, Team B 5=0.009, Team B 3=0.037, Team B 4=0.046, Team B 6=-
+    supply.premium_med: Team B 1=0, Team B 2=0, Team B 5=2, Team B 3=0, Team B 4=1, Team B 6=-
+    supply.reup_lead_med: Team B 1=4, Team B 2=3, Team B 5=28, Team B 3=18, Team B 4=2, Team B 6=-
+    supply.cancels: Team B 1=14, Team B 2=14, Team B 5=0, Team B 3=29, Team B 4=0, Team B 6=-
+    supply.fill_ratio: Team B 1=1, Team B 2=1, Team B 5=1, Team B 3=1, Team B 4=0.868, Team B 6=-
+    supply.overflow_units: Team B 1=0, Team B 2=790, Team B 5=0, Team B 3=0, Team B 4=0, Team B 6=0
+    pricing.price_med: Team B 1=37, Team B 2=36, Team B 5=36, Team B 3=39, Team B 4=43, Team B 6=-
+    pricing.markup_vs_cheapest: Team B 1=2.06, Team B 2=2, Team B 5=2, Team B 3=2.17, Team B 4=2.39, Team B 6=-
+    pricing.changes_per_100_ticks_per_store: Team B 1=23.8, Team B 2=28.4, Team B 5=9.3, Team B 3=35.6, Team B 4=46.7, Team B 6=-
+    pricing.price_vs_zone_peers_med: Team B 1=0.996, Team B 2=0.973, Team B 5=1, Team B 3=1.15, Team B 4=1.13, Team B 6=-
+- ra7van: seats Team C 6 (2394013), Team C 2 (2016369), Team C 3 (1996464), Team C 4 (1903191), Team C 5 (1786609), Team C 1 (1444914); best Team C 6
+    auction.open_bid_med: Team C 6=20474, Team C 2=19541, Team C 3=35750, Team C 4=35750, Team C 5=22726, Team C 1=-
+    auction.first_bid_med: Team C 6=21046, Team C 2=24570, Team C 3=29250, Team C 4=32500, Team C 5=33166, Team C 1=27792
+    auction.max_bid: Team C 6=42702, Team C 2=35750, Team C 3=35750, Team C 4=35750, Team C 5=35750, Team C 1=35750
+    auction.max_pct_balance: Team C 6=0.427, Team C 2=0.382, Team C 3=0.455, Team C 4=0.455, Team C 5=0.357, Team C 1=0.357
+    auction.inc_mode: Team C 6=1825, Team C 2=20312, Team C 3=7960, Team C 4=6952, Team C 5=10105, Team C 1=15438
+    auction.ratio_med: Team C 6=1.58, Team C 2=1.71, Team C 3=2.45, Team C 4=1.31, Team C 5=1.42, Team C 1=1.39
+    auction.last_bid_t_end_ms_med: Team C 6=752, Team C 2=1034, Team C 3=833, Team C 4=574, Team C 5=1182, Team C 1=1146
+    auction.n_rounds_bid: Team C 6=8, Team C 2=3, Team C 3=3, Team C 4=2, Team C 5=4, Team C 1=2
+    supply.qty_med: Team C 6=14, Team C 2=12, Team C 3=13, Team C 4=12, Team C 5=12, Team C 1=9
+    supply.qty_per_shelf_med: Team C 6=0.023, Team C 2=0.024, Team C 3=0.034, Team C 4=0.022, Team C 5=0.026, Team C 1=0.017
+    supply.cancels: Team C 6=8, Team C 2=6, Team C 3=0, Team C 4=3, Team C 5=3, Team C 1=0
+    supply.overflow_units: Team C 6=334, Team C 2=240, Team C 3=82, Team C 4=72, Team C 5=33, Team C 1=0
+    pricing.changes_per_100_ticks_per_store: Team C 6=3, Team C 2=3, Team C 3=5.2, Team C 4=3.6, Team C 5=2.7, Team C 1=2.2
+- regular: seats Team A 5 (1547808), Team A 6 (1312376); best Team A 5
+    auction.open_bid_med: Team A 5=1775, Team A 6=9822
+    auction.first_bid_med: Team A 5=10117, Team A 6=7468
+    auction.max_pct_balance: Team A 5=0.596, Team A 6=0.538
+    auction.inc_mode: Team A 5=2619, Team A 6=285
+    auction.last_bid_t_end_ms_med: Team A 5=890, Team A 6=1591
+    auction.n_rounds_bid: Team A 5=7, Team A 6=14
+    supply.qty_per_shelf_med: Team A 5=0.026, Team A 6=0.022
+    supply.premium_med: Team A 5=0, Team A 6=2
+    supply.overflow_units: Team A 5=33, Team A 6=52
+- teamD: seats Team D 1 (2049749); best Team D 1
+- teamE: seats Team E 1 (1424656); best Team E 1
+check: standings vs SUMMARY.md: OK (20 rows)
