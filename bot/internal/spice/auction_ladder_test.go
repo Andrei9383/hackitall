@@ -1,6 +1,8 @@
 package spice
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"reflect"
 	"testing"
@@ -224,5 +226,34 @@ func TestRivalCondActiveOnly(t *testing.T) {
 	idle := &core.Team{Name: "idle", Stores: 0, Balance: 100_000}
 	if _, _, ok := s.ladderRivalBid(idle, nil, 70, 100, true); ok {
 		t.Fatal("a rival never seen bidding keeps auction v2's bid")
+	}
+}
+
+// Card #147: LadderMinSph turns the whole ladder off for a game whose map has fewer stores per house than it asks,
+// decided once at the first auction call; 0 keeps it on.
+func TestLadderMinSphGate(t *testing.T) {
+	o := saleWorld(1)
+	sph := float64(len(o.Stores)) / float64(len(o.Teams))
+	for _, c := range []struct {
+		min float64
+		off bool
+	}{{0, false}, {sph * 0.9, false}, {sph, false}, {sph * 1.1, true}, {100, true}} {
+		s := mustNew(t, fmt.Sprintf(`{"ladderMinSph": %g}`, c.min))
+		if !s.ladderActive() || s.ladderModelNow() != (ladderModel{rival: 2, walk: 2}) {
+			t.Fatalf("min %g: the ladder (defaults ladder-sq-v2) must play before the gate is decided", c.min)
+		}
+		s.ladderGate(o)
+		if off := !s.ladderActive(); off != c.off || (s.ladderModelNow() == ladderModel{}) != c.off {
+			t.Errorf("min %g (map %.2f stores per house): off %v, want %v", c.min, sph, off, c.off)
+		}
+		few := *o
+		few.Teams = o.Teams[:1] // a later call with another room: the decision stands
+		s.ladderGate(&few)
+		if off := !s.ladderActive(); off != c.off {
+			t.Errorf("min %g: the gate changed after the first auction call", c.min)
+		}
+	}
+	if _, err := New(json.RawMessage(`{"ladderMinSph": -1}`), 1); err == nil {
+		t.Error("ladderMinSph -1 accepted")
 	}
 }

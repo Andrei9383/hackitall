@@ -32,6 +32,7 @@ type Spice struct {
 	gd          *guard   // auction_guard.go (card #49); nil until first used
 	flagLost    int      // card #96: flagged rounds lost (whaleflag.go)
 	ld          *ladder  // auction_ladder.go (card #78); nil until first used
+	ldScarce    int8     // card #147: 0 = not decided yet, 1 = the ladder plays, 2 = off for this game (LadderMinSph)
 
 	// pricing
 	assume     map[int64]int64 // the price each of our stores is expected to charge at the next shopping (this call)
