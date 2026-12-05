@@ -151,5 +151,6 @@
  "cheapPartnerFrac": 0,
  "cheapPartnerTol": 0.65,
  "slot2Fill": false,
- "ladderMinSph": 1.75
+ "ladderMinSph": 1.75,
+ "domLeadRatio": 3
 }
