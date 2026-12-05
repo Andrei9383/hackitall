@@ -4,16 +4,16 @@
 
 A copy of team/reports/95/identity_check.py with two changes: the base is card #95's head (default: the merge base
 of HEAD and origin/card/95, i.e. the #95 this branch is built on; else the merge base with origin/main), and the
-negative control is bot/params/c95-pre.json (the pre-#95 premiums): #95's own control file equals #95's new
-default (they differed only in tick0Premium, which #95 made 3), so it can no longer show that the comparison sees
-a different param file.
+negative control is bot/params/c95-pre.json (the pre-#95 premiums): #95's own control file c95-Bs.json differs
+from #95's new default only in tick0Premium (2 vs 3), which changed none of the 96 games of the control cells, so
+it no longer shows that the comparison sees a different param file.
 
 Builds bot/cmd/league twice with the arena toolchain: from the base commit (`git diff base HEAD -- bot/` is
 printed) and from this checkout. Plays the same cells with both and compares, game by game, every house (score,
 rank, revenue, balance, telemetry, store results) and the auction rounds in the --out JSONL, after dropping only
-output-only fields (spice report keys premium_*, engine telemetry premium*; card #101 adds premium_switch*,
-premium_valcap*, premium_valflat* and only with its flags on). The branch is also played with the explicit file
-spice@bot/params/default.json (new fields premValue/premValueEvidence/premSwitch/scarce*Premium at their defaults).
+output-only fields (spice report keys premium_*, engine telemetry premium*; card #101 adds premium_switch*, and
+only with its flag on). The branch is also played with the explicit file spice@bot/params/default.json (new fields
+premSwitch/scarce*Premium at their defaults).
 Negative control: the branch with bot/params/c95-pre.json must differ from the branch default.
 Cells: the gauntlet control, warrior, covaliu, gta67 and pebble rooms (finals40, --preset finals --map-visible,
 each T of --ticks) and --scenarios (control lineup, --map-visible). Stdlib only; $LAB_CPUS workers.

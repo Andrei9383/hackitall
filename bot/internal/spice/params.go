@@ -345,17 +345,6 @@ type Params struct {
 
 	// ---- premium only where priority pays (card #101) ----
 
-	// PremValue: a premium (flat, busy or learned; not the tick-0 one, which has its own cap) is paid on a
-	// contract only while it keeps the contract cheaper than what we would get instead: the offer is at most
-	// the listed price of the cheapest other drill that still shows room for the contract's quantity (after what
-	// we place this tick; avoided and unprofitable drills do not count) minus 1. When no other drill has room,
-	// the alternative is no supply: the premium is bounded only by the profitable price (maxOffer). The premium
-	// sizes stay the params' (OfferPremium, BusyPremium, MaxPremium).
-	PremValue bool `json:"premValue"`
-	// PremValueEvidence (with PremValue): a premium without evidence of a crowd at the drill (the flat offer and
-	// busy premiums) is paid only when no other drill qualifies (the alternative is no supply); the learned premium
-	// (raised after a miss there) is paid up to the value cap.
-	PremValueEvidence bool `json:"premValueEvidence"`
 	// PremSwitch: a map-level switch read at the first supply call: on a map where supply is the binding
 	// constraint, the Scarce* premiums replace OfferPremium, BusyPremium and MaxPremium for the whole game.
 	// Scarce = the drills' total capacity is below what the served population buys at the monopoly price over
@@ -490,8 +479,6 @@ func DefaultParams() Params {
 		CostPremium:  1,
 		PremEvidence: false,
 
-		PremValue:          false,
-		PremValueEvidence:  false,
 		PremSwitch:         false,
 		ScarceOfferPremium: 1,
 		ScarceBusyPremium:  2,

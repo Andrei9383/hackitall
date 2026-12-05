@@ -122,8 +122,6 @@
   "rivalCond": 0,
   "costPremium": 1,
   "premEvidence": false,
-  "premValue": false,
-  "premValueEvidence": false,
   "premSwitch": false,
   "scarceOfferPremium": 1,
   "scarceBusyPremium": 2,
