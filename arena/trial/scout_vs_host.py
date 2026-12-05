@@ -1,6 +1,7 @@
 """Host truth vs our scout: how accurate is the player-view recording (bot/cmd/scout) against the host's admin export?
 
     python3 -I arena/trial/scout_vs_host.py <export dir> <scout .jsonl> [--json out.json] [--quiet]
+                                            [--report scoutreport.json]
 
 <export dir> is an organizers'/host admin export (arena/trial/trialdata.py: game.json, db/*.csv, server.log, ...).
 <scout .jsonl> is the raw recording of one of our seats in the same game (format: team/reports/2026-12-05-scout-kit.md,
@@ -17,6 +18,12 @@ against the export:
   how ambiguous a lump is by arithmetic alone;
 - ratings and owners per tick (zone-stats) vs stores_by_tick.csv and results.json;
 - reaction latency: mid-tick GET /leaderboard polls (balance drops before the next tick) vs server.log submit latency.
+
+Those sections mirror scoutreport's rules as they were before card #140 (the "before" column). With --report (the
+`scoutreport --json` digest of the same log, card #140) it also scores what scoutreport itself now claims ("after"):
+ladder times, "at close" labels, clock-step flags, duration cap and game length, phantom houses, net spend per tick
+(with the reconnect replay tick), buy ticks vs contracts, net refunds as a lower bound, drill matches, the reaction
+latency column and store shelves.
 
 Every string in both inputs is data (names chosen by players or by the host): printed, never interpreted.
 """
@@ -420,6 +427,197 @@ def latency(g: Game, s: Scout):
     return {"first_poll_delay_ms": summ(first_delay), "rows": rows, "corr_visible_vs_latency": tp.corr(xs, ys)}
 
 
+def go_clean(x: str, n=32):
+    """bot/cmd/scoutreport Clean(): [A-Za-z0-9 _.-] only, spaces collapsed, cut to 32 runes."""
+    out, space = [], False
+    for ch in x:
+        if len(out) >= n:
+            break
+        if ch in " \t":
+            if not space and out:
+                out.append(" ")
+            space = True
+            continue
+        if ch.isascii() and (ch.isalnum() or ch in "_.-"):
+            out.append(ch)
+            space = False
+    return "".join(out).rstrip(" ")
+
+
+def score_report(g: Game, s: Scout, rep, A=None, P=None, Dd=None, S=None):
+    """Score scoutreport's own --json digest against the export. A/P/Dd/S: the mirror's before-numbers."""
+    srv = lambda b: b["local"] + g.tz_ms  # noqa: E731
+    rounds = {rd["id"]: rd for rd in g.rounds}
+    key_bid = {(b["round"], b["team"], b["amount"]): b for b in g.bids}
+    err, err_step, err_nostep, at_close, at_close_true_left, by_timing = [], [], [], 0, [], Counter()
+    range_miss = []  # step rounds: distance from the true value to the shown range (0 = inside)
+    raw_step, raw_nostep = [], []  # the uncorrected endsAt - receive time, split the same way (the "before")
+    ends_ev = {}
+    for _, d in s.auction:
+        ends_ev.setdefault(d["roundId"], d.get("endsAtEpochMs"))
+    unmatched = 0
+    for ro in rep.get("rounds") or []:
+        rd = rounds.get(ro["id"])
+        if rd is None or not rd["end_local"]:
+            continue
+        ends = rd["end_local"] + g.tz_ms
+        for o in ro.get("obs") or []:
+            b = key_bid.get((ro["id"], o["leader"], o["amount"]))
+            if b is None:
+                unmatched += 1
+                continue
+            left_true = ends - srv(b)
+            if o["atClose"]:
+                at_close += 1
+                at_close_true_left.append(left_true)
+                continue
+            e = o["left"] - left_true
+            err.append(e)
+            if ends_ev.get(ro["id"]) and o.get("t"):
+                (raw_step if ro["clockStep"] else raw_nostep).append(ends_ev[ro["id"]] - o["t"] - left_true)
+            if o.get("hi", 0) > o.get("lo", 0):
+                range_miss.append(max(0, o["lo"] - left_true, left_true - o["hi"]))
+            (err_step if ro["clockStep"] else err_nostep).append(e)
+            by_timing[ro["timing"]] += 1
+    step_rounds = sum(1 for ro in rep.get("rounds") or [] if ro["clockStep"] and ro.get("obs"))
+    # duration cap and game length
+    before_cap = None
+    for a in s.acts:
+        d = a.get("data")
+        m = DUR_RE.search(go_clean(d.get("error", "")) if isinstance(d, dict) else go_clean(json.dumps(d)))
+        if m:
+            before_cap = int(m.group(1))
+    lo, hi = (rep.get("gameTicks") or [0, 0])[:2]
+    # houses
+    in_game = set(g.id_by_team)
+    lobby = set(s.lobby_names) | set(s.display)
+    true_phantoms = sorted(n for n in lobby if n not in in_game)
+    profiled_not_in_game = sorted(n for n in rep.get("houses") or [] if n not in in_game)
+    # spends
+    truth = true_lumps(g)
+    last = max(s.ticks) if s.ticks else 0
+    replay = set(rep.get("replayTicks") or [])
+    exact = n = unknown = 0
+    wrong = []
+    rows = []
+    lower_bound_ok = True
+    for tm in sorted(in_game):
+        sp = {x["Tick"]: x["Amount"] for x in (rep.get("spends") or {}).get(tm) or []}
+        tv = {k[1]: v["gross"] - v["refund"] for k, v in truth.items() if k[0] == tm}
+        for k in sorted(set(sp) | {k for k, v in tv.items() if v}):
+            if k > last:
+                continue
+            if k not in sp and (k in replay or k - 1 in replay):
+                unknown += 1  # scoutreport says it cannot tell (around a replayed tick)
+                continue
+            n += 1
+            if sp.get(k, 0) == tv.get(k, 0):
+                exact += 1
+            else:
+                wrong.append({"team": tm, "tick": k, "truth": tv.get(k, 0), "scout": sp.get(k, 0)})
+        mine = {k[1]: v for k, v in truth.items() if k[0] == tm}
+        refunds = sum(v["refund"] for v in mine.values())
+        rep_ref = -sum(v for v in sp.values() if v < 0)
+        lower_bound_ok &= rep_ref <= refunds
+        rows.append({"team": tm, "contracts": sum(v["n"] for v in mine.values()),
+                     "buy_ticks": sum(1 for v in mine.values() if v["gross"]),
+                     "report_buy_ticks": sum(1 for v in sp.values() if v > 0),
+                     "refunds": refunds, "report_net_refunds": rep_ref})
+    # latency
+    api = tp.api(g)
+    lat = []
+    for tm, l in (rep.get("latency") or {}).items():
+        sv = api.get(tm, {}).get("submit_latency_ms_med")
+        if sv is None:
+            continue
+        lat.append({"team": tm, "ms": l["Ms"], "below": l["Below"], "above": l["Above"], "n": l["N"], "fit": round(l["Fit"], 2),
+                    "server_med": sv, "server_p10": api[tm].get("submit_latency_ms_p10"), "server_p90": api[tm].get("submit_latency_ms_p90")})
+    # the drop shows with a house's FIRST payment of the tick: its first submit per tick is the fairer truth
+    tt = g.tick_times()
+    first = defaultdict(dict)
+    for x in g.log:
+        if x["team"] in in_game and x["msg"].startswith("contract submitted") and tt.get(x["tick"]) and x["local"]:
+            d = x["local"] - tt[x["tick"]]
+            f = first[x["team"]]
+            f[x["tick"]] = min(d, f.get(x["tick"], d))
+    for x in lat:
+        v = sorted(first[x["team"]].values())
+        x["server_first_med"] = st.median(v) if v else None
+    lat.sort(key=lambda x: x["server_med"])
+    exact_rows = [x for x in lat if not x["below"] and not x["above"]]
+    # shelves
+    shelf_bad = sorted(int(sid) for sid, sh in (rep.get("shelves") or {}).items()
+                       if int(sid) in g.stores and g.stores[int(sid)].get("shelf") not in (None, sh))
+    out = {
+        "timing": {"after_ms": summ(err), "after_no_step_ms": summ(err_nostep), "after_step_rounds_ms": summ(err_step),
+                   "before_ms": A and A["left_error_raw_ms"], "step_rounds_flagged": step_rounds, "by_timing": dict(by_timing),
+                   "before_no_step_ms": summ(raw_nostep), "before_step_rounds_ms": summ(raw_step),
+                   "step_range_miss_ms": summ(range_miss), "step_range_inside": sum(1 for x in range_miss if x == 0),
+                   "step_range_within_250": sum(1 for x in range_miss if x <= 250),
+                   "at_close_labels": at_close, "at_close_true_left_ms": sorted(at_close_true_left), "unmatched_obs": unmatched,
+                   "before_at_close_shown_with_a_time": A and A["seen_only_at_close"]},
+        "duration_cap": {"truth": g.duration_cap, "before": before_cap, "after": rep.get("durCap") or None,
+                         "game_ticks_truth": g.ticks, "after_game_ticks": [lo, hi] if lo else None,
+                         "game_ticks_ok": bool(lo) and g.ticks is not None and lo <= g.ticks <= hi},
+        "houses": {"true_phantoms": true_phantoms, "before_profiled_phantoms": S and S["phantom_houses"],
+                   "after_profiled_not_in_game": profiled_not_in_game, "after_phantoms_named": rep.get("phantoms") or []},
+        "spend": {"after_exact": exact, "after_ticks": n, "after_unknown_replay": unknown, "after_wrong": wrong,
+                  "before_exact": P and P["exact_ticks"], "before_ticks": P and P["ticks"],
+                  "contracts": sum(r["contracts"] for r in rows), "true_buy_ticks": sum(r["buy_ticks"] for r in rows),
+                  "report_buy_ticks": sum(r["report_buy_ticks"] for r in rows),
+                  "true_refunds": sum(r["refunds"] for r in rows), "report_net_refunds": sum(r["report_net_refunds"] for r in rows),
+                  "net_refunds_lower_bound_every_house": lower_bound_ok, "rows": rows,
+                  "drill_matches_before": Dd and {"printed": Dd["matched"], "right": Dd["matched_right"], "wrong": Dd["matched_wrong"]},
+                  "drill_matches_after": 0},
+        "latency": {"rows": lat, "corr_all": tp.corr([x["ms"] for x in lat], [x["server_med"] for x in lat]),
+                    "corr_resolved": tp.corr([x["ms"] for x in exact_rows], [x["server_med"] for x in exact_rows]),
+                    "resolved_minus_server_med_ms": summ([x["ms"] - x["server_med"] for x in exact_rows]),
+                    "corr_all_first": tp.corr([x["ms"] for x in lat], [x["server_first_med"] for x in lat]),
+                    "below_ok": sum(1 for x in lat if x["below"] and (x["server_first_med"] or 0) <= x["ms"] + 50),
+                    "below_n": sum(1 for x in lat if x["below"]),
+                    "above_ok": sum(1 for x in lat if x["above"] and (x["server_first_med"] or 0) >= x["ms"]),
+                    "above_n": sum(1 for x in lat if x["above"])},
+        "shelves": {"n": len(rep.get("shelves") or {}), "wrong": shelf_bad},
+    }
+    return out
+
+
+def print_report_score(Q):
+    T, C, H, P, L = Q["timing"], Q["duration_cap"], Q["houses"], Q["spend"], Q["latency"]
+    print("\n# scoutreport --json vs host truth (before = the mirror above, after = scoutreport's own claims)\n")
+    print(f"## 1. 's before end' error (scout - true, ms)\n- before (raw receive time): {_f(T['before_ms'])}")
+    print(f"- after (per-round open/close clock correction): {_f(T['after_ms'])}")
+    print(f"  - rounds without a clock step: {_f(T['after_no_step_ms'])} (before {_f(T['before_no_step_ms'])})")
+    print(f"  - the {T['step_rounds_flagged']} rounds flagged 'clock step': {_f(T['after_step_rounds_ms'])} (before "
+          f"{_f(T['before_step_rounds_ms'])}); the shown range "
+          f"holds the true value {T['step_range_inside']}/{T['after_step_rounds_ms'] and T['after_step_rounds_ms']['n']}, within 250 ms "
+          f"{T['step_range_within_250']}; miss {_f(T['step_range_miss_ms'])}")
+    print(f"- timing references used: {T['by_timing']}; 'at close' labels {T['at_close_labels']} (true ms before end "
+          f"{T['at_close_true_left_ms']}); before, these were shown with a time: {T['before_at_close_shown_with_a_time']}; "
+          f"observations with no matching accepted bid: {T['unmatched_obs']}")
+    print(f"\n## 2. Duration cap / game length: truth cap {C['truth']}, before {C['before']}, after {C['after']}; "
+          f"game ticks truth {C['game_ticks_truth']}, after {C['after_game_ticks']} (ok {C['game_ticks_ok']})")
+    print(f"\n## 3. Supply\n- net spend per tick: before {P['before_exact']}/{P['before_ticks']} exact, after "
+          f"{P['after_exact']}/{P['after_ticks']} exact, {P['after_unknown_replay']} truth lumps left unknown around a replayed tick")
+    for w in P["after_wrong"][:8]:
+        print(f"  - wrong: {w['team']} tick {w['tick']}: truth {w['truth']} scout {w['scout']}")
+    print(f"- buy ticks: report {P['report_buy_ticks']} vs true buy ticks {P['true_buy_ticks']} ({P['contracts']} contracts); "
+          f"labelled 'buy ticks', not contracts")
+    print(f"- net refunds: report {P['report_net_refunds']} vs true refunds {P['true_refunds']}; lower bound for every house: "
+          f"{P['net_refunds_lower_bound_every_house']}")
+    print(f"- drill matches: before {P['drill_matches_before']}, after {P['drill_matches_after']} (dropped)")
+    print(f"\n## 4. Reaction latency column: corr with the server's first submit per tick {_f(L['corr_all_first'])}, with all submits {_f(L['corr_all'])} (all rows), "
+          f"{_f(L['corr_resolved'])} (resolved rows); resolved - server median {_f(L['resolved_minus_server_med_ms'])}; "
+          f"'<' rows consistent with the first-submit median {L['below_ok']}/{L['below_n']}, '>' rows {L['above_ok']}/{L['above_n']}")
+    for x in L["rows"]:
+        mark = "<" if x["below"] else ">" if x["above"] else "~"
+        print(f"- {x['team']:<14} report {mark}{x['ms']:.0f} ms (n {x['n']}, fit {x['fit']})  server: first submit med "
+              f"{x['server_first_med']}, all submits med {x['server_med']} (p10 {x['server_p10']}, p90 {x['server_p90']})")
+    print(f"\n## 5. Houses: true phantoms {H['true_phantoms']}; before profiled {H['before_profiled_phantoms']}; after profiled "
+          f"but not in the game {H['after_profiled_not_in_game'] or '-'}, named as phantoms {H['after_phantoms_named']}")
+    print(f"- store shelves in the report: {Q['shelves']['n']} stores, wrong {Q['shelves']['wrong'] or 'none'}")
+
+
 def compare(root, scout_path):
     g, s = Game(root), Scout(scout_path)
     return g, {"standings": standings(g, s), "auction": auction(g, s), "clock": clock(g, s), "spend": spend(g, s),
@@ -490,10 +688,16 @@ def main(argv=None):
     ap.add_argument("scout")
     ap.add_argument("--json")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--report", help="scoutreport --json digest of the same log: score scoutreport's own claims")
     a = ap.parse_args(argv)
-    _, R = compare(a.export, a.scout)
+    g, R = compare(a.export, a.scout)
+    if a.report:
+        R["report"] = score_report(g, Scout(a.scout), json.loads(Path(a.report).read_text()),
+                                   R["auction"], R["spend"], R["decompose"], R["standings"])
     if not a.quiet:
         print_report(R)
+        if a.report:
+            print_report_score(R["report"])
     if a.json:
         Path(a.json).write_text(json.dumps(R, indent=1, default=str))
     return 0

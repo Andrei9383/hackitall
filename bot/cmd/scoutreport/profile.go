@@ -29,7 +29,7 @@ type Room struct {
 	MaxStores  int
 	Reconnects int
 	Visible    struct{ Prices, Revenue, Suppliers, Queued, Inventory bool }
-	DurCap     int       // from our own refused contract, 0 = unknown
+	DurCap     int       // from our own refused contract (parsed from the raw payload), 0 = unknown
 	R          readsInfo // optional player reads: flags, outcomes, map, supplier links (reads.go)
 
 	Stores    map[int64]*StoreInfo
@@ -43,6 +43,19 @@ type Room struct {
 	SupSnaps  []SupSnap
 	Lobby     map[string]bool // last LOBBY snapshot: connected or not
 	Actions   []Action
+
+	InGame   map[string]bool // houses in a PLAYING/FINISHED tick event's leaderboard
+	Phantoms []string        // houses the lobby listed that never appeared in the game (sorted)
+	Replay   map[int64]bool  // ticks whose only tick event was the snapshot sent on a stream (re)connect
+	TickT    map[int64]int64 // receive time of each tick's (non-replay) tick event
+	Polls    []Poll          // GET /leaderboard during PLAYING
+	Lat      map[string]*Latency
+}
+
+// Poll is one GET /leaderboard reply during PLAYING: Mid is the middle of the request (send + round trip / 2).
+type Poll struct {
+	Sent, Mid int64
+	Bal       map[string]int64
 }
 
 type StoreInfo struct {
@@ -86,14 +99,21 @@ type RoundObs struct {
 	Winner   string
 	Price    int64 // known for HIGH_BIDDER
 	ClosedAt int64
+
+	OpenT, OpenEnds int64  // receive time and endsAt of the round's opening event (0 = not seen: joined late)
+	Timing          string // how Obs[].Left was corrected for the server clock: open+close, open, close, none
+	ClockStep       int64  // ms the server clock jumped inside this round beyond its usual drift (0 = none seen)
 }
 
 // BidObs is one observed high bid: the server shows the high bid and its leader, sampled on its auction poll.
 type BidObs struct {
-	T, Left int64 // receive time; ms before the round's end
+	T, Left int64 // receive time; ms before the round's end on the server's clock (fixTiming)
+	Ends    int64 // the round's endsAt in this event (server clock)
 	Amount  int64
 	Leader  string
 	Raise   int64 // over the previous observed high (0 for the first)
+	AtClose bool  // first shown by the CLOSED event: placed within the last poll, no usable receive time
+	Lo, Hi  int64 // in a round with a clock step: Left if the step came after the bid / before it (Lo <= Hi)
 }
 
 // Team is one rival (or us) over the game.
@@ -110,12 +130,12 @@ type Team struct {
 	StoresAt map[int64]bool
 }
 
-// Spend is a cash drop not explained by revenue between two consecutive ticks: prepaid contracts (or a refund
-// when negative). Matches are listed-price decompositions against drills whose used capacity rose.
+// Spend is the net cash a house paid out between two consecutive ticks that revenue does not explain: prepaid
+// contracts minus cancellation refunds in that tick. Positive = a buy tick (one or more contracts, possibly with a
+// refund hidden inside), negative = a net refund tick. The per-tick net is exact; the split is not.
 type Spend struct {
-	Tick    int64
-	Amount  int64
-	Matches []string
+	Tick   int64
+	Amount int64
 }
 
 // Action is one of our writes.
@@ -131,7 +151,36 @@ type Action struct {
 
 var storePath = regexp.MustCompile(`^/stores/(\d+)$`)
 var simplePath = regexp.MustCompile(`^/[a-z/-]+(/\d+)?(/pricing)?$`)
-var durLimit = regexp.MustCompile(`(?i)limit of (\d+) ticks`)
+var durLimit = regexp.MustCompile(`(?i)limit of (\d{1,7}) ticks`)
+
+// durCapRaw reads the contract duration cap from the refusal of one of our own over-long contracts ("... must not
+// exceed the limit of 50 ticks"). It runs on the RAW records, before Clean() cuts the message to MaxText runes
+// (which drops the number); only the parsed, bounded integer leaves this function.
+func durCapRaw(recs []scoutlog.Record) int {
+	cap := 0
+	for _, rec := range recs {
+		if rec.Kind != "act" {
+			continue
+		}
+		for _, s := range []string{string(rec.Data), rec.Err} {
+			if m := durLimit.FindStringSubmatch(s); m != nil {
+				if n, err := strconv.Atoi(m[1]); err == nil && n >= 1 && n <= 1_000_000 {
+					cap = n
+				}
+			}
+		}
+	}
+	return cap
+}
+
+// GameTicks is the game length the duration cap implies: cap = floor(playingTicks x 0.1) (the engine's default
+// maxContractDurationFraction), so playingTicks is in [cap x 10, cap x 10 + 9]. ok is false when the cap is unknown.
+func (r *Room) GameTicks() (lo, hi int, ok bool) {
+	if r.DurCap <= 0 {
+		return 0, 0, false
+	}
+	return r.DurCap * 10, r.DurCap*10 + 9, true
+}
 
 func (r *Room) addOurs(name string) {
 	if name == "" {
@@ -146,7 +195,7 @@ func (r *Room) addOurs(name string) {
 func newRoom() *Room {
 	return &Room{Ours: map[string]bool{}, Stores: map[int64]*StoreInfo{}, storeByNm: map[string]int64{}, ZoneName: map[int64]string{},
 		Suppliers: map[int64]*SupInfo{}, roundByID: map[int64]*RoundObs{}, Teams: map[string]*Team{},
-		Lobby: map[string]bool{}}
+		Lobby: map[string]bool{}, InGame: map[string]bool{}, Replay: map[int64]bool{}, TickT: map[int64]int64{}}
 }
 
 func (r *Room) store(id int64) *StoreInfo {
@@ -177,8 +226,10 @@ func (r *Room) us(name string) bool { return name != "" && r.Ours[name] }
 
 // AnalyzeAs builds the room from (merged) records, with our houses known in advance (from Merge or --me).
 func AnalyzeAs(recs []scoutlog.Record, bad int, ours []string, logs int) *Room {
+	durCap := durCapRaw(recs) // the one read of a raw payload: only a bounded number comes out
 	recs = cleanRecords(recs) // every string in the log is untrusted: see sanitize.go
 	r := newRoom()
+	r.DurCap = durCap
 	r.Records, r.Bad, r.Logs = len(recs), bad, logs
 	for _, n := range ours {
 		r.addOurs(n)
@@ -190,6 +241,8 @@ func AnalyzeAs(recs []scoutlog.Record, bad int, ours []string, logs int) *Room {
 	phase := "LOBBY"
 	tick := int64(-1)
 	playing := false
+	reconnected := false // the next tick event is the snapshot the server sends on (re)connect, not a tick boundary
+	var connAt int64     // last stream open
 	for _, rec := range recs {
 		switch rec.Kind {
 		case "meta":
@@ -216,6 +269,7 @@ func AnalyzeAs(recs []scoutlog.Record, bad int, ours []string, logs int) *Room {
 		case "conn":
 			if rec.Event == "open" {
 				r.Reconnects++
+				reconnected, connAt = true, rec.T
 			}
 		case "sse":
 			switch rec.Event {
@@ -227,16 +281,30 @@ func AnalyzeAs(recs []scoutlog.Record, bad int, ours []string, logs int) *Room {
 				if t.Phase != "" {
 					phase = t.Phase
 				}
+				replay := reconnected && rec.T-connAt < 1500 // the connect snapshot arrives within ms of the open
+				reconnected = false
 				if phase == "PLAYING" || phase == "FINISHED" {
 					if !playing && phase == "PLAYING" {
 						playing = true
 					}
 					tick = t.Tick
+					seen := r.hasTick(t.Tick)
 					r.addTick(t.Tick)
+					if seen {
+						continue // a replay of a tick we have (reconnect, or another seat's copy): keep the first
+					}
+					if replay {
+						// Sent on connect, mid-tick: revenue is the tick's, but the balances already include the
+						// contracts signed since the tick, so it cannot anchor a spend.
+						r.Replay[t.Tick] = true
+					} else {
+						r.TickT[t.Tick] = rec.T
+					}
 					for _, s := range t.Leaderboard {
 						tm := r.team(s.TeamName)
 						tm.Score[t.Tick], tm.Balance[t.Tick], tm.Revenue[t.Tick] = s.Score, s.Balance, s.TotalRevenue
 						tm.Class = s.Classification
+						r.InGame[s.TeamName] = true
 					}
 				}
 			case "auction":
@@ -247,7 +315,9 @@ func AnalyzeAs(recs []scoutlog.Record, bad int, ours []string, logs int) *Room {
 				if phase == "LOBBY" {
 					phase = "AUCTION"
 				}
-				r.onAuction(rec.T, a)
+				// An event within 1.5 s of a stream open may be the connect snapshot of a round already running:
+				// it cannot date the round's opening.
+				r.onAuction(rec.T, a, connAt > 0 && rec.T-connAt < 1500)
 			case "zone-stats":
 				var z scoutlog.ZoneStats
 				if json.Unmarshal(rec.Data, &z) != nil {
@@ -285,9 +355,6 @@ func AnalyzeAs(recs []scoutlog.Record, bad int, ours []string, logs int) *Room {
 				a.Resp = rec.Err
 			}
 			r.Actions = append(r.Actions, a)
-			if m := durLimit.FindStringSubmatch(string(rec.Data)); m != nil {
-				r.DurCap, _ = strconv.Atoi(m[1])
-			}
 		}
 	}
 	var ms []string
@@ -300,10 +367,126 @@ func AnalyzeAs(recs []scoutlog.Record, bad int, ours []string, logs int) *Room {
 	sort.Strings(ms)
 	r.Mode = strings.Join(ms, ", ")
 	r.zonesFromRounds()
+	r.fixTiming()
+	r.findPhantoms()
 	for _, t := range r.Teams {
 		t.Spends = r.inferSpends(t)
 	}
+	r.Lat = r.latencies()
 	return r
+}
+
+// findPhantoms: houses registered in the lobby (lobby snapshots, display names, pre-game /leaderboard) that
+// never appear in a tick event of the game and never led a bid. Only decided once PLAYING ticks were seen.
+func (r *Room) findPhantoms() {
+	if len(r.Ticks) == 0 || len(r.InGame) == 0 {
+		return
+	}
+	led := map[string]bool{}
+	for _, ro := range r.Rounds {
+		for _, o := range ro.Obs {
+			led[o.Leader] = true
+		}
+	}
+	for n := range r.Teams {
+		if !r.InGame[n] && !led[n] && !r.us(n) {
+			r.Phantoms = append(r.Phantoms, n)
+		}
+	}
+	sort.Strings(r.Phantoms)
+}
+
+func (r *Room) phantom(name string) bool {
+	for _, p := range r.Phantoms {
+		if p == name {
+			return true
+		}
+	}
+	return false
+}
+
+// fixTiming turns each observed bid's receive time into ms before the round's end on the server's clock.
+// endsAt is the server's clock, our receive times are ours, and the two drift apart (a host's clock was seen
+// gaining 4.5 % and stepping back 1.4 s every ~31 s). Each round carries two references to the offset between
+// them: the opening event (sent the moment the round opens, endsAt - roundSec) and the CLOSED event (sent at the
+// first auction poll after endsAt). The offset at a bid is interpolated between the two by receive time; with one
+// reference it is that one; with none (round length unknown, round opened before we connected, log cut) the raw
+// endsAt - receive time is kept. A round whose offset moved between the references by more than 500 ms beyond
+// the median drift had a clock step inside it: its times are uncertain by up to the step (ClockStep), and each bid
+// also gets the two candidates (step after the bid: the opening offset plus the usual drift; step before it: the
+// closing offset minus the drift still to come) as a range.
+func (r *Room) fixTiming() {
+	D := int64(r.RoundSec) * 1000
+	type ref struct {
+		offO, offC int64
+		hasO, hasC bool
+	}
+	refs := make([]ref, len(r.Rounds))
+	var drift []float64
+	for i, ro := range r.Rounds {
+		f := &refs[i]
+		if D > 0 && ro.OpenT > 0 && ro.OpenEnds > 0 {
+			f.offO, f.hasO = ro.OpenEnds-D-ro.OpenT, true
+		}
+		if ro.Closed && ro.ClosedAt > 0 && ro.EndsAt > 0 {
+			f.offC, f.hasC = ro.EndsAt-ro.ClosedAt, true
+		}
+		if f.hasO && f.hasC && (f.offC-f.offO > D/2 || f.offO-f.offC > D/2) {
+			f.hasO = false // the two disagree by more than any clock step: the opening reference is the fragile one
+		}
+		if f.hasO && f.hasC {
+			drift = append(drift, float64(f.offC-f.offO))
+		}
+	}
+	med := median(drift)
+	for i, ro := range r.Rounds {
+		f := refs[i]
+		switch {
+		case f.hasO && f.hasC:
+			ro.Timing = "open+close"
+			if d := float64(f.offC-f.offO) - med; !math.IsNaN(med) && math.Abs(d) > 500 {
+				ro.ClockStep = int64(math.Round(d))
+			}
+		case f.hasO:
+			ro.Timing = "open"
+		case f.hasC:
+			ro.Timing = "close"
+		default:
+			ro.Timing = "none"
+		}
+		poll := r.PollMs
+		if poll <= 0 {
+			poll = 250
+		}
+		for j := range ro.Obs {
+			o := &ro.Obs[j]
+			if o.AtClose {
+				o.Left = poll / 2 // placed after the last OPEN poll: somewhere in the last poll interval
+				continue
+			}
+			off := int64(0)
+			switch ro.Timing {
+			case "open+close":
+				off = f.offO
+				span := ro.ClosedAt - ro.OpenT
+				if span > 0 {
+					off += (f.offC - f.offO) * (o.T - ro.OpenT) / span
+				}
+				if ro.ClockStep != 0 && span > 0 {
+					m := int64(med)
+					pre := f.offO + m*(o.T-ro.OpenT)/span
+					post := f.offC - m*(ro.ClosedAt-o.T)/span
+					a, b := max(0, o.Ends-(o.T+pre)), max(0, o.Ends-(o.T+post))
+					o.Lo, o.Hi = min(a, b), max(a, b)
+				}
+			case "open":
+				off = f.offO
+			case "close":
+				off = f.offC
+			}
+			o.Left = max(0, o.Ends-(o.T+off))
+		}
+	}
 }
 
 // zonesFromRounds: older servers send /game/state zones without storeIds, and zone-stats may not list every
@@ -319,6 +502,9 @@ func (r *Room) zonesFromRounds() {
 			continue
 		}
 		s := r.store(id)
+		if s.Shelf == 0 { // before the zones check: a store whose zones are known still needs its shelf
+			s.Shelf = ro.Shelf
+		}
 		if len(s.Zones) > 0 {
 			continue
 		}
@@ -326,9 +512,6 @@ func (r *Room) zonesFromRounds() {
 			if zid, ok := byName[n]; ok && !containsID(s.Zones, zid) {
 				s.Zones = append(s.Zones, zid)
 			}
-		}
-		if s.Shelf == 0 {
-			s.Shelf = ro.Shelf
 		}
 	}
 }
@@ -350,6 +533,11 @@ func compact(raw json.RawMessage) string {
 	return s
 }
 
+func (r *Room) hasTick(t int64) bool {
+	i := sort.Search(len(r.Ticks), func(i int) bool { return r.Ticks[i] >= t })
+	return i < len(r.Ticks) && r.Ticks[i] == t
+}
+
 func (r *Room) addTick(t int64) {
 	n := len(r.Ticks)
 	if n == 0 || r.Ticks[n-1] < t {
@@ -365,12 +553,17 @@ func (r *Room) addTick(t int64) {
 	r.Ticks[i] = t
 }
 
-func (r *Room) onAuction(at int64, a scoutlog.Auction) {
+func (r *Room) onAuction(at int64, a scoutlog.Auction, nearConnect bool) {
 	ro, ok := r.roundByID[a.RoundID]
 	if !ok {
 		ro = &RoundObs{ID: a.RoundID, Index: len(r.Rounds)}
 		r.roundByID[a.RoundID] = ro
 		r.Rounds = append(r.Rounds, ro)
+		// The opening broadcast goes out in the same server step that opens the round, before any bid: it dates
+		// the round's start. A first event that already shows a bid, or a connect snapshot, does not.
+		if strings.EqualFold(a.Status, "OPEN") && a.HighBid == 0 && a.EndsAtMs > 0 && !nearConnect {
+			ro.OpenT, ro.OpenEnds = at, a.EndsAtMs
+		}
 	}
 	ro.Store, ro.Shelf, ro.Zones, ro.EndsAt = a.StoreName, a.ShelfCapacity, a.ZoneNames, a.EndsAtMs
 	if id, ok := r.storeByNm[a.StoreName]; ok && a.ShelfCapacity > 0 {
@@ -386,7 +579,8 @@ func (r *Room) onAuction(at int64, a scoutlog.Auction) {
 			if len(ro.Obs) > 0 {
 				raise = a.HighBid - prev
 			}
-			ro.Obs = append(ro.Obs, BidObs{T: at, Left: a.EndsAtMs - at, Amount: a.HighBid, Leader: a.Leader, Raise: raise})
+			ro.Obs = append(ro.Obs, BidObs{T: at, Left: a.EndsAtMs - at, Ends: a.EndsAtMs, Amount: a.HighBid, Leader: a.Leader,
+				Raise: raise, AtClose: strings.EqualFold(a.Status, "CLOSED")})
 		}
 	}
 	if strings.EqualFold(a.Status, "CLOSED") && !ro.Closed {
@@ -496,6 +690,13 @@ func (r *Room) onRest(rec scoutlog.Record, phase string, tick int64, playing boo
 		if json.Unmarshal(rec.Data, &ss) != nil {
 			return
 		}
+		if playing {
+			p := Poll{Sent: rec.T - rec.Ms, Mid: rec.T - rec.Ms/2, Bal: map[string]int64{}}
+			for _, s := range ss {
+				p.Bal[s.TeamName] = s.Balance
+			}
+			r.Polls = append(r.Polls, p)
+		}
 		for _, s := range ss {
 			t := r.team(s.TeamName)
 			if !playing {
@@ -546,72 +747,30 @@ func (r *Room) onRest(rec scoutlog.Record, phase string, tick int64, playing boo
 	}
 }
 
-// inferSpends finds the cash a team paid out between consecutive ticks that its revenue does not explain:
+// inferSpends finds the net cash a team paid out between consecutive ticks that its revenue does not explain:
 // spend = (revenue now - revenue before) - (balance now - balance before). The only other balance changes in
-// PLAYING are contract prepayments (out) and cancellation refunds (in), so a positive spend is prepaid
-// contracts. The first tick is compared with the last snapshot before PLAYING when there is one.
+// PLAYING are contract prepayments (out) and cancellation refunds (in), so the net is exact; a tick with both a
+// buy and a refund shows only their difference. The first tick is compared with the last snapshot before
+// PLAYING when there is one. A replayed tick (the snapshot sent on a reconnect, mid-tick) breaks the chain: the
+// two spends around it are unknown rather than misplaced.
 func (r *Room) inferSpends(t *Team) []Spend {
 	var out []Spend
 	prevB, prevR, prevT, have := t.PreBal, t.PreRev, int64(-1), t.PreBal >= 0
 	for _, tk := range r.Ticks {
 		b, ok := t.Balance[tk]
-		if !ok {
+		if !ok || r.Replay[tk] {
 			have = false
 			continue
 		}
 		rv := t.Revenue[tk]
 		if have && (prevT < 0 || tk == prevT+1) {
 			if s := (rv - prevR) - (b - prevB); s != 0 {
-				out = append(out, Spend{Tick: tk, Amount: s, Matches: r.decompose(s, tk)})
+				out = append(out, Spend{Tick: tk, Amount: s})
 			}
 		}
 		prevB, prevR, prevT, have = b, rv, tk, true
 	}
 	return out
-}
-
-// decompose explains a prepayment S paid by tick t as listed price x units x ticks, using drills whose used
-// capacity rose between the snapshots around t (a contract becomes ACTIVE the tick after it is signed).
-// A premium over the listed price, or two contracts in one tick, will not match: then nothing is listed.
-func (r *Room) decompose(s int64, t int64) []string {
-	if s <= 0 {
-		return nil
-	}
-	before, after := r.snapAt(t-1), r.snapAt(t+1)
-	if before == nil || after == nil {
-		return nil
-	}
-	var out []string
-	ids := make([]int64, 0, len(r.Suppliers))
-	for id := range r.Suppliers {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	for _, id := range ids {
-		sp := r.Suppliers[id]
-		jump := after.Used[id] - before.Used[id]
-		if jump <= 0 || sp.Price <= 0 {
-			continue
-		}
-		if unit := sp.Price * int64(jump); s%unit == 0 {
-			d := s / unit
-			if d >= 1 && (r.DurCap == 0 || d <= int64(r.DurCap)) {
-				out = append(out, fmt.Sprintf("%s: %d/tick x %d ticks at %d", sp.Name, jump, d, sp.Price))
-			}
-		}
-	}
-	return out
-}
-
-// snapAt is the supplier snapshot taken at tick t (the last one taken at t), nil if none.
-func (r *Room) snapAt(t int64) *SupSnap {
-	var best *SupSnap
-	for i := range r.SupSnaps {
-		if r.SupSnaps[i].Tick == t {
-			best = &r.SupSnaps[i]
-		}
-	}
-	return best
 }
 
 // ---- small stats ----
