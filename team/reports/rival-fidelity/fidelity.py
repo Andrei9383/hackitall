@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import socket
 import subprocess
@@ -27,7 +28,8 @@ import toolchain  # noqa: E402
 import arena  # noqa: E402
 
 toolchain.server_jar = lambda: Path("/stage/game-server.jar")
-toolchain.java = lambda: Path("/usr/bin/java")
+# sandbox.sh binds the toolchain's JDK (toolchain.java_home()) read-only at /jdk and names its java here.
+toolchain.java = lambda: Path(os.environ.get("FIDELITY_JAVA") or "/usr/bin/java")
 
 
 def probe_offline() -> list[str]:

@@ -81,6 +81,9 @@ See the package comment of bot/internal/zoo/rayman/rayman.go. In short:
   stages the jar, the bots and the maps into a loopback-only sandbox. Before every match a probe checks that TCP
   to 1.1.1.1:443, 8.8.8.8:53 and 140.82.112.3:443, a UDP DNS query and getaddrinfo all fail. If any of them
   succeeds, the match does not run.
+- Limit: in `match` the untrusted rival shares the sandbox, /out and 127.0.0.1 with the game server, and
+  arena.py's local ADMIN_SECRET is readable there, so a malicious rival could tamper with that local match and
+  its logs (not with the host or the network).
 - Starting the match was refused by this session's permission policy, so the fidelity table is still to do. The
   command is in fidelity.py's docstring. Planned:
   - 3 original houses, 3 `rayman` houses and the zoo field;

@@ -109,8 +109,9 @@ type bot struct {
 	failedBidRounds   map[int64]bool
 	lastSetPrice      map[int64]int64
 	queuedSinceTick   map[int64]int64
-	durLimit          int  // learned from a refused duration (0 = none yet)
-	cutoffOff         bool // the game ran past T: end-game logic off (handlePlaying)
+	durLimit          int   // learned from a refused duration (0 = none yet)
+	lastT             int64 // the game's length last seen in Act (0 = never known); only Report reads it
+	cutoffOff         bool  // the game ran past T: end-game logic off (handlePlaying)
 
 	rep map[string]float64
 }
@@ -136,9 +137,13 @@ func (b *bot) Report() map[string]float64 {
 }
 
 // ticks is T: the game's length when the driver knows it, else the --playing-ticks value (0 = unknown).
+// Outside Act (Report) the last T seen in Act stands in for the game's; inside Act only the current obs counts.
 func (b *bot) ticks() int64 {
 	if b.o != nil && b.o.Set.PlayingTicks > 0 {
 		return int64(b.o.Set.PlayingTicks)
+	}
+	if b.o == nil && b.lastT > 0 {
+		return b.lastT
 	}
 	return int64(b.p.PlayingTicks)
 }
@@ -165,6 +170,9 @@ func (b *bot) maxDur() int {
 
 func (b *bot) Act(o *core.Obs) ([]core.Action, int64) {
 	b.o = o
+	if o.Set.PlayingTicks > 0 {
+		b.lastT = int64(o.Set.PlayingTicks)
+	}
 	b.acts = b.acts[:0]
 	b.results(o)
 	var wake int64
@@ -332,7 +340,7 @@ func (b *bot) estimateStoreLifetimeProfit(o *core.Obs, sid int64, shelfCap int) 
 
 type settings struct {
 	cooldownMs, minBid, maxBidCap, roundMs, startBal int64
-	maxStores                                         int
+	maxStores                                        int
 }
 
 func auctionSettings(o *core.Obs) settings {

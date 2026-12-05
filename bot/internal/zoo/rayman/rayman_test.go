@@ -123,3 +123,20 @@ func TestSnipeWindow(t *testing.T) {
 		t.Fatalf("cap %d", got)
 	}
 }
+
+// Report runs outside Act: it shows the game's T last seen in Act, not the --playing-ticks fallback.
+func TestReportTicksAfterAct(t *testing.T) {
+	b := newTest(t, "")
+	if r := b.Report(); r["ticks_used"] != 50 || r["max_dur"] != 5 {
+		t.Fatalf("before Act: %v", r)
+	}
+	b.Act(&core.Obs{Phase: core.Lobby, Set: core.Settings{PlayingTicks: 500}})
+	if r := b.Report(); r["ticks_used"] != 500 || r["max_dur"] != 50 {
+		t.Fatalf("after Act: %v", r)
+	}
+	// inside Act an obs without T still uses the fallback (unchanged behaviour)
+	b.o = &core.Obs{}
+	if b.ticks() != 50 {
+		t.Fatalf("inside Act: %d", b.ticks())
+	}
+}
