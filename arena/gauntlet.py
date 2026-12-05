@@ -40,6 +40,16 @@ when the two entries and binaries are the same the games are played once and the
 --jitter and --clock-skew are passed to the league (network stress for auction-timing changes; default: the
 preset's).
 
+--tick0-window (card #104) passes league --tick0-window to every room: the first tick comes 50 ms to one tick
+interval after PLAYING starts, so a house's tick-0 contracts can miss it (they then queue behind the ones that made
+it). --us-tick0 and --base-tick0 fast|classic (default classic) pick the driver of our seat in each arm: fast = the
+opening book (league --tick0-fast us), so --baseline spice --us-tick0 fast is the A/B of the opening book alone
+(on the lab: --grid us_tick0=fast,classic). fast needs --tick0-window. With the window the A/B table gets a
+"t0% us/base" column (share of games where our seat signed a contract at tick 0) and LAB_METRIC tick0_us and
+tick0_base (that share over every game and room); without --baseline the report ends with tick0_us.
+
+    python3 arena/gauntlet.py --us spice --baseline spice --us-tick0 fast --tick0-window --rooms whale
+
 House names are numbered per strategy across the whole lineup (league), so "us" is always <strategy>-1 even
 when the same strategy also plays as a rival (mirror room, or --us sniper).
 
@@ -119,7 +129,7 @@ def record(game: dict, name: str) -> dict:
     h = find_us(game, name)
     return {"game": game["game"], "map": game.get("map", ""), "score": h["score"], "rank": h.get("rank", 0),
             "dnq": h.get("stores", 0) == 0 or h.get("class") == "DNQ", "stores": h.get("storeResults") or [],
-            "replay": game.get("replay", "")}
+            "replay": game.get("replay", ""), "tick0": (h.get("telemetry") or {}).get("tick0Signs", 0)}
 
 
 def load(path: Path | str, name: str) -> dict[int, dict]:
@@ -252,6 +262,17 @@ def report(results: dict[tuple[int, str], dict[int, dict]], ticks: list[int], ro
     return lines
 
 
+def tick0_share(recs) -> float:
+    """Share of the games (records) where our seat signed a contract at tick 0."""
+    recs = list(recs)
+    return sum(1 for r in recs if r["tick0"] > 0) / max(1, len(recs))
+
+
+def tick0_metrics(results: dict[tuple[int, str], dict[int, dict]], key: str) -> dict:
+    """{key: tick-0 hit rate of our seat over every game of every (T, room)}."""
+    return {key: tick0_share(r for recs in results.values() for r in recs.values())}
+
+
 def metric_lines(m: dict) -> list[str]:
     return [f"LAB_METRIC {k}={v:.4f}" if isinstance(v, float) else f"LAB_METRIC {k}={v}" for k, v in m.items()]
 
@@ -313,7 +334,8 @@ def ab_row(us: dict[int, dict], base: dict[int, dict], base_ctl: dict[int, dict]
             "tot": tot, "tot_lo": tlo, "tot_hi": thi,
             "us_rank": su["rank"], "base_rank": sb["rank"], "us_dnq": su["dnq"], "base_dnq": sb["dnq"],
             "us_tail": sum(1 for _, d in pair(base_ctl, us) if d < TAIL),
-            "base_tail": sum(1 for _, d in pair(base_ctl, base) if d < TAIL)}
+            "base_tail": sum(1 for _, d in pair(base_ctl, base) if d < TAIL),
+            "us_t0": tick0_share(us.values()), "base_t0": tick0_share(base.values())}
 
 
 def ab_metrics(us: dict[tuple[int, str], dict[int, dict]], base: dict[tuple[int, str], dict[int, dict]]) -> dict:
@@ -345,14 +367,15 @@ def pct(x: float | None) -> str:
 
 
 def ab_report(us: dict[tuple[int, str], dict[int, dict]], base: dict[tuple[int, str], dict[int, dict]],
-              ticks: list[int], rooms: list[str]) -> list[str]:
+              ticks: list[int], rooms: list[str], tick0: bool = False) -> list[str]:
+    """tick0 (--tick0-window): a column with the tick-0 hit rate of our seat per arm, and its LAB_METRICs."""
     lines = []
     for t in ticks:
         lines.append(f"A/B T={t}: {len(us[(t, CONTROL)])} games; change = (us - baseline) / baseline, same games; "
                      f"<-25% against the baseline's control")
         lines.append(f"{'room':12s} {'us score':>10s} {'base score':>10s} {'change':>7s} {'95% interval':>17s} "
                      f"{'rank us/base':>13s} {'dnq% us/base':>13s} {'<-25% us/base':>13s} {'total':>7s} "
-                     f"{'95% total':>17s}")
+                     f"{'95% total':>17s}" + (f" {'t0% us/base':>13s}" if tick0 else ""))
         for room in [CONTROL] + rooms:
             r = ab_row(us[(t, room)], base[(t, room)], base[(t, CONTROL)])
             ci = f"[{pct(r['lo'])}, {pct(r['hi'])}]" if r["lo"] is not None else "n/a"
@@ -360,16 +383,25 @@ def ab_report(us: dict[tuple[int, str], dict[int, dict]], base: dict[tuple[int, 
             dnq = f"{100 * r['us_dnq']:.1f}/{100 * r['base_dnq']:.1f}"
             tail = f"{r['us_tail']}/{r['base_tail']}"
             tci = f"[{pct(r['tot_lo'])}, {pct(r['tot_hi'])}]" if r["tot_lo"] is not None else "n/a"
+            t0 = " {:>13s}".format(f"{100 * r['us_t0']:.1f}/{100 * r['base_t0']:.1f}") if tick0 else ""
             lines.append(f"{label(room):12s} {r['us_score']:10,.0f} {r['base_score']:10,.0f} {pct(r['mean']):>7s} "
-                         f"{ci:>17s} {rank:>13s} {dnq:>13s} {tail:>13s} {pct(r['tot']):>7s} {tci:>17s}")
+                         f"{ci:>17s} {rank:>13s} {dnq:>13s} {tail:>13s} {pct(r['tot']):>7s} {tci:>17s}{t0}")
         pp = pooled_pairs(us, base, [(t, room) for room in [CONTROL] + rooms])
         tot, lo, hi = total_interval(pp)
         tci = f"[{pct(lo)}, {pct(hi)}]" if lo is not None else "n/a"
+        t0 = ""
+        if tick0:
+            cells = [(t, room) for room in [CONTROL] + rooms]
+            su = tick0_share(r for c in cells for r in us[c].values())
+            sb = tick0_share(r for c in cells for r in base[c].values())
+            t0 = " {:>13s}".format(f"{100 * su:.1f}/{100 * sb:.1f}")
         lines.append(f"{'all rooms':12s} {sum(u for u, _ in pp) / max(1, len(pp)):10,.0f} "
                      f"{sum(b for _, b in pp) / max(1, len(pp)):10,.0f} {'':>7s} {'':>17s} {'':>13s} {'':>13s} "
-                     f"{'':>13s} {pct(tot):>7s} {tci:>17s}   (per game: sum over rooms; interval over games)")
+                     f"{'':>13s} {pct(tot):>7s} {tci:>17s}{t0}   (per game: sum over rooms; interval over games)")
         lines.append("")
     lines += metric_lines(ab_metrics(us, base))
+    if tick0:
+        lines += metric_lines({**tick0_metrics(us, "tick0_us"), **tick0_metrics(base, "tick0_base")})
     return lines
 
 
@@ -387,8 +419,10 @@ def stem(room: str, t: int) -> str:
     return re.sub(r"[^A-Za-z0-9@_.-]+", "_", label(room)) + f"-T{t}"
 
 
-def run_room(exe: Path, room: str, t: int, a, out: Path, workers: int, us: str | None = None, prefix: str = "") -> Path:
-    """Play one room with `us` (default --us) in our seat; prefix names the output files (base- for the baseline)."""
+def run_room(exe: Path, room: str, t: int, a, out: Path, workers: int, us: str | None = None, prefix: str = "",
+             tick0: str = "classic") -> Path:
+    """Play one room with `us` (default --us) in our seat; prefix names the output files (base- for the baseline);
+    tick0 is our seat's driver at the start of PLAYING (fast: the opening book, with --tick0-window)."""
     path = out / f"{prefix}{stem(room, t)}.jsonl"
     cmd = [str(exe), "--lineup", lineup(room, us or a.us), "--suite", a.suite, "--preset", a.preset, "--ticks", str(t),
            "--games", str(a.games), "--seed", str(a.seed), "--workers", str(workers), "--out", str(path)]
@@ -398,6 +432,10 @@ def run_room(exe: Path, room: str, t: int, a, out: Path, workers: int, us: str |
         cmd += ["--jitter", str(a.jitter)]
     if getattr(a, "clock_skew", None) not in (None, ""):
         cmd += ["--clock-skew", str(a.clock_skew)]
+    if getattr(a, "tick0_window", False):
+        cmd.append("--tick0-window")
+        if tick0 == "fast":
+            cmd += ["--tick0-fast", "us"]
     t0 = time.time()
     p = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
     (out / f"{prefix}{stem(room, t)}.txt").write_text(p.stdout + p.stderr)
@@ -426,10 +464,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--baseline-league-bin", help="league binary for the baseline (default: the same as --us)")
     ap.add_argument("--jitter", help="league --jitter: ms of random extra delay per message (default: the preset's)")
     ap.add_argument("--clock-skew", help="league --clock-skew: ± ms error of each house's server clock (default: the preset's)")
+    ap.add_argument("--tick0-window", nargs="?", const=True, default=False,
+                    type=lambda v: v.strip().lower() not in ("", "0", "false", "no", "off"),
+                    help="league --tick0-window in every room: the race for tick 0 (also --tick0-window 1/0, for the lab)")
+    ap.add_argument("--us-tick0", choices=["fast", "classic"], default="classic",
+                    help="our seat's driver at the start of PLAYING: fast = the opening book (league --tick0-fast us)")
+    ap.add_argument("--base-tick0", choices=["fast", "classic"], default="classic",
+                    help="the same for the baseline's seat (A/B)")
     if argv is None:  # on the lab every --grid parameter arrives as LAB_PARAM_<NAME> (as in arena/gorun.py)
         argv = sys.argv[1:] + [x for k, v in sorted(os.environ.items()) if k.startswith("LAB_PARAM_")
                                for x in (f"--{k[10:].lower().replace('_', '-')}", v)]
     a = ap.parse_args(argv)
+    if not a.tick0_window and (a.us_tick0 == "fast" or (a.baseline and a.base_tick0 == "fast")):
+        raise SystemExit("--us-tick0/--base-tick0 fast needs --tick0-window (without it every house makes tick 0)")
 
     ticks = [int(x) for x in a.ticks.split(",") if x.strip()]
     rooms = DEFAULT_ROOMS if a.rooms == "all" else [r.strip() for r in a.rooms.split(",") if r.strip()]
@@ -449,17 +496,18 @@ def main(argv: list[str] | None = None) -> int:
     tmp = None
     exe = Path(a.league_bin).resolve() if a.league_bin else None
     bexe = Path(a.baseline_league_bin).resolve() if a.baseline_league_bin else exe
-    same = bool(a.baseline) and us_entry(a.baseline)[0] == us_entry(a.us)[0] and bexe == exe
+    same = (bool(a.baseline) and us_entry(a.baseline)[0] == us_entry(a.us)[0] and bexe == exe
+            and (a.us_tick0 == a.base_tick0 or not a.tick0_window))
     if exe is None:
         exe, tmp = build_league()
         bexe = bexe or exe
     try:
-        jobs = [("", exe, a.us, room, t) for t in ticks for room in [CONTROL] + rooms]
+        jobs = [("", exe, a.us, room, t, a.us_tick0) for t in ticks for room in [CONTROL] + rooms]
         if a.baseline and not same:
-            jobs += [("base-", bexe, a.baseline, room, t) for t in ticks for room in [CONTROL] + rooms]
+            jobs += [("base-", bexe, a.baseline, room, t, a.base_tick0) for t in ticks for room in [CONTROL] + rooms]
         with concurrent.futures.ThreadPoolExecutor(par) as pool:
-            futs = {pool.submit(run_room, x, room, t, a, out, max(1, workers // par), us, pre): (pre, t, room)
-                    for pre, x, us, room, t in jobs}
+            futs = {pool.submit(run_room, x, room, t, a, out, max(1, workers // par), us, pre, d0): (pre, t, room)
+                    for pre, x, us, room, t, d0 in jobs}
             paths = {futs[f]: f.result() for f in concurrent.futures.as_completed(futs)}
     finally:
         if tmp:
@@ -467,17 +515,22 @@ def main(argv: list[str] | None = None) -> int:
     name = us_name(a.us)
     results = {(t, room): load(p, name) for (pre, t, room), p in paths.items() if not pre}
     net = "".join(f", {k} {v}" for k, v in (("jitter", a.jitter), ("clock skew", a.clock_skew)) if v not in (None, ""))
+    if a.tick0_window:
+        net += f", tick-0 window (our seat's driver: {a.us_tick0}" + (f", baseline's: {a.base_tick0})" if a.baseline else ")")
     print(f"gauntlet: us={a.us} ({name}), {a.games} games from seed {a.seed}, suite {a.suite}, preset {a.preset}, "
           f"map {'hidden' if a.map_hidden else 'visible'}{net}; paired change = (room - control) / control, "
           f"same games; total = sum room / sum control - 1\n")
     print("\n".join(report(results, ticks, rooms)))
+    if a.tick0_window and not a.baseline:
+        print(f"tick-0 hit rate of our seat: {100 * tick0_metrics(results, 'x')['x']:.1f}% of the games (every T and room)")
+        print("\n".join(metric_lines(tick0_metrics(results, "tick0_us"))))
     if a.baseline:
         bname = us_name(a.baseline)
         base = results if same else {(t, room): load(p, bname) for (pre, t, room), p in paths.items() if pre}
         print(f"\nA/B: us={a.us} ({name}) vs baseline={a.baseline} ({bname})"
               + (f", baseline league {bexe}" if bexe != exe else "")
               + ("; same entry and binary: played once" if same else "") + "\n")
-        print("\n".join(ab_report(results, base, ticks, rooms)))
+        print("\n".join(ab_report(results, base, ticks, rooms, tick0=bool(a.tick0_window))))
     print(f"\nper-room JSONL: {out}")
     return 0
 

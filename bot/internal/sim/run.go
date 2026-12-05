@@ -16,6 +16,12 @@ type House struct {
 	// ClockSkewMs: the house's estimate of the server clock (Obs.NowMs, its timers) minus the real one. The
 	// live driver estimates the server clock from 1 s HTTP Date headers: tens of ms off, differently per house.
 	ClockSkewMs int64
+	// Tick0Fast (only with Options.Tick0Window): the house's live driver opens PLAYING with the opening book: it
+	// calls its strategy for tick 0 as soon as the last round's CLOSED event arrives, after one REST round trip
+	// (the contract duration probe). false: the classic driver (after the CLOSED event a GET /leaderboard, a GET
+	// /game/state poll that sees PLAYING, the tick-0 REST refresh, then every SetPrice before any Sign: four round
+	// trips before its signs leave, and no tick-0 call at all when its poll already finds tick 1).
+	Tick0Fast bool
 }
 
 // Award presets an auction result (skips the auction): used to replay a recorded game.
@@ -39,6 +45,13 @@ type Options struct {
 	// BidLog: every round's result lists every bid attempt that reached it (RoundResult.Log): who, how much,
 	// how many ms before the deadline, and the refusal code. Off by default (it makes --out lines bigger).
 	BidLog bool
+	// Tick0Window (card #104): the race for tick 0. The engine starts its tick scheduler together with the auction
+	// poller, so the first PLAYING tick comes 50..TickIntervalMs after the last round closes (uniform here), and
+	// a house's tick-0 call needs REST round trips first (House.Tick0Fast). Contracts signed before the first tick
+	// all compete by offered price for drill capacity at tick 1; later ones queue behind contracts already ACTIVE
+	// (Telemetry.Tick0Signs counts the first kind). Off: every house always makes tick 0 (it observes PLAYING
+	// detectDelayMs after it starts and the first tick comes a full TickIntervalMs later), as before the card.
+	Tick0Window bool
 }
 
 // HouseResult is the outcome for one house.
@@ -203,6 +216,8 @@ const (
 	openDelayMinMs, openDelayMaxMs = 4, 16
 	snapDelayMinMs, snapDelayMaxMs = 1, 7
 	restMinMs, restMaxMs           = 10, 60 // server time of a REST read while 20 houses hit it at once
+	tick0MinMs                     = 50     // Options.Tick0Window: the first tick comes at least this long after PLAYING starts
+	tick0Seed                      = 0x7101c0
 )
 
 // Run plays one game and returns the result. The same inputs give the same result.
@@ -219,7 +234,7 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 		if lat < 1 {
 			lat = 1
 		}
-		hs[i] = &house{idx: i, name: h.Name, strat: h.Strategy, lat: lat, skew: h.ClockSkewMs, bidSent: -1e9}
+		hs[i] = &house{idx: i, name: h.Name, strat: h.Strategy, lat: lat, skew: h.ClockSkewMs, bidSent: -1e9, fast0: h.Tick0Fast}
 	}
 	g := newGame(m, cfg, hs)
 	rn := &runner{g: g, opt: opt}
@@ -285,6 +300,12 @@ func Run(m core.MapDef, cfg core.GameConfig, houses []House, opt Options) (*Resu
 			rn.push(event{at: rn.now + cfg.TickIntervalMs, kind: evTick})
 		case evObserve:
 			h := hs[e.h]
+			if rn.opt.Tick0Window && h.view.phase == core.Playing && e.pub.tick < h.view.tick {
+				// Never replace a newer view with an older one. Cannot happen while a house's observations stay
+				// in order (deliver): a tick-0 observation that lands after the first tick still comes before
+				// the tick-1 broadcast, which waits behind it (see startPlaying). Defensive only.
+				continue
+			}
 			h.view = e.pub
 			h.calls = 0
 			rn.callAct(h, e.why, false)
@@ -375,8 +396,76 @@ func (rn *runner) startPlaying() {
 	for _, h := range rn.g.houses {
 		h.durKnown = true
 	}
+	if rn.opt.Tick0Window {
+		rn.startPlayingWindow()
+		return
+	}
 	rn.broadcast(core.WhyTick, detectDelayMs)
 	rn.push(event{at: rn.now + g.cfg.TickIntervalMs, kind: evTick})
+}
+
+// startPlayingWindow is startPlaying's tick-0 race (Options.Tick0Window): the first tick after tick0Plan's delay,
+// and each house's tick-0 observation (one snapshot, taken now) when tick0Plan says it makes a tick-0 call. That
+// observation shares the house's ordered observation stream with the tick broadcasts, like the live driver's
+// single event loop, which is busy with the tick-0 REST reads when the tick-1 event arrives: a tick-0 call that
+// lands after the first tick still happens, with a world that says tick 0 (its signs then apply at tick 1 on the
+// server, as on the engine), and the tick-1 view follows right after it. A house without a tick-0 call keeps its
+// auction view until the tick-1 broadcast, which it acts on as usual.
+func (rn *runner) startPlayingWindow() {
+	g := rn.g
+	lat := make([]int64, len(g.houses))
+	fast := make([]bool, len(g.houses))
+	for i, h := range g.houses {
+		lat[i], fast[i] = h.lat, h.fast0
+	}
+	w, obs := tick0Plan(rn.opt.Seed, g.cfg.TickIntervalMs, lat, fast)
+	snap := rn.snapshot()
+	for i, h := range g.houses {
+		if obs[i] >= 0 {
+			rn.push(event{at: rn.deliver(&h.obsAt, rn.now+obs[i]), kind: evObserve, h: h.idx, why: core.WhyTick, pub: snap})
+		}
+	}
+	if rn.au != nil {
+		rn.au.dirty = false
+	}
+	rn.push(event{at: rn.now + w, kind: evTick})
+}
+
+// tick0Plan draws one game's race for tick 0 (Options.Tick0Window), in ms after PLAYING starts (= the auction
+// poll that closed the last round): w, when the first tick comes, uniform in [tick0MinMs, tickMs] (the engine's
+// tick scheduler runs since the auction started, not since PLAYING), and when each house's tick-0 observation
+// reaches it, -1 for none. A REST round trip takes 2 x latency + restMinMs..restMaxMs of server time.
+//   - fast (the opening book): the CLOSED event of the last round (latency), one round trip (the duration probe).
+//   - classic: the CLOSED event, a GET /leaderboard and a GET /game/state poll; when the server reads that poll at
+//     or after the first tick (its answer arrives one latency later), the house sees PLAYING at tick >= 1 and makes
+//     no tick-0 call. Else two more round trips (the tick-0 refresh, and the SetPrice actions the worker sends
+//     before any Sign, folded in so its signs leave when they do on the live driver).
+//
+// Every draw comes from its own source (seed ^ tick0Seed), so the game's other random streams do not move, and
+// four round trips are drawn per house whatever its driver, so one house switching driver leaves w and every
+// other house's times unchanged (paired A/B arms).
+func tick0Plan(seed, tickMs int64, lat []int64, fast []bool) (w int64, obs []int64) {
+	src := rand.New(rand.NewSource(seed ^ tick0Seed))
+	w = tickMs
+	if tickMs > tick0MinMs {
+		w = tick0MinMs + src.Int63n(tickMs-tick0MinMs+1)
+	}
+	obs = make([]int64, len(lat))
+	for i, l := range lat {
+		var trip [4]int64
+		for k := range trip {
+			trip[k] = 2*l + restMinMs + src.Int63n(restMaxMs-restMinMs+1)
+		}
+		switch poll := l + trip[0] + trip[1]; {
+		case fast[i]:
+			obs[i] = l + trip[0]
+		case poll-l >= w: // the server read the poll at the first tick or later
+			obs[i] = -1
+		default:
+			obs[i] = poll + trip[2] + trip[3]
+		}
+	}
+	return w, obs
 }
 
 func (rn *runner) broadcast(why core.Why, extraDelay int64) {

@@ -93,6 +93,10 @@ type Telemetry struct {
 	Rejected        int64   `json:"rejected"`        // refused actions
 	Panics          int64   `json:"panics"`
 	FinalRating     float64 `json:"finalRating"` // mean rating of owned stores at the end
+	// Tick0Signs: contracts signed while PLAYING was at tick 0, before the first tick: they all compete by offered
+	// price for drill capacity at tick 1, while later ones queue behind contracts already ACTIVE (card #104).
+	// A house "made tick 0" when this is > 0 (with Options.Tick0Window it may not).
+	Tick0Signs int64 `json:"tick0Signs"`
 }
 
 type house struct {
@@ -111,6 +115,7 @@ type house struct {
 	lastBid  int64 // server time of the last bid attempt
 	total    int   // contracts ever submitted
 	durKnown bool
+	fast0    bool // House.Tick0Fast
 	tel      Telemetry
 
 	// driver side
@@ -565,6 +570,9 @@ func (g *game) apply(h *house, a core.Action, now int64, au *auction) core.Resul
 			submit: g.tick, start: -1, end: g.tick + int64(a.Dur), status: cQueued, tag: a.Tag}
 		g.nextID++
 		g.contracts = append(g.contracts, c)
+		if g.tick == 0 {
+			h.tel.Tick0Signs++
+		}
 		r.OK, r.ContractID = true, c.id
 		return r
 
