@@ -166,6 +166,38 @@ func trialRooms() []*Room {
 	return out
 }
 
+// trialfieldRooms: card #132's fixed fields of trial-server imitations (bot/maps/trialrooms.go, the rooms of league
+// --room trialfield-*): g2, g2-bench, g3, g3-bench and sunday, equal weights. League's trialfield-sunday plays its
+// three suites (trial, finals40, triallike) in turn; here it is three rooms of a third of the weight each, so each
+// suite gets the same share whatever its number of maps.
+func trialfieldRooms() []*Room {
+	var out []*Room
+	for _, tr := range maps.TrialRooms() {
+		w := 1.0
+		switch {
+		case tr.Name == "trialfield-sunday":
+			continue // = the three trialfield-sunday-<suite> rooms below
+		case strings.HasPrefix(tr.Name, "trialfield-sunday-"):
+			w = 1.0 / 3
+		}
+		out = append(out, trialfieldRoom(tr, w))
+	}
+	return out
+}
+
+// trialfieldRoom is a trialfield room as a tune Room: the 19-house field as the lineup, its suites, its settings
+// (the finals preset, or every setting of the trial game but the length, which Ticks gives so that --max-ticks caps it).
+func trialfieldRoom(tr maps.TrialRoom, weight float64) *Room {
+	r := &Room{Name: tr.Name, Lineup: tr.Lineup(), Weight: weight, Suite: strings.Join(tr.Suites, ","),
+		Ticks: []int{tr.Config.PlayingTicks}, HideTicks: tr.HideTicks, Visible: tr.MapVisible, Preset: tr.Preset}
+	if tr.Preset == "" {
+		b, _ := json.Marshal(tr.Config)
+		_ = json.Unmarshal(b, &r.Config)
+		delete(r.Config, "playingTicks")
+	}
+	return r
+}
+
 // builtinRooms selects a built-in room set by name.
 func builtinRooms(name string) ([]*Room, error) {
 	switch name {
@@ -177,8 +209,10 @@ func builtinRooms(name string) ([]*Room, error) {
 		return diverseRooms(), nil
 	case "trial":
 		return trialRooms(), nil
+	case "trialfield":
+		return trialfieldRooms(), nil
 	}
-	return nil, fmt.Errorf("--rooms %q: want default, finals, diverse or trial (or --room file.json)", name)
+	return nil, fmt.Errorf("--rooms %q: want default, finals, diverse, trial or trialfield (or --room file.json)", name)
 }
 
 type episode struct {
