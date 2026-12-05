@@ -75,7 +75,40 @@ with a fixed ±ProbeSpread; (3) this causes the 50-400 tick store freezes of ins
   looks worse than the shield, and the shield never measures it again). The counts below come from new
   report counters.
 
-RESULTS_B4
+Diagnostics. Lab runs #5010-5013, #5023/5024 and #5097, at main + counters (`cdfcb64`, behaviour unchanged).
+spice + the gauntlet control field, `--preset finals --map-visible`. Columns: share of selling ticks that were
+censored (shelf ran dry); no-sale ticks and NoSaleRescue fires per game; games with a rescue; the longest no-sale
+streak; final error of dpc and R against the game's true settings (median and |max|).
+
+| run | cell | games | censored | no-sale /game | rescues /game | games w/ rescue | max streak | dpc err med (max) | R err med (max) |
+|---|---|---|---|---|---|---|---|---|---|
+| #5010 | finals40 T=50 | 64 | 7.0% | 0 | 0 | 0 | 0 | +0.4% (10.0%) | -0.1% (4.3%) |
+| #5011 | finals40 T=500 | 64 | 1.1% | 0 | 0 | 0 | 0 | +0.1% (3.7%) | +0.0% (2.3%) |
+| #5012 | likely T=50 | 64 | 4.8% | 0 | 0 | 0 | 0 | +0.6% (9.4%) | -0.2% (4.1%) |
+| #5013 | likely T=500 | 64 | 0.7% | 0 | 0 | 0 | 0 | -0.1% (10.1%) | +0.2% (6.2%) |
+| #5097 | finals40 T=200, k=2.2 | 64 | 2.5% | 2.61 | 0.06 | 3 | 3 | +0.2% (3.8%) | -0.0% (1.5%) |
+| #5023 | scenarios 83000+256, all | 256 | 0.7% | 1.37 | 0.25 | 6 | **48** | +0.1% (33.4%) | +0.0% (33.8%) |
+| #5023 | of which k=3 (organizers, scarce) | 192 | 0.6% | 0 | 0 | 0 | 0 | +0.1% (11.2%) | +0.0% (5.7%) |
+| #5023 | of which shifted, k<3 | 31 | 1.7% | 11.3 | 2.06 | 6 | 48 | +0.0% (33.4%) | -0.0% (33.8%) |
+| #5024 | scenarios 83256+256, all | 256 | 0.7% | 0.46 | 0.04 | 6 | 3 | +0.1% (65.7%*) | +0.0% (18.9%*) |
+
+\* one or two games where spice never calibrated (calibrated share 0.97-0.98): the prior stays in place.
+
+What the data shows:
+- With the default demand settings (k = 3, dpc = 1.5; every finals40 and likely cell, and 192 of 256 scenario
+  games) there is **not one no-sale tick and not one rescue**. The demand line ends within about 0.5% of the
+  truth (median) and is calibrated in every game. Censored ticks are 1-7% of selling ticks, and they are already
+  kept out of the fit. B4's premise does not hold for the conditions we expect on Sunday.
+- No-sale ticks appear only when the real reservation price is far below the prior: k < 3, or the shifted family
+  with dpc < 1.5. Most episodes are short (3 ticks, then the rescue). One game in 512 froze completely:
+  scenario seed 83154 (game 154 of #5023: k = 2.24, dpc = 1.12, T = 50). spice sold **0 units in 48 ticks** from
+  3 stores, the rescue fired 48 times, and it scored 10.6k (rank 12). Replaying it shows the mechanism:
+  1. Every zero-sale tick enters the linear fit as a point (p, 0). The true line is negative there (censored at 0),
+     so the zeros keep a flat or rejected fit (R = 66.7, the prior; truth 49.8).
+  2. The rescue then caps the price at the *default line's* monopoly price (R_default + c) / 2. With k = 2.24 that
+     price is only just below the real R, so per-zone willing demand rounds to 0. The rescue cannot escape.
+  This is the censoring problem B4 describes, but in the opposite direction: the zero-sale ticks are censored,
+  not the stock-capped ones.
 
 ## What was built
 
