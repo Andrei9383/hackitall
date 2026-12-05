@@ -7,7 +7,7 @@
   "alpha": 0.5,
   "greed": 3,
   "bargainFactor": 0.3,
-  "firstStoreBudgetFrac": 0.6,
+  "firstStoreBudgetFrac": 0.50,
   "collapseFactor": 0.5,
   "snipeLeadMs": 350,
   "snipeShade": 0.5,
@@ -99,5 +99,9 @@
   "stockoutInvertCal": false,
   "publicCalibrate": false,
   "edgeRiding": false,
-  "rivalDrainWeight": 0
+  "rivalDrainWeight": 0,
+
+  "highPenGuard": true,
+  "slot1BudgetGuard": true,
+  "rankAwarePart": true
 }

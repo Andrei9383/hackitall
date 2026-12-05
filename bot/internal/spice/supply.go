@@ -1077,8 +1077,19 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 	}
 
 	cash := o.Balance - s.p.CashReserve - s.sx.inflightCost // never count on cash already committed
-	// A high measured penalty at the start: a queued long tick-0 contract could ruin us. Short and partial.
-	protect := s.p.Tick0PenProbe && o.Tick <= 1 && s.penKnown() && s.m.penPct >= 40
+	// A high measured penalty at the start (or unmeasured penalty with low post-auction cash on tick 0):
+	// a queued long contract could trap all working capital and bankrupt us. Keep contracts short and partial
+	// until the penalty is known safe or at least one active contract is delivering.
+	hasActive := false
+	for i := range o.Contracts {
+		if o.Contracts[i].Status == core.Active && !isProbe(o.Contracts[i].Tag) {
+			hasActive = true
+			break
+		}
+	}
+	lowCashT0 := s.p.HighPenGuard && o.Tick == 0 && !s.penKnown() && o.Set.StartingBalance > 0 &&
+		o.Balance < o.Set.StartingBalance*30/100
+	protect := (s.p.Tick0PenProbe && s.penKnown() && s.m.penPct >= 40 && (o.Tick <= 1 || (s.p.HighPenGuard && !hasActive))) || lowCashT0
 	if protect {
 		cash = cash * 55 / 100
 		s.rep["pen_protect"]++
