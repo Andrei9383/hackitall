@@ -633,8 +633,9 @@ func TestTickZeroWithKnownCapSignsAtOnce(t *testing.T) {
 	own(o, 1, 0, -1, 2, 3)
 	acts, _ := s.Act(o)
 	signs := kinds(acts, core.Sign)
-	if len(signs) == 0 || signs[0].Dur != 5 || signs[0].Supplier != 1 || signs[0].Price != 19 {
-		t.Fatalf("tick 0: sign on the cheapest drill at listed+1 for the longest duration: %v", acts)
+	// The cheapest drill (18) is the clearing drill here: no tick-0 premium, only OfferPremium.
+	if len(signs) == 0 || signs[0].Dur != 5 || signs[0].Supplier != 1 || signs[0].Price != 18+s.p.OfferPremium {
+		t.Fatalf("tick 0: sign on the cheapest drill at listed+offerPremium for the longest duration: %v", acts)
 	}
 	prices := kinds(acts, core.SetPrice)
 	if len(prices) != 1 || prices[0].Price < 66 {
