@@ -44,10 +44,12 @@ type Params struct {
 	Reserve   float64 `json:"reserve"`   // cash kept per store for its first contracts, share of the starting cash
 }
 
-// Defaults: picked by the tuning of card #99 (see bot/params/zoo/rusher*.json for the variants).
+// Defaults: the rusher's own tuning (card #99; strong 20-house field with one rusher, finals40 + likely,
+// T = 500, 192 games per point, 104 points in two stages): 2.13 M, rank 5.3 of 20, 1.20 x its brain's
+// houses, stores won at a median 24 % of the auction. The strongest setting is also the most rush-like.
 func Defaults() Params {
-	return Params{Base: "vanilla-gemini-v2", Window: 0.35, QMin: 1.0, QLate: 0.5, Desperate: 3, QFull: 1.5, Share: 0.42, Open: 0.6,
-		Step: 0.12, LastMs: 1200, Reserve: 0.08}
+	return Params{Base: "vanilla-gemini-v2", Window: 0.6, QMin: 1.0, QLate: 0.5, Desperate: 3, QFull: 2.0,
+		Share: 0.5, Open: 0.6, Step: 0.06, LastMs: 600, Reserve: 0.08}
 }
 
 type bot struct {
