@@ -434,7 +434,7 @@ type Params struct {
 	DumpShieldFrac   float64 `json:"dumpShieldFrac"`
 	DumpShieldMaxRun int     `json:"dumpShieldMaxRun"`
 
-	// ---- card #135: auction counterplays (auction_cp.go); CheapPartnerFrac 0 = main ----
+	// ---- card #135: auction counterplays (auction_cp.go); CheapPartnerFrac 0 and Slot2Fill false = main ----
 
 	// CheapPartnerFrac > 0 (cheap partner): holding no store, with more than DNQSafetyRounds other rounds left, a
 	// round on which no rival stands at or above L = CheapPartnerFrac x (free cash - 2 x working capital) and whose
@@ -442,6 +442,10 @@ type Params struct {
 	// not veto it), with L as the cap. It fills one slot for almost nothing and keeps the cash for one dear store.
 	CheapPartnerFrac float64 `json:"cheapPartnerFrac"`
 	CheapPartnerTol  float64 `json:"cheapPartnerTol"`
+	// Slot2Fill: with one free slot left, a round no rival stands on when we look is taken at the minimum bid
+	// unless a better store still to come is affordable (priced as v2Worth prices alternatives, within cash minus
+	// working capital for every store): the last slot is never left empty for a store we cannot pay.
+	Slot2Fill bool `json:"slot2Fill"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).

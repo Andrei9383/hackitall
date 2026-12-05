@@ -143,5 +143,6 @@
   "dumpShieldFrac": 1,
   "dumpShieldMaxRun": 4,
   "cheapPartnerFrac": 0,
-  "cheapPartnerTol": 0.65
+  "cheapPartnerTol": 0.65,
+  "slot2Fill": false
 }

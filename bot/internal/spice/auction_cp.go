@@ -1,11 +1,13 @@
 package spice
 
 import (
+	"slices"
+
 	"hackitall/bot/internal/core"
 )
 
 // Card #135 (spec: team/reports/trial/counterplays.md, Sunday policy item 4; results: team/reports/trial/auction-cp.md).
-// Off by default (CheapPartnerFrac 0): then the auction is main's, bit for bit.
+// Both rules are off by default (CheapPartnerFrac 0, Slot2Fill false): then the auction is main's, bit for bit.
 //
 //   CheapPartnerFrac (cheap partner, holding no store): in the scrimmage on the 24-store map (12 houses), every
 //   house kept its cash for the six two-zone stores and five one-zone stores closed unsold, one of them with 203
@@ -17,6 +19,14 @@ import (
 //   Rounds bid under this rule do not count in our win rate on contested rounds (v2room.omega): a cheap bid that
 //   loses says nothing about our normal bids. It cannot cost a store: it only adds bids while we hold none, never
 //   in the failsafe or desperate windows (they open with DNQSafetyRounds or fewer rounds left).
+//
+//   Slot2Fill (the last free slot, spec item 3): after a dear first store (or a desperate one at the end of the
+//   sale) spice holds out for a better store that it cannot pay any more, while the rounds nobody bids on close
+//   unsold (diverse-finals40, seed 135006: 85.8k for store 1, 14k left, five one-zone stores unsold, one store at
+//   the end). With one free slot and no rival standing on the round when we look, the round is wanted at the
+//   minimum bid unless a better store still to come is affordable: priced as v2Worth prices alternatives (the
+//   left-1-F weakest stores still for sale are guaranteed leftovers at the minimum bid, every other one costs the
+//   top rival's predicted bid) within our budget for the slot, cash minus working capital for both stores.
 
 // cheapPartnerLimit: L, the most the rule pays.
 func (s *Spice) cheapPartnerLimit(o *core.Obs, v *auctionView) float64 {
@@ -66,4 +76,79 @@ func (s *Spice) cheapPartnerRound(id int64) bool {
 		return false
 	}
 	return s.gd.events["cpartner"][id]
+}
+
+// slot2FillOK: the last free slot may take this round at the minimum bid (Slot2Fill).
+func (s *Spice) slot2FillOK(o *core.Obs, ix *index, v *auctionView, r *core.Round) bool {
+	if !s.p.Slot2Fill || !s.p.AuctionOptV2 || v.holding < 1 || maxStores(o)-v.holding != 1 {
+		return false
+	}
+	if r.Leader != "" && r.Leader != o.Me {
+		return false // contested: the normal rules decide
+	}
+	st := ix.store[r.StoreID]
+	if st == nil {
+		return false
+	}
+	budget := float64(o.Balance - v.committed - v.wc*int64(v.holding+1))
+	if float64(minValidBid(o, r)) > budget {
+		return false
+	}
+	H, pi := s.v2Horizon(o), s.v2Pi(ix, v, st)
+	left, F, ok := guardSlots(o, v)
+	if !ok {
+		left, F = v.toCome+len(o.Open), v.toCome+len(o.Open)
+	}
+	minBid := float64(maxInt64(o.Set.MinBid, 1))
+	type alt struct {
+		st *core.Store
+		pi float64
+	}
+	var alts []alt
+	for i := range o.Stores {
+		x := &o.Stores[i]
+		if x.ID == st.ID || x.Owner != "" || v.closed[x.ID] || v.ourStores[x.ID] {
+			continue
+		}
+		alts = append(alts, alt{x, s.v2Pi(ix, v, x)})
+	}
+	slices.SortStableFunc(alts, func(a, b alt) int {
+		switch {
+		case a.pi < b.pi:
+			return -1
+		case a.pi > b.pi:
+			return 1
+		}
+		return 0
+	})
+	g := left - 1 - F
+	for i, a := range alts {
+		if a.pi <= pi {
+			continue
+		}
+		price := minBid
+		if i >= g {
+			if rs := s.v2Rivals(o, ix, v, a.st, H, a.pi, false); len(rs) > 0 && rs[0].bid > price {
+				price = rs[0].bid
+			}
+		}
+		if price <= budget {
+			return false // a better store we can still pay: wait for it
+		}
+	}
+	return true
+}
+
+// slot2FillCap is the hook in bidCap (auction v2), after cheapPartnerCap: a round the last slot may take gets at
+// least the minimum bid as its cap, and only that when slot discipline does not want it.
+func (s *Spice) slot2FillCap(o *core.Obs, ix *index, v *auctionView, r *core.Round, st *core.Store, cap float64) float64 {
+	if !s.p.Slot2Fill || !s.slot2FillOK(o, ix, v, r) {
+		return cap
+	}
+	base := float64(minValidBid(o, r))
+	if cap >= base && s.guardWanted(o, v, s.auctionStoreValue(ix, v, st)) {
+		return cap
+	}
+	s.guardMark("slot2fill", r.ID)
+	return base
 }

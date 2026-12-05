@@ -146,3 +146,85 @@ func TestCPOmegaFilter(t *testing.T) {
 		}
 	}
 }
+
+// fillWorld: we bought store 1 (two zones) for `paid`; the round of store 7 (zone C) is open, nobody stands on it
+// unless high > 0; stores 2-6 (better) and 8-10 (as good) are still to come.
+func fillWorld(paid, high int64) *core.Obs {
+	o := saleWorld(7)
+	sold(o, 1, "us", paid)
+	if high > 0 {
+		lead(o, "r1", high)
+	}
+	return o
+}
+
+const fillParams = `{"slot2Fill": true}`
+
+func TestFillDefaultsOff(t *testing.T) {
+	if DefaultParams().Slot2Fill {
+		t.Fatal("card #135: slot2Fill must be off by default")
+	}
+	for _, f := range []string{"c135-fill.json", "c135-fill-lift75.json"} {
+		if !parseFile(t, "../../params/"+f).Slot2Fill {
+			t.Errorf("%s: slot2Fill off", f)
+		}
+	}
+}
+
+func TestFillPoorLastSlot(t *testing.T) {
+	// 14k left after a dear first store: the better stores to come cost more than cash minus working capital.
+	o := fillWorld(86_000, 0)
+	_, _, mainVeto, mainCap, _ := cpState(t, mustNew(t, ""), o)
+	if !mainVeto {
+		t.Fatalf("setup: main must veto the weak store (cap %d)", mainCap)
+	}
+	fill := mustNew(t, fillParams)
+	ix := newIndex(o)
+	v := fill.auctionView(o, ix)
+	if !fill.slot2FillOK(o, ix, &v, &o.Open[0]) {
+		t.Fatal("slot2Fill: the last slot should take the weak store")
+	}
+	_, _, veto, c, _ := cpState(t, fill, fillWorld(86_000, 0))
+	if veto || c != 1 {
+		t.Fatalf("slot2Fill: vetoed %v, cap %d (want the minimum bid, 1)", veto, c)
+	}
+	// Through Act at the snipe time: main sends nothing, slot2Fill the minimum bid.
+	for _, tc := range []struct {
+		params string
+		bids   int
+	}{{"", 0}, {fillParams, 1}} {
+		o := fillWorld(86_000, 0)
+		s := mustNew(t, tc.params)
+		o.NowMs = o.Open[0].EndsAtMs - s.effectiveSnipeLead(o, cooldownMs(o))
+		acts, _ := s.Act(o)
+		b := kinds(acts, core.Bid)
+		if len(b) != tc.bids || (tc.bids == 1 && b[0].Amount != 1) {
+			t.Fatalf("%q: bids %v, want %d at 1", tc.params, acts, tc.bids)
+		}
+		if tc.bids == 1 && s.rep["aguard_slot2fill"] == 0 {
+			t.Fatalf("%q: not counted", tc.params)
+		}
+	}
+}
+
+func TestFillNotApplied(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		o    func() *core.Obs
+	}{
+		{"rich: a better store is affordable", func() *core.Obs { return fillWorld(5_000, 0) }},
+		{"a rival stands on the round", func() *core.Obs { return fillWorld(86_000, 100) }},
+		{"two free slots", func() *core.Obs { return saleWorld(7) }},
+	} {
+		_, _, mainVeto, mainCap, _ := cpState(t, mustNew(t, ""), tc.o())
+		s := mustNew(t, fillParams)
+		o := tc.o()
+		ix := newIndex(o)
+		v := s.auctionView(o, ix)
+		ok := s.slot2FillOK(o, ix, &v, &o.Open[0])
+		_, _, veto, c, _ := cpState(t, s, tc.o())
+		if ok || veto != mainVeto || c != mainCap {
+			t.Errorf("%s: applies %v, vetoed %v / %v (main), cap %d / %d (main)", tc.name, ok, veto, mainVeto, c, mainCap)
+		}
+	}
+}

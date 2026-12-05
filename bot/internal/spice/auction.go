@@ -265,6 +265,7 @@ func (s *Spice) bidCap(o *core.Obs, ix *index, v *auctionView, r *core.Round) in
 		cap = s.v2Cap(o, ix, v, r, st)
 		cap = s.topLift(o, ix, v, r, st, cap, free)   // card #100
 		cap = s.cheapPartnerCap(o, ix, v, r, st, cap) // card #135
+		cap = s.slot2FillCap(o, ix, v, r, st, cap)    // card #135
 		if v.holding == 0 && chancesLeft(o, v) <= s.p.DNQSafetyRounds+2 {
 			// The end of the sale with no store: never below main's cap (with rule 3), never skip the round.
 			cap = math.Max(cap, s.guardCap(o, ix, v, r, st, s.legacyCap(o, ix, v, st, free)))
