@@ -1427,7 +1427,7 @@ func (d *Driver) noteSettings(gs *client.GameState, ss []client.Supplier, haveSu
 	d.settingsSeen = line
 	d.log.Write("driver", "settings", line)
 	if public || queued == "true" {
-		slog.Warn("GAME SETTINGS: a visibility flag is ON (spice's card #97 guards apply)", "settings", line)
+		slog.Warn("GAME SETTINGS: a visibility flag is ON (note it; spice's card #97 guards phantomPriceGuard/stuckQueueGuard are off unless the params turn them on)", "settings", line)
 	} else {
 		slog.Info("game settings", "settings", line)
 	}

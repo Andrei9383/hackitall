@@ -1,0 +1,43 @@
+base 5178cd9bedcf12dbe86c7e12d2400dfa2c523c22 (merge base with main) vs branch 76dfd65cf640cbf449ad25c200baf46dc2dd2b3b
+git diff --stat base HEAD -- bot/:
+bot/internal/client/client.go       |  65 ++++++++++++++-
+ bot/internal/client/product_test.go |  78 ++++++++++++++++++
+ bot/internal/client/types.go        |   5 ++
+ bot/internal/live/bidstats.go       | 155 ++++++++++++++++++++++++++++++++++++
+ bot/internal/live/bidstats_test.go  |  67 ++++++++++++++++
+ bot/internal/live/driver.go         | 132 +++++++++++++++++++++++++++++-
+ bot/internal/live/product_test.go   | 139 ++++++++++++++++++++++++++++++++
+ bot/internal/spice/auction.go       |   8 +-
+ bot/internal/spice/guards97_test.go | 155 ++++++++++++++++++++++++++++++++++++
+ bot/internal/spice/model.go         |   2 +
+ bot/internal/spice/params.go        |  13 +++
+ bot/internal/spice/spice.go         |   2 +
+ bot/internal/spice/supply.go        |  69 +++++++++++++---
+ bot/internal/spice/world.go         |  83 +++++++++++++++++++
+ bot/params/c97-guards.json          |   1 +
+ bot/params/c97-phantom.json         |   1 +
+ bot/params/c97-stuck.json           |   1 +
+ bot/params/default.json             |   4 +-
+ 18 files changed, 965 insertions(+), 15 deletions(-)
+== control: 32 games from seed 97900, T=500
+  base vs branch: identical 32/32
+  branch vs branch --trace: identical 32/32
+== warrior: 32 games from seed 97900, T=500
+  base vs branch: identical 32/32
+  branch vs branch --trace: identical 32/32
+== covaliu: 32 games from seed 97900, T=500
+  base vs branch: identical 32/32
+  branch vs branch --trace: identical 32/32
+== gta67: 32 games from seed 97900, T=500
+  base vs branch: identical 32/32
+  branch vs branch --trace: identical 32/32
+== scenarios: 32 games from seed 97900
+  base vs branch: identical 32/32
+  branch vs branch --trace: identical 32/32
+== negative control (the comparison is not vacuous): control vs warrior lineup, same games, must differ
+  control vs warrior: identical 0/32
+    game 0: house vanilla-opus-v2-5: balance 1588590 vs 1397263
+    game 1: house vanilla-opus-2: balance 643870 vs 541879
+    game 2: house vanilla-opus-v2-1: balance 2116441 vs 1507663
+ALL IDENTICAL
+LAB_METRIC identical=1
