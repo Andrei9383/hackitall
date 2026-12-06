@@ -1,7 +1,8 @@
 """Card #152: Sunday40 practice games vs their sim rooms (bot/maps/trialrooms.go, trialfield-s40-*).
 
     python3 -I team/reports/trial/s40-fit.py fit --export G12_DIR --game g12 --sim out.jsonl --fp fp.json
-    python3 -I team/reports/trial/s40-fit.py us  --sim spice.jsonl --fp fp-spice.json [--base imit.jsonl] [--killed]
+    python3 -I team/reports/trial/s40-fit.py us  --sim spice.jsonl --fp fp-spice.json [--base imit.jsonl]
+    python3 -I team/reports/trial/s40-fit.py tiers --fp fp.json    # supply per listed drill price, per label
 
 fit: real (the admin export: db/*.csv) vs sim (league --out + --fingerprint of a room with every seat imitated), per
      zoo family (the real seats are mapped to families by parsing s40Lineups in bot/maps/trialrooms.go): score, rank,
@@ -43,6 +44,11 @@ def lineups() -> dict[str, list[tuple[str, str]]]:
         if game:
             out[game] += re.findall(r'\{"([^"]+)", "([^"]+)"\}', line)
     return out
+
+
+def mean(xs):
+    xs = [x for x in xs if x == x]
+    return st.mean(xs) if xs else float("nan")
 
 
 def ci(xs):
@@ -134,7 +140,8 @@ def ucost(h):
 
 def fit(a):
     houses, rnd, fine = real(Path(a.export))
-    seats = lineups()[a.game]
+    ls = lineups()
+    seats = ls[a.game] if a.game in ls else [(r, s.replace("killed-", "")) for r, s in ls[a.game.replace("-alive", "")]]
     real_fam = defaultdict(list)
     for real_name, strat in seats:
         real_fam[strat].append(real_name)
@@ -189,7 +196,7 @@ def fit(a):
                      f"{st.mean(rpaid) if rpaid else 0:,.0f} / {st.mean(s['paid']) if s['paid'] else 0:,.0f} | "
                      f"{st.mean(rrnd) if rrnd else 0:.0f} / {st.mean(s['round']) if s['round'] else 0:.0f} | "
                      f"{st.mean(h['sold'] for h in rh)/1e3:.0f}k / {st.mean(s['sold'])/1e3:.0f}k | "
-                     f"{st.mean(h['ucost'] for h in rh):.2f} / {st.mean(x for x in s['ucost'] if x == x):.2f} | "
+                     f"{st.mean(h['ucost'] for h in rh):.2f} / {mean(s['ucost']):.2f} | "
                      f"{st.mean(h['share18'] for h in rh):.2f} |"))
     for _, r in sorted(rows, key=lambda x: -x[0]):
         print(r)
@@ -318,7 +325,7 @@ def us(a):
     print(f"stores: {len(paid)/n:.2f}/game, paid {st.mean(paid):,.0f} (median {st.median(paid):,.0f}), buy round mean {st.mean(rnds):.1f} "
           f"(share bought in rounds >= 30: {sum(r >= 30 for r in rnds)/len(rnds):.0%}), 2-zone {sum(z == 2 for z in zs)/len(zs):.0%}, "
           f"customer share {st.mean(sh):.0f} (map mean {st.mean(share.values()):.0f})")
-    print(f"units sold {st.mean(sold):,.0f}; effective unit cost {st.mean(x for x in uc if x == x):.2f}; contract price per delivered unit "
+    print(f"units sold {st.mean(sold):,.0f}; effective unit cost {mean(uc):.2f}; contract price per delivered unit "
           f"{st.mean(dp):.2f} (≈ 18-drill share {(21 - st.mean(dp)) / 3:.0%} if only 18/21 drills); queued contract-ticks {st.mean(qt):.1f}; "
           f"expired in queue {st.mean(exq):,.0f}; overflow {st.mean(ovf):,.0f}")
     print(f"late top-3 stores (customer share >= {top_share:.0f}, round >= 30): {late_top[0]/n:.2f}/game, won by us {late_top[1]/max(1,late_top[0]):.0%}, unsold {late_top[2]/max(1,late_top[0]):.0%}")
@@ -329,6 +336,33 @@ def us(a):
         m = st.mean(diffs)
         bs = st.mean(us_house(base[g['seed']])['score'] for g in games if g['seed'] in base)
         print(f"paired vs the seat's imitation ({len(diffs)} games): {m:+,.0f} ± {ci(diffs):,.0f} ({m/bs:+.1%} ± {ci(diffs)/bs:.1%}); imitation mean {bs:,.0f}")
+
+
+def tiers(fp_path):
+    """Per label: contracts per listed drill price from the fingerprint's supply.by_listed (league @ card #152)."""
+    d = json.load(open(fp_path))
+    agg = defaultdict(lambda: defaultdict(lambda: {"n": 0, "units": 0, "next": [0, 0, 0], "later": [0, 0, 0], "never": [0, 0, 0], "qty": [], "prem": []}))
+    houses = defaultdict(int)
+    for g in d["games"]:
+        for h in g["houses"]:
+            lab = fam(h["label"]) if h["label"] != "spice" else "spice"
+            houses[lab] += 1
+            for k, t in (h["supply"].get("by_listed") or {}).items():
+                a = agg[lab][k]
+                a["n"] += t["n"]
+                a["units"] += t["units"]
+                for key, src in (("next", "next_by_size"), ("later", "later_by_size"), ("never", "never_by_size")):
+                    a[key] = [x + y for x, y in zip(a[key], t[src])]
+                if t["qty_med"] is not None:
+                    a["qty"].append(t["qty_med"])
+                    a["prem"].append(t["prem_med"])
+    print("| label | listed | contracts/house | units share | qty med | offer - list med | next tick (<=20 / 21-60 / >60) | later | never |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for lab, ks in sorted(agg.items()):
+        tot = sum(a["units"] for a in ks.values()) or 1
+        for k, a in sorted(ks.items(), key=lambda x: int(x[0])):
+            print(f"| {lab} | {k} | {a['n']/houses[lab]:.0f} | {a['units']/tot:.0%} | {st.median(a['qty']) if a['qty'] else 0:.0f} | "
+                  f"{st.median(a['prem']) if a['prem'] else 0:.0f} | {'/'.join(map(str, a['next']))} | {'/'.join(map(str, a['later']))} | {'/'.join(map(str, a['never']))} |")
 
 
 def main():
@@ -343,8 +377,10 @@ def main():
     u.add_argument("--sim", required=True)
     u.add_argument("--fp")
     u.add_argument("--base")
+    t = sp.add_parser("tiers")
+    t.add_argument("--fp", required=True)
     a = ap.parse_args()
-    fit(a) if a.cmd == "fit" else us(a)
+    {"fit": fit, "us": us, "tiers": lambda a: tiers(a.fp)}[a.cmd](a)
 
 
 if __name__ == "__main__":
