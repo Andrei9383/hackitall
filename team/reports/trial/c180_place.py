@@ -19,7 +19,15 @@ GROOMS = {
     "f40/adversarial": ("finals40", "kamikaze:2+blitz:2+pebble:2+cornerer:2+unpriced:2+vanilla-gemini-v2:5+vanilla-opus-v2:4"),
     "lik/covaliu": ("likely", "covaliu:2+covaliu-open2:1+covaliu-hard:1+vanilla-gemini-v3:3+vanilla-gemini-v2:3"
                               "+vanilla-opus-v3:3+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1"),
+    "lik/strong": ("likely", "vanilla-gemini-v3:4+vanilla-gemini-v2:4+vanilla-opus-v3:4+vanilla-opus-v2:4+vanilla-gemini:2+vanilla-opus:1"),
+    "lik/mixed": ("likely", "vanilla-gemini-v3:2+vanilla-gemini-v2:2+vanilla-opus-v3:2+vanilla-opus-v2:2+vanilla-gemini:1"
+                            "+vanilla-opus:1+sniper:1+whale:1+dumper:1+follower:1+halfres:1+bargain:1+flipper:1+filler:1+ref:1"),
+    "f40/covaliu": ("finals40", "covaliu:2+covaliu-open2:1+covaliu-hard:1+vanilla-gemini-v3:3+vanilla-gemini-v2:3"
+                                "+vanilla-opus-v3:3+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1"),
 }
+base.SCEN["lik-strong"] = ("g:lik/strong", [])
+base.SCEN["lik-mixed"] = ("g:lik/mixed", [])
+base.SCEN["f40-cov"] = ("g:f40/covaliu", [])
 base.SCEN["f40-adv"] = ("g:f40/adversarial", [])
 base.SCEN["lik-cov"] = ("g:lik/covaliu", [])
 base.SCEN["scrim-t26"] = ("trialfield-scrim-t26", [])
