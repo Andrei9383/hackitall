@@ -160,6 +160,11 @@ def obs_from_live(logs: list[str], leaderboard: str | None, me: str | None, out:
         if any(z.get("storeIds") for z in s.get("zones") or []):
             visible = True
             break
+    leaders = {e["leader"] for rd in R.rounds.values() for e in rd["events"] if e["leader"]}
+    rev = {e.get("teamName"): e.get("totalRevenue") or 0 for e in last_board}
+    rev.update({s["teamName"]: s["revenue"] or 0 for s in standings if s.get("revenue") is not None})
+    # houses that never led a round and sold nothing: not connected (they are seated as "absent")
+    absent = [h for h in houses if h != R.me and h not in leaders and not rev.get(h)]
     rows, wins = [], defaultdict(int)
     for rid, rd in sorted(R.rounds.items(), key=lambda kv: kv[1]["first_t"]):
         cl = rd.get("closed") or {}
@@ -176,7 +181,7 @@ def obs_from_live(logs: list[str], leaderboard: str | None, me: str | None, out:
     return {"name": out.name, "source": "live log " + " ".join(logs), "me": R.me, "houses": len(houses) or 20,
             "ticks": ticks or 500, "ticksHow": how, "mapVisible": visible,
             "config": {k: v for k, v in cfg.items() if v}, "rounds": rows,
-            "twoStoreHouses": sum(1 for h, n in wins.items() if n >= 2 and h != R.me)}
+            "twoStoreHouses": sum(1 for h, n in wins.items() if n >= 2 and h != R.me), "absent": len(absent)}
 
 
 def obs_from_export(stores_txt: str, map_file: str, config_file: str, out: Path, houses: int | None) -> dict:
@@ -287,6 +292,7 @@ def build(a, obs: dict) -> int:
     shift_ref = str(shift_file.relative_to(BOT))
     sets = {k: v for k, v in cfg.items()}
     n_field = max(1, int(obs["houses"]) - 1)
+    n_absent = min(int(obs.get("absent") or 0), n_field - 1)
     sc0 = {"name": a.name, "map": str((out / "map.json").relative_to(BOT)), "ticks": int(obs["ticks"]),
            "mapVisible": bool(obs["mapVisible"]), "sets": sets, "houses": int(obs["houses"]), "shiftFile": shift_ref}
     tmp = Path(tempfile.mkdtemp(prefix="c176-"))
@@ -308,7 +314,7 @@ def build(a, obs: dict) -> int:
 
     def try_fit(tpl: str, shift: float, games: int) -> dict:
         shift_file.write_text(json.dumps({"FracShift": shift}) + "\n")
-        sc = dict(sc0, field=resize(seats_of[tpl], n_field), shift=shift, template=tpl)
+        sc = dict(sc0, field=resize(seats_of[tpl], n_field - n_absent) + ["absent"] * n_absent, shift=shift, template=tpl)
         s = sim_auction(league, sc, base_lineup, games, a.seed + 900, tiers, cash, us, tmp)
         r = {"template": tpl, "shift": shift, "loss": loss(o, s), "rmse": profile_rmse(o, s), "sim": s, "sc": sc}
         fits.append(r)
@@ -328,7 +334,9 @@ def build(a, obs: dict) -> int:
     te = [conf["tier"][t] - o["tier"][t] for t in range(3)]
     p("FITS (template, shift: loss) " + ", ".join(f"{r['template']} {r['shift']:+.2f}: {r['loss']:.4f}"
                                                   for r in sorted(fits, key=lambda r: r["loss"])[:8]))
-    p(f"BEST  field {best['template']} resized to {n_field} rivals, FracShift {best['shift']:+.2f} on its trial-* houses")
+    p(f"BEST  field {best['template']} resized to {n_field - n_absent} rivals"
+      + (f" + {n_absent} absent (never led a round, no revenue)" if n_absent else "")
+      + f", FracShift {best['shift']:+.2f} on its trial-* houses")
     p(f"  simulated ({conf['n']} games): {fmt_stats(conf)}")
     p(f"  error sim - observed: tiers {te[0]:+.3f} / {te[1]:+.3f} / {te[2]:+.3f} x cash, profile rmse "
       f"{profile_rmse(o, conf):.3f} x cash, spend {conf['spend'] - o['spend']:+.2f} x cash")
@@ -368,6 +376,14 @@ def play(a) -> int:
         args = GUARD[a.scen] + ["--lineup", arm["lineup"]]
     else:
         sc = json.loads((ROOMS / a.scen / "scenario.json").read_text())
+        lineup = arm["lineup"]
+        if not sc.get("mapVisible", True) and lineup.split("@")[0] == "vortex":
+            # zones hidden before the auction: live, --strategy auto plays spice; the sim does the same
+            vp = json.loads((BOT / lineup.split("@")[1]).read_text()) if "@" in lineup else {}
+            af = tmp / "auto.json"
+            af.write_text(json.dumps({"vortex": vp}))
+            lineup = f"auto@{af}"
+        arm = dict(arm, lineup=lineup)
         args = scen_args(sc, arm["lineup"])
         if any(s.split("@")[0] == arm["lineup"].split("@")[0] for s in sc["field"]):
             raise SystemExit(f"field has a {arm['lineup']} house: our seat's name would be ambiguous")
