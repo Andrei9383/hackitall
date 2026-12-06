@@ -1,7 +1,7 @@
 """Card #152: Sunday40 practice games vs their sim rooms (bot/maps/trialrooms.go, trialfield-s40-*).
 
     python3 -I team/reports/trial/s40-fit.py fit --export G12_DIR --game g12 --sim out.jsonl --fp fp.json
-    python3 -I team/reports/trial/s40-fit.py us  --sim spice.jsonl --fp fp-spice.json [--base imit.jsonl]
+    python3 -I team/reports/trial/s40-fit.py us  --sim spice.jsonl --fp fp-spice.json [--base imit.jsonl] [--map pb13]
     python3 -I team/reports/trial/s40-fit.py tiers --fp fp.json    # supply per listed drill price, per label
 
 fit: real (the admin export: db/*.csv) vs sim (league --out + --fingerprint of a room with every seat imitated), per
@@ -256,7 +256,7 @@ def us(a):
     games = load(a.sim)
     base = {g["seed"]: g for g in load(a.base)} if a.base else {}
     fps = fp_houses(a.fp) if a.fp else {}
-    zmap, share = zones_of(REPO / "bot" / "maps" / "trial" / "s40.json")
+    zmap, share = zones_of(REPO / "bot" / "maps" / "trial" / (a.map + ".json"))
     top_share = sorted(share.values())[-3]
     sc, ranks, vsb, dnq, win, dbest = [], [], [], 0, 0, []
     paid, rnds, zs, sh, sold, uc, dp, qt, exq, ovf = [], [], [], [], [], [], [], [], [], []
@@ -378,6 +378,7 @@ def main():
     u.add_argument("--sim", required=True)
     u.add_argument("--fp")
     u.add_argument("--base")
+    u.add_argument("--map", default="s40", help="bot/maps/trial/<map>.json")
     t = sp.add_parser("tiers")
     t.add_argument("--fp", required=True)
     a = ap.parse_args()
