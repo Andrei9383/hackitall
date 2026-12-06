@@ -38,6 +38,7 @@ import os
 import re
 import shlex
 import signal
+import socket
 import statistics
 import subprocess
 import sys
@@ -118,6 +119,18 @@ def start_server(out: Path, cpus: int, bind: str, port: int) -> arena.Server:
     raise SystemExit("game server failed to start; tail of server.out:\n" + (out / "server.out").read_text()[-2000:])
 
 
+def pre_lock_sample(probe: "arena.LockProbe") -> dict:
+    """One reading of the engine's lock timer: count, total (s), rolling max and p99 (ms)."""
+    m = probe._get("/metrics/game.lock.wait")
+    out = {"n": m.get("COUNT"), "total": m.get("TOTAL_TIME")}
+    if "MAX" in m:
+        out["max_ms"] = round(1000 * m["MAX"], 1)
+    p = probe._get("/metrics/game.lock.wait.percentile?tag=phi:0.99")
+    if "VALUE" in p:
+        out["p99_ms"] = round(1000 * p["VALUE"], 2)
+    return out
+
+
 def serve(a) -> int:
     out = Path(a.out).expanduser()
     (out / "bots").mkdir(parents=True, exist_ok=True)
@@ -175,10 +188,29 @@ def serve(a) -> int:
             break
         time.sleep(0.5)
     log(f"all connected; auction in {a.lead_s}s")
-    time.sleep(a.lead_s)
+    # Card #162: the engine's lock wait in the quiet lead before the auction, as a series (every ~5 s), so a stall
+    # from the lobby's connection burst is told apart from one in the auction. MAX/percentiles are the server's
+    # rolling ~2 min window; count/total deltas give the mean wait inside each 5 s step.
+    probe = arena.LockProbe(srv)
+    pre: list[dict] = []
+    t_lead = time.time()
+    prev = None
+    while True:
+        m = pre_lock_sample(probe)
+        m["t_s"] = round(time.time() - t_lead, 1)
+        if prev and m.get("n") is not None and prev.get("n") is not None and m["n"] > prev["n"]:
+            m["mean_step_ms"] = round(1000 * (m["total"] - prev["total"]) / (m["n"] - prev["n"]), 3)
+        prev = m
+        pre.append(m)
+        left = a.lead_s - (time.time() - t_lead)
+        if left <= 0.3:
+            break
+        time.sleep(min(5.0, max(0.0, left - 0.3)))
+    lock_max_pre = pre[-1].get("max_ms", 0.0)  # sampled < 0.5 s before start-auction
+    log(f"lock wait right before the auction: max {lock_max_pre} ms (rolling), p99 {pre[-1].get('p99_ms')} ms, "
+        f"series max {[x.get('max_ms') for x in pre]}")
     probe = arena.LockProbe(srv)
     probe.sample(force=True, in_auction=False)
-    lock_max_pre = round(1000 * probe.last.get("lock_max", 0.0), 1)  # rolling ~2 min max: the lobby's share
     srv.call("POST", f"/admin/game/{gid}/start-auction")
     t_auction = time.time()
     n_stores = len(srv.call("GET", "/game/state")["stores"])
@@ -205,7 +237,8 @@ def serve(a) -> int:
     except Exception as e:  # noqa: BLE001  (HTTP 404 = the meter was never created = no rejection at all)
         rej = {"total": 0} if "HTTP 404" in str(e) else {"error": str(e)[:200]}
     (out / "results.json").write_text(json.dumps({"houses": ready["houses"], "init": init, "results": results,
-                                                  "leaderboard": lb, "probe": {**probe.metrics(), "srv_lock_max_before_auction_ms": lock_max_pre}, "rejections": rej,
+                                                  "leaderboard": lb, "probe": {**probe.metrics(), "srv_lock_max_before_auction_ms": lock_max_pre},
+                                                  "lock_pre_auction": pre, "rejections": rej,
                                                   "auction_s": round((playing_at or time.time()) - t_auction, 1),
                                                   "t_auction": t_auction, "t_playing": playing_at,
                                                   "t_finished": time.time()}, indent=1))
@@ -264,6 +297,57 @@ def ping(host: str, n: int = 20) -> dict:
     return {"n": len(xs), "sent": n, "min": xs[0], "p50": xs[len(xs) // 2], "p95": xs[int(0.95 * (len(xs) - 1))], "max": xs[-1]}
 
 
+# ---------------------------------------------------------------- latency / drifting clock (card #162)
+
+class UpstreamSocket:
+    """Stand-in for the `socket` module inside rehearse.py: its Proxy dials ("127.0.0.1", port); here the server
+    is on the remote host, so that one address is redirected (TCP_NODELAY: no Nagle stall on top of the delay)."""
+
+    def __init__(self, host: str, port: int):
+        self.host, self.port = host, port
+
+    def __getattr__(self, name):
+        return getattr(socket, name)
+
+    def create_connection(self, addr, *args, **kw):
+        if tuple(addr) == ("127.0.0.1", self.port):
+            addr = (self.host, self.port)
+        s = socket.create_connection(addr, *args, **kw)
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        return s
+
+
+def start_proxy(a, url: str):
+    """rehearse.py's Proxy in front of our bot, upstream = the remote server: --latency adds MIN-MAX ms each way
+    (every request, response and stream chunk, in order), --jitter P:MIN-MAX extra on a share P of messages
+    (bursts), --clock-drift DRIFT:PERIOD_S shows the bot the organizers' host clock (Date headers, endsAtEpochMs,
+    ROUND_EXPIRED once that clock reaches endsAt: rehearse.SawClock, cards #137/#149)."""
+    import random
+    from urllib.parse import urlparse
+    import rehearse  # noqa: E402
+    u = urlparse(url)
+    rehearse.socket = UpstreamSocket(u.hostname, u.port)
+    rng = random.Random(a.proxy_seed * 7919)
+    lat, spikes, saw = (0.0, 0.0), None, None
+    if a.latency:
+        lo, hi = (float(x) for x in a.latency.split("-"))
+        lat = (lo, hi)
+        if a.jitter:
+            pr, rng_ms = a.jitter.split(":")
+            jlo, jhi = rng_ms.split("-")
+            spikes = (float(pr), float(jlo), float(jhi))
+    spec = None
+    if a.clock_drift:
+        d, per = (float(x) for x in a.clock_drift.split(":"))
+        # step phase and base offset by seed, as rehearse.py --clock-saw does
+        spec = (d, per * 1000, rng.uniform(-300, 300), time.time() * 1000 - rng.uniform(0, per * 1000))
+        saw = rehearse.SawClock(*spec)
+    px = rehearse.Proxy(u.port, a.proxy_seed * 31 + 5, one_way_ms=lat, spikes=spikes, saw=saw, round_ms=a.round_s * 1000)
+    info = {"one_way_ms": lat, "spikes": spikes, "saw": spec, "seed": a.proxy_seed}
+    log(f"proxy 127.0.0.1:{px.port} -> {u.hostname}:{u.port} {info}")
+    return px, f"http://127.0.0.1:{px.port}", info
+
+
 def run(a) -> int:
     out = Path(a.out or REPO / "arena-out" / f"remote-{a.tag}")
     out.mkdir(parents=True, exist_ok=True)
@@ -289,7 +373,7 @@ def run(a) -> int:
               f"--working-directory={rroot}/repo python3 -u arena/remote/remote.py serve "
               + " ".join(shlex.quote(x) for x in serve_args), timeout=60)
     log(f"remote unit {unit} started; waiting for ready.json")
-    bot = None
+    bot = proxy = None
     try:
         t0 = time.time()
         ready = None
@@ -321,8 +405,16 @@ def run(a) -> int:
         meta["check_exit"] = chk.returncode
         log(f"--check exit {chk.returncode}: " + " | ".join(l for l in (chk.stdout + chk.stderr).splitlines()
                                                              if re.search(r"round trip|clock|CHECK|PROBLEM", l))[:400])
+        bot_url = url
+        if a.latency or a.clock_drift:
+            proxy, bot_url, meta["proxy"] = start_proxy(a, url)
+            chk = subprocess.run([str(exe), "--server", bot_url, "--api-key", key, "--check"], capture_output=True, text=True, timeout=90)
+            (out / "check_proxy.txt").write_text(chk.stdout + chk.stderr)
+            meta["check_proxy_exit"] = chk.returncode
+            log(f"--check via proxy exit {chk.returncode}: " + " | ".join(l for l in (chk.stdout + chk.stderr).splitlines()
+                                                                          if re.search(r"round trip|clock|CHECK|PROBLEM", l))[:400])
 
-        cmd = [str(exe), "--server", url, "--api-key", key, "--log-dir", str(out / "us")]
+        cmd = [str(exe), "--server", bot_url, "--api-key", key, "--log-dir", str(out / "us")]
         if a.params:
             pp = Path(a.params)
             cmd += ["--params", str(pp if pp.is_absolute() else (REPO / pp))]
@@ -356,6 +448,12 @@ def run(a) -> int:
     finally:
         if bot and bot.poll() is None:
             bot.terminate()
+        if proxy is not None:
+            meta.setdefault("proxy", {})["counts"] = dict(proxy.counts)
+            if proxy.saw:
+                import rehearse  # noqa: E402
+                (out / "saw_bids.json").write_text(json.dumps(proxy.saw_bids, indent=1))
+                meta["proxy"]["saw_stats"] = rehearse.saw_stats(proxy.saw_bids)
         ssh(host, f"systemctl --user stop {unit} 2>/dev/null; true", check=False)
         subprocess.run(["rsync", "-az", "--exclude", "fieldbot", f"{host}:{rout}/", str(out / "server") + "/"])
         (out / "meta.json").write_text(json.dumps(meta, indent=1))
@@ -467,6 +565,7 @@ def analyze(out: Path) -> int:
                              "field_mean": round(sum(field) / len(field)) if field else None, "houses": len(st),
                              "auction_s": res.get("auction_s")}
         summary["server_probe"] = res.get("probe")
+        summary["lock_pre_auction"] = res.get("lock_pre_auction")
         summary["rejections"] = res.get("rejections")
         print(f"\n{'rank':>4} {'house':<28} {'score':>9} {'stores':>6}")
         for s in st:
@@ -498,6 +597,16 @@ def analyze(out: Path) -> int:
         summary["bot_out"] = {k: len(re.findall(p, txt, re.I)) for k, p in
                               {"429": r"\b429\b", "reconnect": r"reconnect|stream (closed|lost|dropped)", "error": r"level=ERROR|\bERROR\b",
                                "warn": r"level=WARN|\bWARN\b", "expired": "ROUND_EXPIRED", "too_low": "BID_TOO_LOW"}.items()}
+    if meta.get("proxy"):
+        summary["proxy"] = meta["proxy"]
+    sb = out / "server_bids_us.json"
+    if sb.exists():  # card #162: every bid of ours as the server logged it (lead = deadline - landing, server clock)
+        summary["us_bids_server"] = [{"round": b["round"], "amount": b["amount"], "lead_ms": b["lead_ms"]}
+                                     for b in json.loads(sb.read_text())]
+    if (out / "saw_bids.json").exists():  # the emulated host clock's verdict on each bid (proxy-side)
+        summary["us_bids_host_clock"] = [{"round": b["round"], "margin": b["margin"], "real_margin": b["real_margin"],
+                                          "refused": b.get("refused"), "code": b.get("code")}
+                                         for b in json.loads((out / "saw_bids.json").read_text())]
     (out / "summary.json").write_text(json.dumps(summary, indent=1, default=str))
     print("\nSUMMARY " + json.dumps(summary, indent=1, default=str))
     return 0
@@ -588,6 +697,14 @@ def main() -> int:
     r.add_argument("--bot-bin", default="", help="prebuilt bot binary (default: build bot/ of this tree)")
     r.add_argument("--bot-flag", action="append", default=[], metavar="NAME=VALUE", help="extra flag for our bot")
     r.add_argument("--out", default="")
+    r.add_argument("--latency", default="", metavar="MIN-MAX",
+                   help="proxy in front of our bot adding MIN..MAX ms each way, e.g. 25-75 (rehearse.py's Proxy)")
+    r.add_argument("--jitter", default="0.02:150-400", metavar="P:MIN-MAX",
+                   help="with --latency: bursts, a share P of messages gets MIN..MAX ms more ('' = none)")
+    r.add_argument("--clock-drift", default="", metavar="DRIFT:PERIOD_S",
+                   help="show our bot the organizers' host clock: gains DRIFT, stepped back every PERIOD_S "
+                        "(measured: 0.045:31 = +4.5 %%, ~1.4 s step every ~31 s; cards #137/#149)")
+    r.add_argument("--proxy-seed", type=int, default=1, help="seed of the proxy's delays and the clock's phase/base")
 
     z = sub.add_parser("analyze", help="re-read a finished run dir")
     z.add_argument("dir")
