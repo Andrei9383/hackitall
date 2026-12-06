@@ -24,7 +24,14 @@ GROOMS = {
                             "+vanilla-opus:1+sniper:1+whale:1+dumper:1+follower:1+halfres:1+bargain:1+flipper:1+filler:1+ref:1"),
     "f40/covaliu": ("finals40", "covaliu:2+covaliu-open2:1+covaliu-hard:1+vanilla-gemini-v3:3+vanilla-gemini-v2:3"
                                 "+vanilla-opus-v3:3+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1"),
+    "lik/rusher": ("likely", "rusher:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1"),
+    "lik/ra7van": ("likely", "ra7van-v2:2+vanilla-gemini-v3:4+vanilla-gemini-v2:3+vanilla-opus-v3:4+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1"),
+    "tlike/strong": ("triallike", "vanilla-gemini-v3:4+vanilla-gemini-v2:4+vanilla-opus-v3:4+vanilla-opus-v2:4+vanilla-gemini:2+vanilla-opus:1"),
 }
+base.SCEN["lik-rusher"] = ("g:lik/rusher", [])
+base.SCEN["lik-ra7van"] = ("g:lik/ra7van", [])
+base.SCEN["tlike-strong"] = ("g:tlike/strong", [])
+base.SCEN["div-likely"] = ("d:diverse-likely", [])
 base.SCEN["lik-strong"] = ("g:lik/strong", [])
 base.SCEN["lik-mixed"] = ("g:lik/mixed", [])
 base.SCEN["f40-cov"] = ("g:f40/covaliu", [])
@@ -38,11 +45,15 @@ _play = base.play
 
 def play(a, league: str, scen: str, arm: str, out: Path) -> None:
     room, extra = base.SCEN[scen]
-    if not room.startswith("g:"):
+    if room.startswith("d:"):
+        args = [league, "--games", str(a.games), "--seed", str(a.seed), "--out", str(out), "--room", room[2:],
+                "--preset", "finals", "--lineup", arm, "--ticks", "500", "--map-visible"]
+    elif room.startswith("g:"):
+        suite, lineup = GROOMS[room[2:]]
+        args = [league, "--games", str(a.games), "--seed", str(a.seed), "--out", str(out), "--suite", suite,
+                "--preset", "finals", "--lineup", f"{arm}:1+{lineup}", "--ticks", "500", "--map-visible"]
+    else:
         return _play(a, league, scen, arm, out)
-    suite, lineup = GROOMS[room[2:]]
-    args = [league, "--games", str(a.games), "--seed", str(a.seed), "--out", str(out), "--suite", suite,
-            "--preset", "finals", "--lineup", f"{arm}:1+{lineup}", "--ticks", "500", "--map-visible"]
     args += extra + a.extra.split()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LAB_PARAM_")}
     env.setdefault("GOGC", "800")
