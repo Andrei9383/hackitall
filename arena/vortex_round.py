@@ -6,7 +6,7 @@
     # 2. commit bot/rooms/r1 on the round card and run the menu there (the build prints this exact command)
     git add bot/rooms/r1 && git commit -m "round r1 scenario" -q
     lab submit <card> --run league --cmd "python3 arena/vortex_round.py play" --grid scen=r1 \
-        --grid arm=sunday,vortex,fix30,hot,cold,premhot,premcold --grid shard=0,1 --cpus 4 --mem 6G
+        --grid arm=sunday,vortex,fix30,hot,cold,premhot,premcold --grid shard=0,1,2,3 --cpus 4 --mem 6G
     # 3. wait for the runs and decide (reads the lab logs; guard rooms come from the menu's cache)
     python3 arena/vortex_round.py pool --card <card> --scen r1 --wait
 
@@ -343,7 +343,7 @@ def build(a, obs: dict) -> int:
     p("\nNEXT (commit the scenario on the round card, run the menu on the lab, then decide):")
     p(f"  git add bot/rooms/{a.name} && git commit -qm 'round {a.name}: scenario (card #176 kit)'")
     p(f"  lab submit {a.card} --run league --cmd \"python3 arena/vortex_round.py play\" --grid scen={a.name} "
-      f"--grid arm={arms} --grid shard=0,1 --cpus 4 --mem 6G")
+      f"--grid arm={arms} --grid shard=0,1,2,3 --cpus 4 --mem 6G")
     p(f"  python3 arena/vortex_round.py pool --card {a.card} --scen {a.name} --wait")
     text = "\n".join(L)
     (out / "fit.txt").write_text(text + "\n")
@@ -479,7 +479,7 @@ def decide(data: dict, scens: list[str], m: dict) -> list[str]:
         if v["gain"] is None:
             why.append("not played on the round scenario")
         elif v["gain"][1] <= 0:
-            why.append(f"scenario gain {v['gain'][0]:+.2f} not significant (low end {v['gain'][1]:+.2f})")
+            why.append(f"no significant scenario gain (dP1 {v['gain'][0]:+.2f}, low end {v['gain'][1]:+.2f})")
         if v["lose"]:
             why.append("significant P1 loss in " + ", ".join(v["lose"]))
         if v["dnq"]:
@@ -596,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
     po.add_argument("--card")
     po.add_argument("--logs", nargs="*")
     po.add_argument("--wait", action="store_true", help="poll the lab until every run of the round scenario finished")
-    po.add_argument("--shards", type=int, default=2)
+    po.add_argument("--shards", type=int, default=4, help="shards per arm submitted (--grid shard=0..N-1)")
     po.add_argument("--timeout", type=float, default=1200)
     po.add_argument("--no-cache", action="store_true", help="ignore the guard cache (guard rooms run live instead)")
     po.add_argument("--save-cache", action="store_true", help="write the guard rooms' games to the menu's guard.json")
