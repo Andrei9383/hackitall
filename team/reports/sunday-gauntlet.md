@@ -1,10 +1,11 @@
 # Sunday gauntlet (card #139): one fixed test over every real field, the merge set, the full tune
 
-**Status (2026-12-06 ~04:20):** merge set merged (#131 gated, #147 gated I18, #137, #143; then #148 off, #149,
-#153 off, #160). Phase C: t9080 is the one tuned candidate that passes. **Interim RC2 = card #164
-(`params/sunday-rc2a.json` = t9080 alone, +3.2 to +4.2 % vs main, no room loss)**; t9080 + #153 measured +6.35 %
-but #153 is provisional (bugs fixed on #163); #159 re-run with its slot-2 fix (section 4.4). Not tagged: the main
-session decides.
+**Status (2026-12-06 ~06:15):** pin candidate **rc2b = main ffa0e34 + `--params params/sunday-rc2b.json`** (card
+#167: t9080 + #163's fixed tight supply). By placement (the user's objective) on 27 balanced rooms + the final-field
+rooms at T=500: P(1st) .675 -> .775 (+.100 [+.077, +.123]) vs main, margin over the best rival +364k -> +584k, no
+balanced room down more than one game in 24, DNQ 0; T400 / T600 hold (section 4.6). Between-round switches, not
+defaults: #159 c159-w5 (pb20 +.10, but fires in 1-5 % of s40 games), hz (rejected: finals40-type margin losses),
+#169 anti-snipe (section 4.8). Tag and S8 lines: section 4.9. The user decides; the main session tags.
 
 ## Recommendation
 
@@ -755,16 +756,8 @@ provisional** until #163's file is re-run.
 
 ### 4.3 RC2 proposal (not tagged; the main session confirms with the user)
 
-- **Interim safe candidate (pinned if the combinations don't settle in time): card #164** = main 828d879 +
-  `bot/params/sunday-rc2a.json` = t9080 alone (+4.20 % / repeat +4.08 % / fresh batch +3.18 % vs main on 35 rooms,
-  no room loss, DNQ 0). Run with `--params params/sunday-rc2a.json`.
-- Full candidate, once validated together: main + t9080 + #153's `tightSupply` (#163's fixed version) + #159's
-  `concFrac` if it passes (section 4.4), as one params file re-run on every room including pb20 / pb20-stress.
-- Tag `sunday-rc2` = the main commit holding the chosen file. Spice, live, core and cmd/bot are unchanged from
-  aff5c65 (#149 and #153 included) to 828d879.
-- S8 line: RC2 BUILD (card #139/#164): git tag sunday-rc2 = <hash> + params/sunday-rc2a.json (or the full file):
-  build in a detached worktree, go test, go build, check vcs.revision and a clean tree; run with --params. Fallback
-  stays sunday-fallback-rc0 (43bcb49).
+Superseded by 4.5-4.6: **rc2b (card #167, `params/sunday-rc2b.json`) on main ffa0e34**; rc2a (card #164, t9080
+alone) is the same binary's fallback params file. Tag and runbook lines: 4.9.
 
 ### 4.4 #159 @52bbdb5 (slot-2 fix) and the pb20 bar
 
@@ -1068,4 +1061,36 @@ Wave-1 pooling: `--runs 8891-8898,8909,8910,8914,8915,8943-8945,8948-8952`; I18 
   `--exclude`, `--labels`, `--ranks`, `--md`, `--json`).
 - Scratch card/142: the candidate overlays (`variants/*.json`), `base-sunday.json`.
 - Branch `sunday-i18-defaults` (a9390f9): the I18 defaults diff, no card.
+
+### 4.7 hz (repHorizonCap 500, repHorizonGame 1.0; #555) on rc2b
+
+Same rooms and seeds as 4.6 (base and rc2b reproduce 4.6 exactly), scratch = main ffa0e34 (+ #135 off; = main,
+70 / 70), tune#10316-10355. Balanced P(1st) / margin: rc2b .775 / +584k, rc2b + hz .793 / +617k, rc2b + w5 + hz
+.799 / +623k. hz vs rc2b, paired: P(1st) +.018 [+.009, +.027], margin +33k ± 9k, score +0.81 %; but one game in 24
+lost in five balanced rooms (div/likely, f40/covaliu, f40/rusher, tf/sunday-trial, v2/sunday-scrim) and significant
+margin losses exactly where the Sunday maps sit: tf/sunday-finals40 -155k [-259, -51], f40/ra7van -78k [-150, -7],
+v2/sunday-scrim -42k [-72, -12] (score: 6 finals40 / likely / sunday rooms significantly down, worst -4.3 %). Its
+gain is on pb20 / pb13 / s40-type rooms (exploit +.022, flip +.017). **Not a re-pin candidate.**
+
+### 4.8 #169 anti-snipe (ConcSnipeHeat, off by default)
+
+PENDING_AS
+
+### 4.9 Pin and runbook lines (for S8, after the user decides)
+
+- RC2 PIN (card #139 / #167): `git tag sunday-rc2 ffa0e34` (main: #163 merged, #159 merged off, #167's
+  `bot/params/sunday-rc2b.json`). Build on the laptop that runs it: `git worktree add --detach ../rc2 sunday-rc2 &&
+  cd ../rc2/bot && go test ./... && go build -o spicebot ./cmd/bot`; `go version -m spicebot | grep vcs` must show
+  revision ffa0e34 and modified=false. Start each round with `--params params/sunday-rc2b.json` (the bot logs the
+  params at start: auctionHorizon 63, tightSupply true, tightFix true).
+- FALLBACKS (same binary, params only): `params/sunday-rc2a.json` (t9080 without the tight supply); then
+  `params/default.json`; then the tag sunday-fallback-rc0 (43bcb49) with its default.
+- BETWEEN-ROUND SWITCH #159 (concentration, c159-w5): only if the last round looked like practice game 20 (the
+  two-zone premium stores closed at >= 0.7 x the starting cash, one after another, and we won none). It lifts pb20
+  P(1st) .50 -> .60 but fires in 1-5 % of s40-like games and lost 1st in 2 of 120 there. Needs a combined file
+  (rc2b + c159-w5 = card/142 `bot/tune/gauntlet/tuned/t9080-c163-w5.json`): not on main; a one-file card if the team
+  wants the switch. `params/c159-w5-tight.json` on main is NOT that file (no t9080 dims, no tightFix).
+- DO NOT use hz (repHorizonCap 500 / repHorizonGame 1.0): it loses margin on the finals40 / sunday rooms (4.7).
+- Selection rule used for all of this: placement first (balanced-room P(1st) and margin, worst room), exotic rooms
+  only as DNQ / collapse checks; total score as a tie-break.
 
