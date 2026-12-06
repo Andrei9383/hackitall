@@ -85,6 +85,11 @@ func (s *Spice) harvJitter(o *core.Obs, round int64) int64 {
 	return j
 }
 
+// harvSwept (card #170, fix 8): round r is bid only because of 1b (its cap is the floor): #159's gate stays out.
+func (s *Spice) harvSwept(r *core.Round) bool {
+	return s.p.Fix170&8 != 0 && s.gd != nil && s.gd.harv != nil && s.gd.harv.swept[r.ID]
+}
+
 func (s *Spice) harvOff(o *core.Obs, v *auctionView) bool {
 	return v.desperate || (v.ri.known && v.ri.slots == 0) || o.Set.StartingBalance <= 0
 }
@@ -126,6 +131,9 @@ func (s *Spice) harvVeto(o *core.Obs, ix *index, v *auctionView, r *core.Round, 
 	veto := s.guardVeto(o, v, r, val)
 	if !s.p.HarvSweep && !s.p.HarvPatience {
 		return veto
+	}
+	if s.p.Fix170&8 != 0 && s.gd != nil && s.gd.harv != nil {
+		delete(s.gd.harv.swept, r.ID) // card #170: swept is this call's verdict (harvSwept reads it)
 	}
 	st := ix.store[r.StoreID]
 	if st == nil || s.harvOff(o, v) {
@@ -199,11 +207,19 @@ func (s *Spice) harvWait(o *core.Obs, ix *index, v *auctionView, st *core.Store)
 	if spend <= 0 {
 		return false
 	}
-	rich := 0
+	rich, slots := 0, 0
 	for i := range o.Teams {
 		t := &o.Teams[i]
-		if bidder(o, t) && t.Stores < 2 && t.Balance >= spend {
-			rich++
+		if !bidder(o, t) || t.Stores >= 2 || t.Balance < spend {
+			continue
+		}
+		rich++
+		slots += int(min(int64(2-t.Stores), t.Balance/spend)) // card #170 (fix 4): two free slots, twice our cash
+	}
+	if rich < k && slots >= k {
+		s.guardMark("c170_slots", firstOpen(o))
+		if s.p.Fix170&4 != 0 {
+			return false
 		}
 	}
 	return rich < k

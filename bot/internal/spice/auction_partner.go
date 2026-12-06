@@ -69,7 +69,22 @@ func (s *Spice) partnerCap(o *core.Obs, ix *index, v *auctionView, r *core.Round
 	if pi >= c.thr || pi < s.p.PartnerShare*c.med {
 		return 0, false
 	}
+	if len(st.Zones) >= 2 { // card #170 (fix 1): a two-zone store is #168's premium, never an 8k partner
+		s.guardMark("c170_2z", r.ID)
+		if s.p.Fix170&1 != 0 {
+			return 0, false
+		}
+	}
+	if chancesLeft(o, v) <= s.p.DNQSafetyRounds+2 { // card #170 (fix 16): the no-store endgame is bidCap's
+		s.guardMark("c170_endgame", r.ID)
+		if s.p.Fix170&16 != 0 {
+			return 0, false
+		}
+	}
 	cp := int64(s.p.PartnerCapFrac * float64(sb))
+	if s.p.Fix170&16 != 0 && o.Set.MaxBid > 0 && cp > o.Set.MaxBid {
+		cp = o.Set.MaxBid
+	}
 	if free := o.Balance - v.committed - v.wc; cp > free {
 		cp = free
 	}
@@ -94,6 +109,19 @@ func (s *Spice) partnerAmount(o *core.Obs, r *core.Round, base, cap int64) int64
 		return 0
 	}
 	g := s.guardState()
+	if s.p.Fix170&2 != 0 { // card #170: no exact 3,000 (or 1.12 x high + 25) for a sniper to beat by 1
+		if g.partnerJit == nil {
+			g.partnerJit = map[int64]int64{}
+		}
+		j, ok := g.partnerJit[r.ID]
+		if !ok {
+			j = 1 + int64(s.rng.Intn(int(math.Max(19, 0.002*float64(o.Set.StartingBalance)))))
+			g.partnerJit[r.ID] = j
+		}
+		if x += j; x > cap {
+			x = cap
+		}
+	}
 	if g.partnerBid == nil {
 		g.partnerBid = map[int64]int64{}
 	}
