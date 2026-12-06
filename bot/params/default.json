@@ -162,5 +162,5 @@
   "tightMaxTranches": 8,
   "tightBumpStart": 0,
   "tightBumpStep": 1,
-  "tightDecayTicks": 5
+  "tightDecayTicks": 2
 }

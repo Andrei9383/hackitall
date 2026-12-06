@@ -674,7 +674,7 @@ func DefaultParams() Params {
 		TightMaxTranches: 8,
 		TightBumpStart:   0, // card #153: +1 up front measured -3.3 % vs 0 on the s40 stress room (premiums mostly idle, #95)
 		TightBumpStep:    1,
-		TightDecayTicks:  5,
+		TightDecayTicks:  2, // card #153: s40 stress +6.1 % at 2, +5.5 % at 5, +4.7 % at 10 (a long-lived premium is mostly idle, #95)
 	}
 }
 

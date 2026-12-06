@@ -673,6 +673,9 @@ func (s *Spice) tightOffer(o *core.Obs, sp *core.Supplier, pc, base int64) int64
 	x := &s.sx
 	if b := x.tightBump[sp.ID]; b > 0 && o.Tick-x.tightTick[sp.ID] >= int64(s.p.TightDecayTicks) {
 		x.tightBump[sp.ID], x.tightTick[sp.ID] = b-1, o.Tick
+		if b == 1 {
+			x.avoidN[sp.ID] = 0 // clean again: the next miss at the cap avoids for AvoidTicks, not a doubled spell
+		}
 	}
 	var prem int64
 	if float64(sp.Used) >= s.p.TightUtil*float64(sp.Capacity) {
