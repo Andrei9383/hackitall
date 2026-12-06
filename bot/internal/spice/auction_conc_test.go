@@ -243,3 +243,23 @@ func TestConcSlot2(t *testing.T) {
 		t.Fatalf("concFrac 0: the base's avail %.0f, got %.0f", before, a)
 	}
 }
+
+// Guards: the rule acts only with two store slots and one round open at a time (parallel rounds: a lift on one
+// candidate would starve the others).
+func TestConcGuards(t *testing.T) {
+	s := concNew(t, "")
+	o := crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	if e := concEvalOf(s, o, 1); !e.on() {
+		t.Fatalf("base case: on: %+v", e)
+	}
+	o.Set.MaxStores = 3
+	if e := concEvalOf(s, o, 1); e.prem || e.on() {
+		t.Fatalf("maxStores 3: off: %+v", e)
+	}
+	o.Set.MaxStores = 2
+	o.Open = append(o.Open, core.Round{ID: 103, StoreID: 3, EndsAtMs: o.Open[0].EndsAtMs, Open: true})
+	if e := concEvalOf(s, o, 1); e.prem || e.on() {
+		t.Fatalf("two rounds open (parallel): off: %+v", e)
+	}
+}

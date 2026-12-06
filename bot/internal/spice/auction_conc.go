@@ -31,9 +31,11 @@ import (
 // prices) in v2Worth's opportunity cost, (b) the slot cap is replaced by: free - ConcReserveWC x wc - the cheapest
 // alternative's price (at most ConcLeftMax x the starting cash), at most ConcFrac x free; (c) the decisive bid
 // is at least min(cap, the clearing level + 1); and (d) once such a store is won, the next slot's cash keeps
-// ConcReserveWC x wc per free slot instead of the base's wc per store held + 1, and (e) rule 2's veto (wait for a
-// better store) is off: with that cash the better stores are out of reach (pb13hot: after a rule win spice never
-// bid again while seven stores went unsold, 83 of 200 games ended with one store). Losing such a round costs nothing; winning one leaves a free slot
+// ConcReserveWC x wc per free slot instead of the base's wc per store held + 1, premium alternatives cost the
+// room's hot level and alternatives above our cash carry no opportunity cost (pb13hot: after a rule win spice never
+// bid again while seven stores went unsold, 83 of 200 games ended with one store: every store it could afford was
+// worth < 0 against the cheap premium stores the ladder expected). Rule 2 (wait for a better store) stays: switching
+// it off after a rule win took the first affordable store (s40-g12 -20 %, pb13 -16 %). Losing such a round costs nothing; winning one leaves a free slot
 // and the reserve for a leftover store. The desperate / endgame paths of bidCap still override it.
 
 // concEval is the gate for one store.
@@ -59,8 +61,10 @@ type concRoom struct {
 // concApplies: the rule may act at all (switch on, two or more slots, no store held or led, starting cash and
 // standings known).
 func (s *Spice) concApplies(o *core.Obs, ix *index, v *auctionView) bool {
-	return s.p.ConcFrac > 0 && maxStores(o) >= 2 && v.holding == 0 && len(ix.owned) == 0 && !v.desperate &&
-		o.Set.StartingBalance > 0 && v.ri.known
+	// maxStores 2 only (the slot logic is two stores); one round open at a time (parallel rounds: committing ~88k
+	// to one candidate starves the others, keep the base policy).
+	return s.p.ConcFrac > 0 && maxStores(o) == 2 && len(o.Open) <= 1 && v.holding == 0 && len(ix.owned) == 0 &&
+		!v.desperate && o.Set.StartingBalance > 0 && v.ri.known
 }
 
 // concRoomState computes (or reads from the cache) the room's side of the gate.

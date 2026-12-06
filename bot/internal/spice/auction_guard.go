@@ -278,9 +278,6 @@ func (s *Spice) guardVeto(o *core.Obs, v *auctionView, r *core.Round, val float6
 	if s.cheapPartnerOK(o, v, r, val) || (s.p.Slot2Fill && s.slot2FillOK(o, newIndex(o), v, r)) { // card #135
 		return false
 	}
-	if s.p.ConcFrac > 0 && s.gd != nil && s.gd.concHeld {
-		return false // card #159 (e): after a store won through the rule, the better stores are out of reach
-	}
 	if s.guardWanted(o, v, val) {
 		if s.p.GuardLossLimit > 0 {
 			s.guardState().wanted[r.ID] = true
