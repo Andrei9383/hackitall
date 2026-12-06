@@ -149,6 +149,9 @@ func (ev *evaluator) run(cands []json.RawMessage, eps []*episode) ([][]outcome, 
 // forceMapVisible (tune --map-visible, card #142): every episode plays with the map visible.
 var forceMapVisible bool
 
+// diagReport (tests only): receives our strategy's report after each episode.
+var diagReport func(map[string]float64)
+
 func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 	strat := "spice"
 	if bytes.Contains(params, []byte(`"_strategy"`)) { // card #142: a variant file naming another strategy
@@ -197,6 +200,11 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 		JitterMs: netJitterMs})
 	if err != nil {
 		return outcome{}, fmt.Errorf("room %s, map %s: %w", e.room.Name, e.m.Name, err)
+	}
+	if diagReport != nil {
+		if r, ok := us.(core.Reporter); ok {
+			diagReport(r.Report())
+		}
 	}
 	me := res.Houses[usAt]
 	best := int64(math.MinInt64)
