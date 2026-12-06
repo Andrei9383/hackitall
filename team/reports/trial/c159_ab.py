@@ -85,7 +85,9 @@ def rows_of(path: Path) -> dict[int, dict]:
         us = next(h for h in g["houses"] if h["name"] == "spice-1")
         rep = us.get("report") or {}
         z2 = [r for r in g.get("rounds", []) if r.get("winner") == "spice-1" and r.get("zones", 0) >= 2]
+        best = max((h["score"] for h in g["houses"] if h is not us), default=0)
         out[g["game"]] = {"m": g["map"], "s": us["score"], "st": us["stores"], "c": us["customers"], "rk": us.get("rank", 0),
+                          "mg": us["score"] - best,
                           "rep": {k: round(v, 3) for k, v in rep.items() if "conc" in k},
                           "spend": (us.get("telemetry") or {}).get("auctionSpend", 0),
                           "z2": len(z2), "z2hi": sum(1 for r in z2 if r.get("price", 0) >= 60_000)}
@@ -99,7 +101,7 @@ def pair(label: str, base: dict[int, dict], var: dict[int, dict]) -> list[dict]:
         rows.append({"l": label, "g": gi, "m": b["m"], "b": b["s"], "v": v["s"], "bs": b["st"], "vs": v["st"],
                      "bc": b["c"], "vc": v["c"], "rep": v["rep"], "bsp": b["spend"], "vsp": v["spend"],
                      "bz2": b["z2"], "vz2": v["z2"], "bz2hi": b["z2hi"], "vz2hi": v["z2hi"],
-                     "brk": b["rk"], "vrk": v["rk"]})
+                     "brk": b["rk"], "vrk": v["rk"], "bmg": b["mg"], "vmg": v["mg"]})
     return rows
 
 
@@ -155,6 +157,12 @@ def rank_line(rows: list[dict]) -> str:
     if n < 2:
         return "  rank: n/a"
     out = []
+    if all("bmg" in r for r in rr):  # our score minus the best rival's, per game
+        b = [r["bmg"] for r in rr]
+        v = [r["vmg"] for r in rr]
+        d = [y - x for x, y in zip(b, v)]
+        hw = tval(n) * st.stdev(d) / math.sqrt(n) if st.stdev(d) > 0 else 0.0
+        out.append(f"margin vs best rival {st.mean(b):,.0f} -> {st.mean(v):,.0f} ({st.mean(d):+,.0f} [{st.mean(d) - hw:+,.0f}, {st.mean(d) + hw:+,.0f}])")
     for name, f in (("rank", lambda r, k: r[k]), ("P(1st)", lambda r, k: 1.0 if r[k] == 1 else 0.0)):
         b = [f(r, "brk") for r in rr]
         v = [f(r, "vrk") for r in rr]
