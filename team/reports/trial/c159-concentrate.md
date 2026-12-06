@@ -135,7 +135,7 @@ often as base. A cheap-first variant is a follow-up.
 ## Recommendation
 
 **Ship `bot/params/c159-w5.json` as the #159 option** (concFrac 0.92, 5 of the last 5 premium closes hot); with
-#153 on, `c159-w5-tight.json`. Worst case over the 16 cells measured with it: s40-g7 -0.1 [-0.8, +0.6]; no cell is
+#153 on, `c159-w5-tight.json`. Worst case over the 15 cells measured with it: s40-g7 -0.1 [-0.8, +0.6]; no cell is
 significantly negative; every pb20 cell gains +5.3 .. +7.6 % (P(1st) +0.08 .. +0.18), including the hotter / waiter /
 copycat flips; colder pb20 (-0.20) and every cold field (pb13, s40, sunday-v2, t24, t26) are unchanged or within
 +-0.4 %. `c159-w4r` gains ~1.5 points more in pb20 (+8.7) at a worst cell of -0.45 [-1.19, +0.29]; `c159-w4` and
