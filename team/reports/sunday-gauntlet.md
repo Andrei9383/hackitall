@@ -798,7 +798,29 @@ spice copycats on pb20 / s40-g12 / pb13. 60 games per room.
 **Verdict: pin t9080 alone (card #164, on main).** #159 @80cab8b (`c159-w4`: fires only after 4 of the last 4
 premium closes were hot) is running next (tune#10033-10054).
 
-PENDING_W4
+### 4.5 #159 @80cab8b (c159-w4) and #163's fixed tight (c163)
+
+Scratch card/142 @c0b6a2f = main + #159 @80cab8b + #163 bf192f4; everything off = main (70 / 70). c159-w4 =
+concFrac 0.92 firing only after 4 of the last 4 premium closes were hot; c163 = `{"tightSupply": true, "tightFix":
+true}` (#163: avoidance doubles once per tick, resets after a clean window). Same 56 rooms and seeds as 4.4 (base
+and t9080 reproduce 4.4 on all 650 shared games), T=500, 2100 paired games per arm (tune#10082-10179; runs fed at
+most 6 at a time).
+
+| arm (vs main) | worst room [95 % CI] | significant room losses | mean [95 % CI] |
+|---|---|---|---|
+| t9080 (#164) | f40/adversarial -5.4 [-10.2, -0.6] | 1 | +5.36 [+4.53, +6.18] |
+| **t9080 + c163** | **m3/mixed -0.6 [-2.0, +0.9]** | **0** | **+7.73 [+6.89, +8.58]** |
+| t9080 + w4 | f40/adversarial -5.4 [-10.2, -0.6] | 1 | +5.44 [+4.59, +6.29] |
+| t9080 + w4 + c163 | s40/g12-alive -0.8 [-4.3, +2.7] | 0 | +7.81 [+6.95, +8.68] |
+
+- t9080 + c163 vs t9080: +2.25 % [+2.02, +2.48] (worst tf/g2 -0.4 [-0.8, -0.1]); f40/adversarial -5.4 -> +0.3,
+  pb13 +2.8, s40 +1.3, every flip room positive.
+- w4 on top of t9080 + c163: +0.08 [-0.15, +0.30]; pb20 +3.3, pb20-stress +0.08 +3.0, pb20 copycats +8.7, but s40
+  g12-alive -2.8 [-4.9, -0.8] and g12 -1.8 [-3.3, -0.4]. Far safer than c159-on (s40 -20 %), still a switch.
+
+**Candidate RC2 (to discuss with the team before the user decides): main + #163 merged + params = t9080 +
+`{"tightSupply": true, "tightFix": true}`.** Until #163 is on main, #164 (t9080 alone) stays the pin. T400 / T600
+for t9080 + c163: PENDING_46
 
 ## 5. #137 (live clock drift/steps): what the sim can and cannot say
 
