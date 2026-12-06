@@ -337,6 +337,23 @@ func (b *bot) plan(o *core.Obs, r core.Round, rs *roundState) {
 			rs.cap = b.uniform(p.SecondFracLo, p.SecondFracHi) * bal * (p.CapBase + (1-p.CapBase)*v)
 		}
 		final(p.LeadLoMs, p.LeadHiMs)
+	case "regular-pb20": // card #160, practice game 20 Diana: one top store (sealed, high cap) + one cheap 1-zone store
+		ownTop, ownCheap := false, false
+		for _, m := range o.Mine {
+			if b.value(m.ID) >= p.ValueMin {
+				ownTop = true
+			} else {
+				ownCheap = true
+			}
+		}
+		switch {
+		case !ownTop && (v >= p.ValueMin || (ownCheap && left <= p.LastRounds)):
+			rs.cap = b.uniform(p.FirstFracLo, p.FirstFracHi) * bal
+			final(p.LeadLoMs, p.LeadHiMs)
+		case !ownCheap && v < p.ValueMin && v >= 0.3 && prog >= p.SecondProg:
+			rs.cap = b.uniform(p.SecondFracLo, p.SecondFracHi) * bal
+			final(p.SecondLeadLoMs, p.SecondLeadHiMs)
+		}
 	case "andrei-s2": // scrim S2 Andrei 2: one sealed bid per round, 330-920 ms before the end
 		if slot == 0 && v >= p.ValueMin {
 			rs.cap = b.uniform(p.FirstFracLo, p.FirstFracHi) * bal
