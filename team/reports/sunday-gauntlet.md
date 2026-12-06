@@ -512,8 +512,9 @@ m3 x2, s1, s2, v2 x5), T=500, n=768 (tune#9148-9153):
 
 **#148** (top1SealedCap, off by default): card/148 @17a8a95 at its defaults is bit-identical to its merge base
 (main with #137 + #131 @0bc8b4d) in 70 of 70 episodes over the 35 rooms (score, rank, stores), and with #131's
-parameters set to main's it is bit-identical to main before #131 (70 of 70). It merged the
-ungated #131 and needs a sync with main before review.
+parameters set to main's it is bit-identical to main before #131 (70 of 70). **After its sync** (card/148
+@a048909 = main 64a832d + card/131 + #148), merged onto the scratch (main 785036b's `bot/` + the harness): go test
+spice/tune ok, bit-identical to main at defaults in 70 of 70 episodes, every house's score (jitter/skew 10).
 
 ## 4. The full-compute tune (Phase C)
 
