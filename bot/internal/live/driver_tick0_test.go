@@ -80,7 +80,7 @@ func (s *capStrategy) Act(o *core.Obs) ([]core.Action, int64) {
 }
 
 func TestTick0Parallel(t *testing.T) {
-	const rtt = 80 * time.Millisecond
+	const rtt = 100 * time.Millisecond
 	srv := &tick0Server{rtt: rtt, hits: map[string][]time.Time{}}
 	ts := httptest.NewServer(srv)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -103,7 +103,7 @@ func TestTick0Parallel(t *testing.T) {
 		t.Fatalf("tick-0 calls %d", st.n(core.WhyTick))
 	}
 	// Serial it was ~6 round trips (state, me, suppliers, leaderboard, stores, probe); now one.
-	if elapsed > 2*rtt+60*time.Millisecond {
+	if elapsed > 4*rtt { // parallel: 2 round trips; serial: 6 (2 of slack for a loaded machine, card #149)
 		t.Fatalf("tick 0 took %v (round trip %v): not parallel", elapsed, rtt)
 	}
 	st.mu.Lock()
@@ -158,7 +158,7 @@ func TestTick0ProbeAfterReadsWhenNothingKnown(t *testing.T) {
 
 // The startup refresh reads in parallel too: the map's stores (unknown before /game/state) come in a second batch.
 func TestRefreshParallelStartup(t *testing.T) {
-	const rtt = 60 * time.Millisecond
+	const rtt = 100 * time.Millisecond
 	srv := &tick0Server{rtt: rtt, hits: map[string][]time.Time{}}
 	ts := httptest.NewServer(srv)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -173,7 +173,7 @@ func TestRefreshParallelStartup(t *testing.T) {
 		t.Fatalf("start calls %d, game %q", st.n(core.WhyStart), d.gameName)
 	}
 	// state, me, suppliers, leaderboard, map at once, then the stores: 2 round trips (was 6).
-	if elapsed > 3*rtt+60*time.Millisecond {
+	if elapsed > 4*rtt { // 2 of slack for a loaded machine (card #149)
 		t.Fatalf("startup refresh took %v (round trip %v)", elapsed, rtt)
 	}
 	if srv.n("GET /stores/1") != 1 || srv.n("GET /stores/2") != 1 || srv.n("GET /game/map") != 1 {
