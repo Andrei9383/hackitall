@@ -772,8 +772,10 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 	}
 	sb := o.Set.StartingBalance
 	var ce concEval // card #159 (zero value with ConcFrac 0)
+	altThr, altLvl := math.Inf(1), 0.0
 	if s.p.ConcFrac > 0 {
 		ce = s.concGate(o, ix, v, st, piNow)
+		altThr, altLvl = s.concAltLevel(o, ix, v, ce)
 	}
 	for i := range alts {
 		a := &alts[i]
@@ -814,8 +816,8 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 			}
 			a.price = math.Max(minBid, topBid)
 		}
-		if ce.on() && a.pi >= ce.thr {
-			a.price = math.Max(a.price, ce.level) // card #159: a premium alternative costs what the room pays
+		if a.pi >= altThr {
+			a.price = math.Max(a.price, altLvl) // card #159: a premium alternative costs what the room pays
 		}
 	}
 	k := maxStores(o) - v.holding

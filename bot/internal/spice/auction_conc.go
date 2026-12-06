@@ -185,6 +185,24 @@ func (s *Spice) concSlot2(o *core.Obs, v *auctionView, free int64, k int, avail 
 	return avail
 }
 
+// concAltLevel (a): the profit threshold and price at which premium alternatives are priced in v2Worth's
+// opportunity cost: the gate's level when it is on for the store (holding none), and after a store won through the
+// rule the room's hot level (the ladder priced the premium stores still to come at 5-10k where the room paid 70-84k:
+// every store we could still afford came out worth < 0, pb20). (+Inf, 0) otherwise.
+func (s *Spice) concAltLevel(o *core.Obs, ix *index, v *auctionView, ce concEval) (float64, float64) {
+	if ce.on() && ce.level > 0 {
+		return ce.thr, ce.level
+	}
+	if s.gd == nil || !s.gd.concHeld || v.holding < 1 || v.desperate || o.Set.StartingBalance <= 0 || !v.ri.known {
+		return math.Inf(1), 0
+	}
+	c := s.concRoomState(o, ix, v)
+	if c.thr <= 0 || c.level <= 0 {
+		return math.Inf(1), 0
+	}
+	return c.thr, c.level
+}
+
 // concReach (d): after a store won through the rule, the most we can pay for another store (alternatives above it
 // have no surplus for us: with ~10k left, the opportunity cost of the big stores made every store we could afford
 // worth < 0 and spice never bid again); +Inf otherwise.
