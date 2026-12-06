@@ -563,6 +563,26 @@ type Params struct {
 	TightBumpStart   int64   `json:"tightBumpStart"`
 	TightBumpStep    int64   `json:"tightBumpStep"`
 	TightDecayTicks  int     `json:"tightDecayTicks"`
+
+	// ---- card #163: fixes to TightSupply (review of #153); TightFix false = #153 as merged ----
+
+	// TightFix (with TightSupply): (1) a drill's avoidance spell doubles at most once per tick, however many of our
+	// contracts there miss on that tick (several tight tranches at the cap, or the queued contracts a restart sees);
+	// (2) the doubling count (avoidN) returns to zero once TightMissTicks ticks have passed after the end of the last
+	// avoidance spell without a miss there, on every drill: it no longer waits for a learned premium to decay (a miss
+	// at a premium >= MaxPremium never armed one, so the count stayed up for the whole game); (3) the tight premium
+	// steps down by the ticks elapsed (one per TightDecayTicks), also while the drill is not tight: a premium learned
+	// once no longer comes back when the drill is tight again 50 ticks later; (4) a miss on a drill listed below pc
+	// takes the tight path even when the contract was not signed as tight (tick 0, a top-up signed before the drill
+	// filled, a contract signed before a restart); (5) with a contract duration cap below TightMinDur, orders on a
+	// tight drill are not split (short contracts multiply the number of contracts; the server allows 5,000).
+	TightFix    bool `json:"tightFix"`
+	TightMinDur int  `json:"tightMinDur"`
+	// TightDecayMax > TightDecayTicks (with TightSupply): adaptive decay. A tight miss at an offer we already missed
+	// at on that drill (the decay walked us back under a rival that holds that price) doubles the drill's decay
+	// period, up to TightDecayMax; it returns to TightDecayTicks after TightMissTicks + period ticks without a tight
+	// miss there. 0: a fixed TightDecayTicks.
+	TightDecayMax int `json:"tightDecayMax"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -754,6 +774,10 @@ func DefaultParams() Params {
 		TightBumpStart:   0, // card #153: +1 up front measured -3.3 % vs 0 on the s40 stress room (premiums mostly idle, #95)
 		TightBumpStep:    1,
 		TightDecayTicks:  2, // card #153: s40 stress +6.1 % at 2, +5.5 % at 5, +4.7 % at 10 (a long-lived premium is mostly idle, #95)
+
+		TightFix:      false, // card #163: off = #153 as merged; bot/params/c163-*.json turn it on
+		TightMinDur:   10,
+		TightDecayMax: 0,
 	}
 }
 
@@ -813,7 +837,8 @@ func (p Params) validate() error {
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1,
 		p.TightUtil < 0, p.TightUtil > 1, math.IsNaN(p.TightUtil), p.TightMissTicks < 0, p.TightTrancheQty < 1,
-		p.TightMaxTranches < 1, p.TightBumpStart < 0, p.TightBumpStep < 0, p.TightDecayTicks < 1:
+		p.TightMaxTranches < 1, p.TightBumpStart < 0, p.TightBumpStep < 0, p.TightDecayTicks < 1,
+		p.TightMinDur < 0, p.TightDecayMax < 0:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	if p.CheapPartnerFrac < 0 || p.CheapPartnerFrac >= 1 || math.IsNaN(p.CheapPartnerFrac) || // card #135
