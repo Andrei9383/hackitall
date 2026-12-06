@@ -74,3 +74,12 @@ A tuned file replaces `bot/params/default.json` only if it
    (our bot reads `--params`; pass it with `--grid params=bot/params/tuned-x.json`), plus one vanilla room
    (`--grid opponents=zoo:vanilla-opus`) and two scenarios,
 and the card's note records both numbers.
+
+## Exploiter search (card #91)
+
+`--exploit <zoo strategy> --exploit-space params/zoo/exploit-space-<x>.json [--exploit-obj hurt|gap] [--exploit-seats 4]
+[--exploit-us params/a.json+params/b.json]` tunes a rival's parameters to hurt spice (or to beat it), with spice fixed in
+the "us" seat. `--exploit-eval "a@x.json+b"` judges fixed exploiters: spice's paired total-score change vs control,
+P(1st) and margin over the best rival. `--rooms exploit` = pb20, pb13, s40-g12, finals40 mixed. Results:
+team/reports/exploit.md; gauntlet rooms: bot/params/zoo/exploit-rooms.json. Adoption rule for a spice change: no worse
+than control on every exploit room, as well as the usual rooms.
