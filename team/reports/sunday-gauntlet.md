@@ -1,11 +1,11 @@
 # Sunday gauntlet (card #139): one fixed test over every real field, the merge set, the full tune
 
-**Status (2026-12-06 ~06:15):** pin candidate **rc2b = main ffa0e34 + `--params params/sunday-rc2b.json`** (card
-#167: t9080 + #163's fixed tight supply). By placement (the user's objective) on 27 balanced rooms + the final-field
-rooms at T=500: P(1st) .675 -> .775 (+.100 [+.077, +.123]) vs main, margin over the best rival +364k -> +584k, no
-balanced room down more than one game in 24, DNQ 0; T400 / T600 hold (section 4.6). Between-round switches, not
-defaults: #159 c159-w5 (pb20 +.10, but fires in 1-5 % of s40 games), hz (rejected: finals40-type margin losses),
-#169 anti-snipe (section 4.8). Tag and S8 lines: section 4.9. The user decides; the main session tags.
+**Status (2026-12-06 ~06:45):** balanced-room P(1st) at T=500 (27 balanced + 13 final-field rooms, 1428 paired
+games; 4.6-4.13): main .675, rc2a .749, **rc2b .775** (pin candidate, main ffa0e34 + `params/sunday-rc2b.json`),
+rc2c (rc2b + c159-w5 + #166 + #168) .797, rc2c-fixed (#170) .803, vortex (#165, another strategy, unrehearsed)
+.865; DNQ 0 everywhere. Every rc2b-based file has a 1-in-2268 collapse from #163's tight supply (4.13, reported on
+#163). Rejected: hz (4.7), #169 anti-snipe (4.8). Pin options and S8 lines: 4.9. The user decides; the main
+session tags.
 
 ## Recommendation
 
