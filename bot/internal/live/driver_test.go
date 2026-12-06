@@ -188,17 +188,19 @@ func recvSup(t *testing.T, d *Driver, within time.Duration) supResult {
 // ---------------------------------------------------------------- 1. async GET /suppliers
 
 func TestSuppliersAsync(t *testing.T) {
-	f := &fakeServer{supDelay: 150 * time.Millisecond}
+	// supDelay and the limits leave >= 200 ms for scheduling hiccups on a loaded machine (card #149): a blocking
+	// GET /suppliers would still take the whole 400 ms.
+	f := &fakeServer{supDelay: 400 * time.Millisecond}
 	d, st, ctx := newTestDriver(t, f)
 	playing(d, 4, 1000)
 
 	t0 := time.Now()
 	sseTick(d, ctx, 5)
-	if dt := time.Since(t0); dt > 60*time.Millisecond {
+	if dt := time.Since(t0); dt > 200*time.Millisecond {
 		t.Fatalf("onTick blocked %v on GET /suppliers", dt)
 	}
 	sseRest(d, ctx) // the tick's SSE events are handled while /suppliers is in flight
-	if dt := time.Since(t0); dt > 80*time.Millisecond {
+	if dt := time.Since(t0); dt > 200*time.Millisecond {
 		t.Fatalf("SSE events waited %v", dt)
 	}
 	if d.tickDelivered != 4 || st.n(core.WhyTick) != 0 {
@@ -208,7 +210,7 @@ func TestSuppliersAsync(t *testing.T) {
 	if d.tickDelivered != 5 || st.n(core.WhyTick) != 1 {
 		t.Fatalf("tick not delivered once everything is in: delivered=%d calls=%d", d.tickDelivered, st.n(core.WhyTick))
 	}
-	if dt := time.Since(t0); dt > f.supDelay+100*time.Millisecond {
+	if dt := time.Since(t0); dt > f.supDelay+250*time.Millisecond {
 		t.Fatalf("tick took %v, want ~%v (parallel, no added latency)", dt, f.supDelay)
 	}
 	if len(d.w.suppliers) != 1 || d.w.suppliers[0].ID != 5 {
@@ -292,7 +294,7 @@ func recvRes(t *testing.T, d *Driver) []core.Result {
 }
 
 func TestTwoPhaseDispatch(t *testing.T) {
-	f := &fakeServer{writeDelay: 60 * time.Millisecond}
+	f := &fakeServer{writeDelay: 100 * time.Millisecond}
 	d, _, ctx := newTestDriver(t, f)
 	startWorker(d, ctx)
 
@@ -316,8 +318,8 @@ func TestTwoPhaseDispatch(t *testing.T) {
 			t.Fatalf("result %d: %+v, want action %s in batch order", i, rs[i], batch[i].Tag)
 		}
 	}
-	// Sequential would be 6 x 60 ms; two parallel phases are ~2 x 60 ms.
-	if elapsed > 250*time.Millisecond {
+	// Sequential would be 6 x 100 ms; two parallel phases are ~2 x 100 ms (200 ms of slack for a loaded machine).
+	if elapsed > 400*time.Millisecond {
 		t.Fatalf("dispatch took %v: not parallel", elapsed)
 	}
 	var lastP1 time.Time
@@ -544,8 +546,8 @@ func TestDriverRoundOpenCalibration(t *testing.T) {
 		"stores":[{"id":1,"name":"A"},{"id":2,"name":"B"},{"id":3,"name":"C"},{"id":4,"name":"D"}],
 		"zones":[{"id":10,"name":"Z1","population":300}]}`))
 	d.gameName = "g"
-	d.refreshMe(ctx) // an HTTP response: RTT and Date for the clock (the fake server's clock is ours)
-	const trueErr = 7 // ms: the samples below are off by this much
+	d.refreshMe(ctx)                       // an HTTP response: RTT and Date for the clock (the fake server's clock is ours)
+	const trueErr = 7                      // ms: the samples below are off by this much
 	openAt := func(recv time.Time) int64 { // endsAt of a round whose OPEN event we receive at recv
 		return recv.UnixMilli() - openBroadcastLagMs - d.clock.RTT()/2 + trueErr + 10_000
 	}

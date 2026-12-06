@@ -47,8 +47,16 @@ func main() {
 	clockDrift := fs.Bool("clock-drift", true, "follow a server clock that drifts or is stepped (card #137; switches on only "+
 		"when the round openings show it, the log's clock-open model=1; false: the clock as before card #137)")
 	clockDriftMargin := fs.Int64("clock-drift-margin", 50, "with the drift model on, bids land this many ms earlier")
-	clockStepSafety := fs.Int64("clock-step-safety", 100, "with the drift model on, a step back found by a Date header "+
-		"inside the round is applied this many ms short (bids that much earlier in those rounds; 0: none)")
+	clockStepSafety := fs.Int64("clock-step-safety", 100, "with --clock-fail-early=false: a step back found by a Date "+
+		"header inside the round is applied this many ms short (bids that much earlier in those rounds; 0: none)")
+	clockFailEarly := fs.Bool("clock-fail-early", true, "card #149: every residual clock error makes bids early, never "+
+		"late (Date-header corrections go to the header's upper bound, the Date floor while the clock is unsteady, "+
+		"stale-bound restarts, the steepest-line rate search); false: the drift model as card #137 left it (only the "+
+		"parallel-openings merge, the 25 %/s rate clamp and the walk-back over several unconfirmed jumps stay)")
+	clockRevert := fs.String("clock-revert", "", "card #149: single fail-early switches to put back as #137 had them, "+
+		"comma list: step-known (a Date-caught step = line - known step + --clock-step-safety, not the header's upper "+
+		"bound), raise-lo (a server-ahead Date header lifts the line to its lower bound, not its upper), unsteady-floor "+
+		"(no Date floor while unsteady / provisional), open-restart, step-floor, restart-tol, rate")
 	clockUnsteadyMargin := fs.Int64("clock-unsteady-margin", 500, "before the drift model can decide (first 3 round openings), "+
 		"bids land this many ms earlier (and never after the newest Date header's bound) while the Date headers show an "+
 		"unsteady server clock (never on a steady one; 0: off)")
@@ -68,6 +76,10 @@ func main() {
 	_ = level.UnmarshalText([]byte(*logLevel))
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 
+	if err := live.CheckClockRevert(*clockRevert); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	if *tick0 != "fast" && *tick0 != "classic" {
 		fmt.Fprintln(os.Stderr, "--tick0: want fast or classic")
 		os.Exit(2)
@@ -104,7 +116,8 @@ func main() {
 	d := live.New(live.Options{Server: *server, APIKey: *apiKey, Strategy: strat, TicksHint: *ticks,
 		LogDir: *logDir, ExitOnFinish: *exitOnFinish, NoClockClamp: !*clockClamp, FastTick0: *tick0 == "fast",
 		NoClockDrift: !*clockDrift, ClockDriftMarginMs: *clockDriftMargin, NoClockDateSteps: !*clockDateSteps,
-		ClockUnsteadyMarginMs: *clockUnsteadyMargin, ClockStepSafetyMs: stepSafetyOpt(*clockStepSafety)})
+		ClockUnsteadyMarginMs: *clockUnsteadyMargin, ClockStepSafetyMs: stepSafetyOpt(*clockStepSafety),
+		NoClockFailEarly: !*clockFailEarly, ClockRevert: *clockRevert})
 	if err := d.Run(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("driver stopped", "err", err)
 		os.Exit(1)

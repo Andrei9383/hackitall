@@ -260,6 +260,24 @@ func TestSnipeMissWindow(t *testing.T) {
 	if s.snipeMisses != 1 || s.hiddenSnipeLead(o) != base {
 		t.Fatalf("after 5 snipes on time: misses %d lead %d, want 1 and %d", s.snipeMisses, s.hiddenSnipeLead(o), base)
 	}
+	// Card #149: a snipe refused with BID_TOO_LOW arrived on time (the engine checks the deadline first): it
+	// counts as on time; a non-snipe one changes nothing.
+	s = mustNew(t, "")
+	res(s, 1, true, "ROUND_EXPIRED")
+	res(s, 2, true, "ROUND_EXPIRED")
+	if s.snipeMisses != 2 {
+		t.Fatalf("two misses: %d", s.snipeMisses)
+	}
+	res(s, 3, false, "BID_TOO_LOW")
+	if len(s.snipeHist) != 2 {
+		t.Fatalf("a non-snipe BID_TOO_LOW entered the window: %v", s.snipeHist)
+	}
+	for id := int64(4); id <= 8; id++ {
+		res(s, id, true, "BID_TOO_LOW")
+	}
+	if s.snipeMisses != 1 {
+		t.Fatalf("after 5 snipes refused BID_TOO_LOW (on time): misses %d, want 1", s.snipeMisses)
+	}
 	// Window 0: as before card #137 (any accepted bid clears the consecutive misses).
 	s = mustNew(t, `{"snipeMissWindow": 0}`)
 	res(s, 1, true, "ROUND_EXPIRED")

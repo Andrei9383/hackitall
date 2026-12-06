@@ -14,7 +14,17 @@ func (s *Spice) snipeHit(b *bidState) {
 	}
 }
 
-// snipeMiss: the round was over when our bid arrived (ROUND_EXPIRED, NO_OPEN_ROUND, ROUND_CLOSED).
+// snipeOnTime: a refusal the engine only gives a bid that arrived before the deadline (BID_TOO_LOW: its
+// ensureBeforeDeadline runs first) is a snipe on time too (card #149; the window rule only).
+func (s *Spice) snipeOnTime(b *bidState) {
+	if s.p.SnipeMissWindow > 0 && b.snipe {
+		s.snipeRecord(false)
+	}
+}
+
+// snipeMiss: the round was over when our bid arrived (ROUND_EXPIRED, NO_OPEN_ROUND, ROUND_CLOSED). Any bid
+// counts, snipe-timed or not: a bid sent earlier than its snipe window and still late is stronger evidence that
+// our deadline timing is off (card #149 kept this on purpose: it only ever widens the lead, i.e. bids earlier).
 func (s *Spice) snipeMiss() {
 	if s.p.SnipeMissWindow <= 0 {
 		s.snipeMisses++

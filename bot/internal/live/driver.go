@@ -32,10 +32,12 @@ type Options struct {
 	ExitOnFinish   bool   // return once a game this process saw running is FINISHED
 	NoClockClamp   bool   // round-open clock samples not clamped to the Date-header bounds (card #65 off)
 	// Card #137 (clockdrift.go): a drifting / stepped server clock.
-	NoClockDrift       bool  // never switch to the drift model (the clock as before card #137)
-	ClockDriftMarginMs int64 // with the drift model on, bids land this much earlier
-	NoClockDateSteps   bool  // with the drift model on, Date headers only ever move bids earlier
-	ClockStepSafetyMs  int64 // a step back found by a Date header is applied this much short (0 = default, < 0 = none)
+	NoClockDrift       bool   // never switch to the drift model (the clock as before card #137)
+	ClockDriftMarginMs int64  // with the drift model on, bids land this much earlier
+	NoClockDateSteps   bool   // with the drift model on, Date headers only ever move bids earlier
+	ClockStepSafetyMs  int64  // a step back found by a Date header is applied this much short (0 = default, < 0 = none)
+	NoClockFailEarly   bool   // the drift model as card #137 left it (card #149's fail-early changes off)
+	ClockRevert        string // card #149's single switches put back as #137 had them (comma list, --clock-revert)
 	// ClockUnsteadyMarginMs: bids land this much earlier before the drift model can decide, while the Date
 	// headers show an unsteady server clock (Clock.UnsteadyMarginMs).
 	ClockUnsteadyMarginMs int64
@@ -117,18 +119,22 @@ type Driver struct {
 const quietBeforeWake = 1500 * time.Millisecond
 
 func New(opt Options) *Driver {
+	clock, _ := newClock149(&Clock{NoClamp: opt.NoClockClamp, NoDrift: opt.NoClockDrift, DriftMarginMs: opt.ClockDriftMarginMs,
+		NoDateSteps: opt.NoClockDateSteps, UnsteadyMarginMs: opt.ClockUnsteadyMarginMs, StepSafetyMs: opt.ClockStepSafetyMs},
+		!opt.NoClockFailEarly, opt.ClockRevert) // main checks ClockRevert (CheckClockRevert)
 	d := &Driver{
-		opt: opt,
-		c:   client.New(opt.Server, opt.APIKey),
-		clock: &Clock{NoClamp: opt.NoClockClamp, NoDrift: opt.NoClockDrift, DriftMarginMs: opt.ClockDriftMarginMs,
-			NoDateSteps: opt.NoClockDateSteps, UnsteadyMarginMs: opt.ClockUnsteadyMarginMs, StepSafetyMs: opt.ClockStepSafetyMs},
+		opt:     opt,
+		c:       client.New(opt.Server, opt.APIKey),
+		clock:   clock,
 		log:     NewEventLog(opt.LogDir),
 		actCh:   make(chan []core.Action, 4096),
 		resCh:   make(chan []core.Result, 4096),
 		supCh:   make(chan supResult, 16),
 		asyncCh: make(chan asyncResult, 64),
 
-		watchEvery: 3 * time.Second,
+		// Card #149: not a whole number of seconds, so the watchdog's Date headers sweep the server's sub-second
+		// phase (a 3 s period samples one phase: the Date bounds then miss a drift that stays inside one second).
+		watchEvery: 3137 * time.Millisecond,
 	}
 	d.c.OnResponse = d.clock.Observe
 	d.resetGame()
@@ -1599,6 +1605,10 @@ func (d *Driver) sendParallel(ctx context.Context, group []core.Action, idx []in
 // sendOne sends one action and records a Retry-After pause.
 func (d *Driver) sendOne(ctx context.Context, a core.Action) core.Result {
 	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	var ci map[string]int64
+	if a.Kind == core.Bid {
+		ci = d.clock.DriftInfo() // card #149: the clock's state as the bid goes out (rehearse.py prints it)
+	}
 	sent := time.Now()
 	srvSent := sent.UnixMilli() + d.clock.Offset()
 	err := d.send(rctx, a)
@@ -1616,8 +1626,9 @@ func (d *Driver) sendOne(ctx context.Context, a core.Action) core.Result {
 		bt := d.bids.Load().add(a.Round, bidTiming{SentMs: sent.UnixMilli(), SrvSentMs: srvSent, RttMs: rtt, Code: code})
 		d.log.Write("action", "bid", struct {
 			core.Result
-			Timing bidTiming `json:"timing"`
-		}{r, bt})
+			Timing bidTiming        `json:"timing"`
+			Clock  map[string]int64 `json:"clock,omitempty"`
+		}{r, bt, ci})
 	} else {
 		d.log.Write("action", kindName(a.Kind), r)
 	}
