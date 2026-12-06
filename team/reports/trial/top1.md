@@ -89,7 +89,8 @@ exactly 0 ("sanity" line; 0 exceptions in every run below), so the variance come
 fired.
 
 Base = `bot/params/c148-base.json` = the I18 overlay (`ladderPrice 2, rivalCond 2, ladderFitFloor 0.1,
-ladderFitScope 1`, card #147, merging next) on main with #131. Variants (`bot/params/`):
+ladderFitScope 1`, main's default since card #147) on main with #131; the runs span commits from before and after
+the #147 merge, each run paired within one commit. Variants (`bot/params/`):
 
 | preset | top1 settings (others = defaults) | meaning |
 |---|---|---|
@@ -103,22 +104,32 @@ ladderFitScope 1`, card #147, merging next) on main with #131. Variants (`bot/pa
 | `c148-nogate.json` | + top1Slot2Frac 1, top1HeatK 0, top1HeatCash 0 | standout only (no heat gate) |
 | `c148-on-noi18.json` | top1Frac 0.835, no I18 overlay | for a base without I18 |
 
-Commands (lab, `--cpus 4`, `--mem 2G` trial rooms / `3G` v3-bot rooms; each run = 100 games x (1 + variants)):
+Commands (lab; each run = `--games` paired games x (1 + variants); the per-game `T1G` lines of all runs pooled):
 
 ```
+# targets, T = 500 (seeds 148100-148350, 50-100 games a run)
 lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --room trialfield-g3 \
-  --room-params trial-ph-bench=params/zoo/bench{bench}.json --label g3b{bench} --games 100 \
-  --var params/c148-on.json+params/c148-s30.json+params/c148-s100.json+params/c148-nogate.json" \
-  --grid bench=70,79 --grid seed=148100,148200 --cpus 4 --mem 2G
-lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --games 100 --var ..." \
-  --grid room=trialfield-g3-bench,trialfield-sunday-v2,trialfield-sunday-v2-sniper,trialfield-g2,trialfield-scrim-t24,trialfield-scrim-t26 ...
-lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --games 100 --suite finals40 --var params/c148-s100.json" \
-  --grid mix=mixed,ra7van,covaliu --grid seed=148100,148200 --cpus 4 --mem 3G
-lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --games 100 --mix mixed --var params/c148-s100.json" \
-  --grid suite=likely,trial-m3 --grid seed=148100,148200 --cpus 4 --mem 3G
-lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py ... --seed 148400 --var params/c148-s100.json" --grid ticks=400,600 ...
-lab submit 148 --run league --cmd "python3 team/reports/97/dnq_scan.py --suite crowded --games 64 --us {us} --seed 148500" \
-  --grid us=spice@bot/params/c148-base.json,spice@bot/params/c148-s100.json,spice@bot/params/c148-nogate.json --cpus 4 --mem 3G
-# pool the per-game lines of every run (lab logs <run> > run.log):
+  --room-params trial-ph-bench=params/zoo/bench{bench}.json --label g3b{bench} --games 50 \
+  --var params/c148-g1.json+params/c148-g2.json+params/c148-soft.json" --grid bench=70,79 --grid seed=148100,148150 --cpus 2 --mem 1G
+lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --games 50 --var params/c148-g1.json+..." \
+  --grid room=trialfield-sunday-v2,trialfield-sunday-v2-sniper,trialfield-g3-bench --grid seed=148100,148150,148200,148250 --cpus 2 --mem 2G
+# T = 400 / 600
+lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py ... --var params/c148-g1.json" --grid bench=70 --grid ticks=400,600 --grid seed=148400
+# guardrails
+lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --games 50 --var params/c148-g1.json" \
+  --grid room=trialfield-g2,trialfield-scrim-t24,trialfield-scrim-t26 --grid seed=148100,148150 --cpus 2 --mem 1G
+lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --games 50 --suite finals40 --var params/c148-s100.json+params/c148-g1.json+params/c148-g2.json" \
+  --grid mix=mixed,ra7van,covaliu --grid seed=148100,148150 --cpus 2 --mem 2G
+lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --games 50 --mix mixed --var ..." --grid suite=likely,trial-m3 --grid seed=148100,148150
+# practice-game maps (card #152)
+lab submit 148 --run league --cmd "python3 team/reports/trial/top1_ab.py --games 50 --var params/c148-g1.json+params/c148-s100.json+params/c148-soft.json" \
+  --grid room=trialfield-pb13,trialfield-s40-g12,trialfield-s40-g7 --grid seed=148600,148650 --cpus 2 --mem 2G
+# scarce map
+lab submit 148 --run league --cmd "python3 team/reports/97/dnq_scan.py --suite crowded --games 32 --us {us} --seed 148500" \
+  --grid us=spice@bot/params/c148-base.json,spice@bot/params/c148-s100.json,spice@bot/params/c148-g1.json --cpus 2 --mem 2G
+# pool (lab logs <run> > run.log for each run):
 python3 team/reports/trial/top1_ab.py --pool *.log
 ```
+
+Beware: a later `lab submit` with the same grid values replaces the earlier runs even when `--cmd` differs (give
+each room its own grid name, as `bench=` above).
