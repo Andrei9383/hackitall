@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 )
 
 // Params controls every tunable aspect of the Vortex strategy.
@@ -96,6 +97,16 @@ type Params struct {
 	AvoidTicks       int     `json:"avoidTicks"`       // base avoid ticks after a cap miss
 	MaxAvoidTicks    int     `json:"maxAvoidTicks"`    // cap on avoid duration (prevents 48-tick lockouts)
 	BlindAfterTicks  int     `json:"blindAfterTicks"`  // empty ticks before blind queueing
+
+	// ---- Card #172 hardening (all off by default = vortex as card #165 left it; bot/params/vortex-sunday.json) ----
+	FirstLeadMs     int64   `json:"firstLeadMs"`     // live: before any bid round trip is measured, snipes fire at least this early (spice DomFirstLeadMs)
+	DPCache         bool    `json:"dpCache"`         // reuse solveRoundDP's continuation tables while their inputs are unchanged (same bids)
+	FixDeadEarly    bool    `json:"fixDeadEarly"`    // neon: count zero-revenue / idle ticks only once some house has sold (no tick-2 "all dead")
+	FixAnyCash      bool    `json:"fixAnyCash"`      // neon: decide anyCash before the rival loop (a broke rival listed first is not given full cash)
+	FixInitLatch    bool    `json:"fixInitLatch"`    // neon: map tiers are computed again until suppliers are known (no medPi = 0 latch)
+	AnchorFloorFrac float64 `json:"anchorFloorFrac"` // neon 1-credit trap: a DP bid below this x starting cash is raised to it (if still worth it)
+	DespJitter      bool    `json:"despJitter"`      // neon: an all-in desperate bid is lowered by 1..19 so clones do not tie
+	CashGuard       bool    `json:"cashGuard"`       // auction cash <= starting cash - our closed wins' prices (a stale balance cannot overspend)
 }
 
 // DefaultParams returns Vortex's mathematically derived baseline parameters.
@@ -192,7 +203,8 @@ func DefaultParams() Params {
 	}
 }
 
-// ParseParams decodes a JSON overlay onto DefaultParams, rejecting unknown fields.
+// ParseParams decodes a JSON overlay onto DefaultParams, rejecting unknown fields and values that would divide by
+// zero or make NaNs (card #172, neon turn 9).
 func ParseParams(raw json.RawMessage) (Params, error) {
 	p := DefaultParams()
 	if len(bytes.TrimSpace(raw)) == 0 {
@@ -203,5 +215,55 @@ func ParseParams(raw json.RawMessage) (Params, error) {
 	if err := dec.Decode(&p); err != nil {
 		return p, fmt.Errorf("vortex params: %w", err)
 	}
+	if err := p.validate(); err != nil {
+		return p, fmt.Errorf("vortex params: %w", err)
+	}
 	return p, nil
+}
+
+func (p *Params) validate() error {
+	pos := []struct {
+		name string
+		v    float64
+	}{
+		{"sealedSigma", p.SealedSigma}, {"unseenSigma", p.UnseenSigma}, {"bellmanStep", p.BellmanStep},
+		{"bufferAdjust", p.BufferAdjust}, {"defaultHorizon", p.DefaultHorizon}, {"valueRealization", p.ValueRealization},
+		{"bellmanGamma", p.BellmanGamma}, {"minTierSigma", p.MinTierSigma}, {"maxTierSigma", p.MaxTierSigma},
+	}
+	for _, x := range pos {
+		if !(x.v > 0) || math.IsInf(x.v, 0) {
+			return fmt.Errorf("%s = %v: must be > 0", x.name, x.v)
+		}
+	}
+	nonneg := []struct {
+		name string
+		v    float64
+	}{
+		{"ourRatingMult", p.OurRatingMult}, {"compMarginFrac", p.CompMarginFrac}, {"monopolyBonus", p.MonopolyBonus},
+		{"wcReserveTicks", p.WCReserveTicks}, {"minWCReserve", float64(p.MinWCReserve)}, {"maxWCReserve", float64(p.MaxWCReserve)},
+		{"premiumPiRatio", p.PremiumPiRatio}, {"priorPremShare", p.PriorPremShare}, {"priorStdShare", p.PriorStdShare},
+		{"rolloutNoise", p.RolloutNoise}, {"futureOverpay", p.FutureOverpay}, {"futureContestedW", p.FutureContestedW},
+		{"quietStdPartScale", p.QuietStdPartScale}, {"snipeRTTMult", p.SnipeRTTMult}, {"repWeight", p.RepWeight},
+		{"bufferTicks", p.BufferTicks}, {"avgSmooth", p.AvgSmooth}, {"priorAvgFrac", p.PriorAvgFrac},
+		{"roomDemandFrac", p.RoomDemandFrac}, {"anchorFloorFrac", p.AnchorFloorFrac}, {"firstLeadMs", float64(p.FirstLeadMs)},
+	}
+	for _, x := range nonneg {
+		if !(x.v >= 0) || math.IsInf(x.v, 0) {
+			return fmt.Errorf("%s = %v: must be >= 0", x.name, x.v)
+		}
+	}
+	if p.MaxWCReserve < p.MinWCReserve {
+		return fmt.Errorf("maxWCReserve %d < minWCReserve %d", p.MaxWCReserve, p.MinWCReserve)
+	}
+	if p.BellmanStep > 4.5 || p.BellmanGamma > 1 {
+		return fmt.Errorf("bellmanStep %v (want <= 4.5) / bellmanGamma %v (want <= 1)", p.BellmanStep, p.BellmanGamma)
+	}
+	if p.AnchorFloorFrac > 0.5 {
+		return fmt.Errorf("anchorFloorFrac %v: want <= 0.5", p.AnchorFloorFrac)
+	}
+	if p.DPRollouts < 0 || p.DPCashBins < 0 || p.BellmanHorizon < 0 || p.BellmanRefresh < 0 || p.TrancheQty < 0 ||
+		p.TightTrancheQty < 0 || p.MinTranche < 0 || p.TopUpDur < 0 {
+		return fmt.Errorf("negative count (dpRollouts, dpCashBins, bellmanHorizon, bellmanRefresh, trancheQty, tightTrancheQty, minTranche, topUpDur)")
+	}
+	return nil
 }

@@ -1,9 +1,12 @@
 package vortex
 
 import (
+	"encoding/binary"
+	"hash/fnv"
 	"math"
 	"math/rand"
 	"sort"
+	"time"
 
 	"hackitall/bot/internal/core"
 )
@@ -168,6 +171,11 @@ func (v *Vortex) hiddenSnipeLead(o *core.Obs) int64 {
 	if lead < 120 {
 		lead = 120
 	}
+	// Card #172: no bid round trip measured yet -> the 60 ms one-way prior may be far too short on a slow link
+	// (neon: 150-300 ms). Fire the first snipes at least FirstLeadMs early, as spice's DomFirstLeadMs does.
+	if v.rttMs <= 0 && v.p.FirstLeadMs > lead {
+		lead = minInt64(v.p.FirstLeadMs, maxLead)
+	}
 	return lead
 }
 
@@ -237,7 +245,9 @@ func (v *Vortex) initMapTiers(o *core.Obs, ix *index, closed map[int64]bool) {
 	}
 	am.hasMultiZ = has1 && has2
 	am.medPi = medianFloat(pis)
-	am.initDone = true
+	// Card #172 FixInitLatch (neon): without suppliers economicPi is 0 for every store, so medPi = 0 would stay
+	// latched for the whole auction; compute the tiers again on the next call instead.
+	am.initDone = !v.p.FixInitLatch || (len(o.Suppliers) > 0 && am.medPi > 0)
 }
 
 func (v *Vortex) isPremium(st *core.Store, pi float64) bool {
@@ -764,7 +774,23 @@ func (v *Vortex) solveRoundDP(
 	uPass := make([]float64, bins+1)   // continuation value with `slotsLeft` slots if we PASS curSt
 
 	nRem := len(rem)
-	if nRem > 0 {
+	// Card #172 DPCache: the rollouts below depend only on these inputs (their RNG is seeded from them too), and the
+	// driver calls us on every auction broadcast and again at the snipe wake-up. Same key -> same tables, same bid.
+	var key uint64
+	cached := false
+	t0 := time.Now()
+	v.rep["dp_calls"]++
+	if v.p.DPCache && nRem > 0 {
+		key = dpKey(len(o.Closed), curSt.ID, slotsLeft, bins, spendable, minBidF, sb, rem, remValPass, remValWin, rivals, ts)
+		if v.dpc == nil || v.dpcClosed != len(o.Closed) {
+			v.dpc, v.dpcClosed = map[uint64][2][]float64{}, len(o.Closed)
+		}
+		if e, ok := v.dpc[key]; ok {
+			u1After, uPass, cached = e[0], e[1], true
+			v.rep["dp_hits"]++
+		}
+	}
+	if nRem > 0 && !cached {
 		rollouts := v.p.DPRollouts
 		if rollouts < 4 {
 			rollouts = 4
@@ -928,6 +954,12 @@ func (v *Vortex) solveRoundDP(
 			u1After[c] *= invM
 			uPass[c] *= invM
 		}
+		if v.p.DPCache {
+			v.dpc[key] = [2][]float64{u1After, uPass}
+		}
+	}
+	if us := float64(time.Since(t0).Microseconds()); us > v.rep["dp_us_max"] {
+		v.rep["dp_us_max"] = us
 	}
 
 	interp := func(arr []float64, cashRem float64) float64 {
@@ -1090,6 +1122,25 @@ func (v *Vortex) solveRoundDP(
 	if bestBid <= 0 {
 		return 0, false
 	}
+	// Card #172 (neon, the 1-credit trap): for unseen rivals winProb is flat at low bids (only part x their lognormal
+	// mass, far above), so the DP can pick a bid of a few credits on a store worth tens of thousands and hand it to
+	// any cheap anchor bidder. Raise such a bid to AnchorFloorFrac x starting cash when that still beats passing.
+	if v.p.AnchorFloorFrac > 0 {
+		floor := int64(math.Ceil(v.p.AnchorFloorFrac * sb))
+		if floor > bidMax {
+			floor = bidMax
+		}
+		if bestBid < floor {
+			winVal := curVal - float64(floor)
+			if slotsLeft >= 2 {
+				winVal += interp(u1After, float64(spendable-floor))
+			}
+			if winVal > passVal {
+				v.rep["anchor_floor"]++
+				bestBid = floor
+			}
+		}
+	}
 	return bestBid, true
 }
 
@@ -1158,6 +1209,15 @@ func (v *Vortex) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64
 	var maxRivalCash int64
 	anyCash := false
 	richRivals := 0
+	if v.p.FixAnyCash {
+		// Card #172 (neon): decide whether balances are known before the loop, so a broke rival listed before the
+		// first one with cash is skipped instead of being given the full starting cash.
+		for i := range o.Teams {
+			if o.Teams[i].Name != o.Me && o.Teams[i].Balance > 0 {
+				anyCash = true
+			}
+		}
+	}
 	for i := range o.Teams {
 		t := &o.Teams[i]
 		if t.Name == o.Me {
@@ -1233,7 +1293,23 @@ func (v *Vortex) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64
 			wc = finalWC
 		}
 	}
-	free := o.Balance - committed
+	bal := o.Balance
+	if v.p.CashGuard && o.Set.StartingBalance > 0 {
+		// Card #172: our cash cannot exceed the starting cash minus what our closed wins cost. A balance read before
+		// the leaderboard caught up with a close (slow link, async refresh near a wake-up) would otherwise count the
+		// price of the store just won as still spendable.
+		paid := int64(0)
+		for i := range o.Closed {
+			if o.Closed[i].Winner == o.Me && o.Me != "" {
+				paid += o.Closed[i].PricePaid
+			}
+		}
+		if c := o.Set.StartingBalance - paid; c < bal {
+			bal = c
+			v.rep["cash_guard"]++
+		}
+	}
+	free := bal - committed
 	spendable := free - wc
 	if desperate {
 		spendable = maxInt64(free-wc/2, free/2)
@@ -1370,6 +1446,9 @@ func (v *Vortex) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64
 			if amount < spendable-20 {
 				amount += 1 + int64(v.rng.Intn(19))
 			}
+		} else if desperate && v.p.DespJitter && amount >= spendable-20 && spendable-base > 40 {
+			// Card #172 (neon): the all-in desperate bid had no jitter, so two copies tied on free - wc/2.
+			amount = spendable - 1 - int64(v.rng.Intn(19))
 		}
 		if amount > spendable {
 			amount = spendable
@@ -1536,4 +1615,58 @@ func empLogStd(xs []float64, priorSigma, lo, hi float64) float64 {
 		s = hi
 	}
 	return s
+}
+
+// dpKey hashes every input of solveRoundDP's rollouts (card #172 DPCache).
+func dpKey(nClosed int, cur int64, slotsLeft, bins int, spendable int64, minBid, sb float64, rem []remStore,
+	pass, win []float64, rivals []rivalAgent, ts *tierStats) uint64 {
+	h := fnv.New64a()
+	var b [8]byte
+	i64 := func(x int64) { binary.LittleEndian.PutUint64(b[:], uint64(x)); h.Write(b[:]) }
+	f64 := func(x float64) { binary.LittleEndian.PutUint64(b[:], math.Float64bits(x)); h.Write(b[:]) }
+	i64(int64(nClosed))
+	i64(cur)
+	i64(int64(slotsLeft))
+	i64(int64(bins))
+	i64(spendable)
+	f64(minBid)
+	f64(sb)
+	i64(int64(len(rem)))
+	for _, r := range rem {
+		i64(r.id)
+		f64(r.pi)
+		if r.prem {
+			i64(1)
+		} else {
+			i64(0)
+		}
+	}
+	for _, x := range pass {
+		f64(x)
+	}
+	i64(int64(len(win)))
+	for _, x := range win {
+		f64(x)
+	}
+	i64(int64(len(rivals)))
+	for _, r := range rivals {
+		h.Write([]byte(r.name))
+		i64(int64(r.slots))
+		i64(int64(r.stores))
+		f64(r.cash)
+		f64(r.premSh)
+		f64(r.stdSh)
+		if r.seen {
+			i64(1)
+		} else {
+			i64(0)
+		}
+	}
+	for _, x := range []float64{ts.premTopPrice, ts.premTopShare, ts.premSigma, ts.premRefPi, ts.stdTopPrice0,
+		ts.stdTopPrice1, ts.stdTopShare, ts.stdSigma, ts.stdRefPi} {
+		f64(x)
+	}
+	i64(int64(ts.premN))
+	i64(int64(ts.stdN))
+	return h.Sum64()
 }
