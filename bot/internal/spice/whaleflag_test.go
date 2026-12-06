@@ -85,7 +85,13 @@ func TestWhaleFlagAtRoundOpen(t *testing.T) {
 	if len(b) != 1 || b[0].Amount != 30_000 || b[0].Tag != "flag" || b[0].Round != 101 {
 		t.Fatalf("flag on: one 30k flag at round open, got %v", acts)
 	}
-	if fire := o.Open[0].EndsAtMs - on.effectiveSnipeLead(o, cooldownMs(o)); wake != fire {
+	// Store 1 of this world (1,000 people alone; the others share 400-people zones five ways) is a dominant store
+	// (rho ~4.2 >= domLeadRatio 3): with no RTT measured yet, card #131 fires its first snipe domFirstLeadMs early.
+	lead := on.effectiveSnipeLead(o, cooldownMs(o))
+	if on.p.DomFirstLeadMs > lead {
+		lead = on.p.DomFirstLeadMs
+	}
+	if fire := o.Open[0].EndsAtMs - lead; wake != fire {
 		t.Fatalf("after the flag, wake at the snipe time %d, got %d", fire, wake)
 	}
 	// A starting balance other than 100k scales the flag.

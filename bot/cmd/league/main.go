@@ -118,6 +118,8 @@ func main() {
 		"(arena/trial/profile.py's metric names; compare with arena/trial/zoofit.py) and print a per-label summary")
 	roomShares := flag.String("room-shares", "", "with --room: the groups' shares of the field, e.g. rival:40+strong:0+llm:40+weak:20 "+
 		"(default rival:30+strong:25+llm:30+weak:15)")
+	roomParamsFlag := flag.String("room-params", "", "with a trialfield room: strategy=file.json[+strategy=file.json] gives "+
+		"every field house of that strategy these params (e.g. trial-ph-bench=params/zoo/bench79.json)")
 	var sets multi
 	flag.Var(&sets, "set", "game setting override, repeatable: name=value with the names of POST /admin/game/init")
 	flag.Parse()
@@ -173,10 +175,17 @@ func main() {
 				fatal(fmt.Errorf("--room %s: %w", *room, err))
 			}
 		}
+		if *roomParamsFlag != "" {
+			if err := parseRoomParams(*roomParamsFlag); err != nil {
+				fatal(err)
+			}
+		}
 		*hideTicks, *mapVisible = tf.HideTicks, tf.MapVisible
 		if *suiteSel == "" {
 			suiteSels = tf.Suites
 		}
+	} else if *roomParamsFlag != "" {
+		fatal(fmt.Errorf("--room-params goes with a trialfield room"))
 	} else if *room != "" {
 		s, ok := diverse.Suite(*room)
 		if !ok {
