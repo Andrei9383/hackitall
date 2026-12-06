@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"os"
 	"sort"
@@ -34,6 +35,13 @@ type Room struct {
 	// their latencies; the per-house jitter and clock skew are not used by tune). Suite defaults to the room's.
 	Diverse string `json:"diverse,omitempty"`
 	Shares  string `json:"shares,omitempty"` // diverse: group shares, e.g. "rival:40+strong:0+llm:40+weak:20"
+	// Trialfield: a trialfield room of league --room by name (card #132, bot/maps/trialrooms.go, e.g. trialfield-g3):
+	// its field, suites and settings fill this room (name, weight and ticks given here are kept). Card #139.
+	Trialfield string `json:"trialfield,omitempty"`
+	// StoresPerHouse: trim every map of the room to round(x × houses) stores (card #139: the store-scarcity sweep),
+	// dropping stores at random (seeded by the episode) but never a zone's last store while another will do.
+	// 0 = the map as built. A map with fewer stores is kept as it is.
+	StoresPerHouse float64 `json:"storesPerHouse,omitempty"`
 }
 
 // presets are league's --preset settings (bot/cmd/league): keep the two in step.
@@ -255,9 +263,19 @@ type episode struct {
 	opps   []opp
 	lats   []int64
 	seeds  []int64
-	mapTag string // "train maps" / "held-out maps" for suite rooms in the held-out set
+	skews  []int64 // per-house clock skew (tune --clock-skew; diverse rooms: the drawn network); nil = none
+	jits   []int64 // per-house message jitter (diverse rooms with the network on); nil = Options.JitterMs for all
+	mapTag string  // "train maps" / "held-out maps" for suite rooms in the held-out set
 	cost   float64
 }
+
+// Network of the simulated games (tune --jitter / --clock-skew, card #139). Zero (the default) = as before: no
+// jitter, no skew. league's defaults are 10 / 10, as every gauntlet and league A/B has used.
+var netJitterMs, netSkewMs int64
+
+// testVariantBase: generated suite maps of held-out episodes are variants testVariantBase, +1, ... (tune
+// --map-variant). Shards of one measurement with different seeds should also take different bases.
+var testVariantBase int64 = 1000
 
 type opp struct {
 	name   string
@@ -383,7 +401,7 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 						list, e.mapTag = sp.held, "held-out maps"
 					}
 				}
-				variant = 1000 + int64(k/len(list))
+				variant = testVariantBase + int64(k/len(list))
 			}
 			e.m, e.cfg = list[k%len(list)].Build(variant), core.DefaultGameConfig()
 			e.m.Name = list[k%len(list)].Name
@@ -414,6 +432,9 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 		}
 		if room.Houses > 0 && room.Diverse == "" {
 			houses = room.Houses
+		}
+		if room.StoresPerHouse > 0 {
+			e.m = trimStores(e.m, int(math.Round(room.StoresPerHouse*float64(houses))), s)
 		}
 		if len(room.Ticks) > 0 {
 			e.cfg.PlayingTicks = room.Ticks[c%len(room.Ticks)]
@@ -473,6 +494,23 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 			e.lats[0] = dg.Us.LatencyMs
 			for k, st := range dg.Field {
 				e.lats[k+1] = st.LatencyMs
+			}
+		}
+		if netJitterMs > 0 || netSkewMs > 0 {
+			// Drawn from their own stream: the episode's opponents, latencies and seeds stay as without the network.
+			srng := rand.New(rand.NewSource(s ^ 0x5eed5ce5))
+			e.skews = make([]int64, houses)
+			for k := range e.skews {
+				if netSkewMs > 0 {
+					e.skews[k] = srng.Int63n(2*netSkewMs+1) - netSkewMs
+				}
+			}
+			if room.Diverse != "" { // the drawn Sunday-like network of each house (league --room diverse-* does the same)
+				e.jits = make([]int64, houses)
+				e.skews[0], e.jits[0] = dg.Us.Skew, dg.Us.JitterMs
+				for k, st := range dg.Field {
+					e.skews[k+1], e.jits[k+1] = st.Skew, st.JitterMs
+				}
 			}
 		}
 		e.cost = float64(e.cfg.PlayingTicks) // until measured
@@ -576,7 +614,7 @@ func readRooms(path string) ([]*Room, error) {
 	}
 	var list []*Room
 	if json.Unmarshal(b, &list) == nil && len(list) > 0 {
-		return list, nil
+		return expandTrialfield(list)
 	}
 	var one Room
 	if err := json.Unmarshal(b, &one); err != nil {
@@ -585,7 +623,107 @@ func readRooms(path string) ([]*Room, error) {
 	if one.Name == "" {
 		one.Name = "room"
 	}
-	return []*Room{&one}, nil
+	return expandTrialfield([]*Room{&one})
+}
+
+// expandTrialfield fills the rooms that name a trialfield room (Room.Trialfield) from its definition: field
+// (lineup), suites, settings, hidden length, visible map. A name, weight or ticks given in the file are kept.
+func expandTrialfield(rooms []*Room) ([]*Room, error) {
+	for _, r := range rooms {
+		if r.Trialfield == "" {
+			continue
+		}
+		tr, ok := maps.TrialRoomByName(r.Trialfield)
+		if !ok {
+			return nil, fmt.Errorf("room %q: trialfield %q: want one of %s", r.Name, r.Trialfield,
+				strings.Join(maps.TrialRoomNames(), ", "))
+		}
+		if r.Lineup != "" || len(r.Mix) > 0 || r.Diverse != "" || r.Suite != "" || r.Map != "" || r.Preset != "" || len(r.Config) > 0 {
+			return nil, fmt.Errorf("room %q: trialfield sets the field, maps and settings: drop lineup/mix/diverse/suite/map/preset/config", r.Name)
+		}
+		d := trialfieldRoom(tr, r.Weight)
+		if r.Name == "" {
+			r.Name = d.Name
+		}
+		if len(r.Ticks) == 0 {
+			r.Ticks = d.Ticks
+		}
+		r.Lineup, r.Suite, r.Preset, r.Config, r.HideTicks, r.Visible = d.Lineup, d.Suite, d.Preset, d.Config, d.HideTicks, d.Visible
+	}
+	return rooms, nil
+}
+
+// trimStores returns m with only n stores (n >= 1; m itself if it has n or fewer), named "<map>-s<n>". The stores
+// to drop are drawn from seed; a store is kept while it is the last one of a zone and another store can go instead.
+// Zones left without a store are dropped (their people have nowhere to shop).
+func trimStores(m core.MapDef, n int, seed int64) core.MapDef {
+	if n < 1 {
+		n = 1
+	}
+	if len(m.Stores) <= n {
+		return m
+	}
+	inZone := map[string][]int{} // store -> zones that list it
+	left := make([]int, len(m.Zones))
+	for zi, z := range m.Zones {
+		for _, st := range z.Stores {
+			inZone[st] = append(inZone[st], zi)
+		}
+		left[zi] = len(z.Stores)
+	}
+	drop := map[string]bool{}
+	order := rand.New(rand.NewSource(seed*7919 + 104729)).Perm(len(m.Stores))
+	for pass := 0; pass < 2 && len(m.Stores)-len(drop) > n; pass++ {
+		for _, i := range order {
+			if len(m.Stores)-len(drop) <= n {
+				break
+			}
+			name := m.Stores[i].Name
+			if drop[name] {
+				continue
+			}
+			last := false
+			for _, zi := range inZone[name] {
+				last = last || left[zi] <= 1
+			}
+			if last && pass == 0 {
+				continue
+			}
+			drop[name] = true
+			for _, zi := range inZone[name] {
+				left[zi]--
+			}
+		}
+	}
+	out := core.MapDef{Name: fmt.Sprintf("%s-s%d", m.Name, n), Suppliers: append([]core.MapSupplier(nil), m.Suppliers...)}
+	for _, st := range m.Stores {
+		if !drop[st.Name] {
+			out.Stores = append(out.Stores, st)
+		}
+	}
+	for _, z := range m.Zones {
+		c := core.MapZone{Name: z.Name, Population: z.Population}
+		for _, st := range z.Stores {
+			if !drop[st] {
+				c.Stores = append(c.Stores, st)
+			}
+		}
+		if len(c.Stores) > 0 {
+			out.Zones = append(out.Zones, c)
+		}
+	}
+	return out
+}
+
+// withTicks sets every room's game length to t (tune --ticks: the same rooms at another length, card #139).
+func withTicks(rooms []*Room, t int) []*Room {
+	out := make([]*Room, len(rooms))
+	for i, r := range rooms {
+		c := *r
+		c.Ticks = []int{t}
+		out[i] = &c
+	}
+	return out
 }
 
 func applyConfig(cfg *core.GameConfig, over map[string]any) error {
