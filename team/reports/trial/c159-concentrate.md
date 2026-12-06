@@ -110,6 +110,53 @@ Earlier versions, for the record (same harness): v1 (no slot-2 fix) and v2 (rule
 everywhere outside t24/g3/diverse-likely: v2 pb13 -16.2 [-18.9, -13.4], pb13-weak -11.3, pb13hot -13.1, s40-g12 -20.2
 (first affordable store taken after the win). The v1 table is in the card notes.
 
+## Placement (the objective: finish first)
+
+P(1st) and our score minus the best rival's, paired per game (100 games per cell, T = 500, code @ card/159 with the
+live-demand cap; `c159_ab.py` now reports both). c159-w5:
+
+| room / variant | n | P(1st) base -> var [diff 95 %] | margin vs best rival base -> var [diff 95 %] | total % | DNQ b/v |
+|---|---|---|---|---|---|
+| pb20-copy3/c159-w5 | 100 | 0.12 -> 0.20 [+0.01, +0.15] | -512k -> -356k [+73k, +238k] | +7.3 | 0/0 |
+| pb20-m20/c159-w5 | 100 | 0.49 -> 0.49 [+0.00, +0.00] | -112k -> -106k [-6k, +18k] | +0.2 | 0/0 |
+| pb20-p08/c159-w5 | 100 | 0.34 -> 0.43 [+0.01, +0.17] | -230k -> -117k [+36k, +189k] | +6.5 | 0/0 |
+| pb20-waiters/c159-w5 | 100 | 0.50 -> 0.59 [+0.00, +0.18] | -13k -> +66k [+5k, +154k] | +5.3 | 0/0 |
+| trialfield-pb13/c159-w5 | 100 | 0.87 -> 0.87 [+0.00, +0.00] | +882k -> +882k [+0k, +0k] | +0.0 | 0/0 |
+| trialfield-pb20-stress/c159-w5 | 100 | 0.36 -> 0.46 [+0.02, +0.18] | -112k -> +19k [+60k, +201k] | +7.2 | 0/0 |
+| trialfield-pb20-weak/c159-w5 | 100 | 0.28 -> 0.46 [+0.10, +0.26] | -171k -> -21k [+83k, +217k] | +7.2 | 0/0 |
+| trialfield-pb20/c159-w5 | 100 | 0.37 -> 0.51 [+0.06, +0.22] | -153k -> -20k [+57k, +208k] | +7.1 | 0/0 |
+| trialfield-s40-g12-alive/c159-w5 | 100 | 0.85 -> 0.85 [+0.00, +0.00] | +508k -> +516k [-9k, +26k] | +0.2 | 0/0 |
+| trialfield-s40-g12/c159-w5 | 100 | 0.83 -> 0.83 [+0.00, +0.00] | +508k -> +515k [-7k, +21k] | +0.1 | 0/0 |
+| trialfield-s40-g7/c159-w5 | 100 | 0.90 -> 0.90 [+0.00, +0.00] | +491k -> +490k [-22k, +19k] | -0.1 | 0/0 |
+
+c159-w4r (for comparison; c159-w4 loses P(1st) in s40-g12/-alive/g7: -0.09 / -0.09 / -0.06, all significant):
+
+| room / variant | n | P(1st) | margin | total % | DNQ |
+|---|---|---|---|---|---|
+| pb20-copy3/c159-w4r | 100 | 0.12 -> 0.32 [+0.10, +0.30] | -512k -> -263k [+146k, +352k] | +11.8 | 0/0 |
+| pb20-m20/c159-w4r | 100 | 0.49 -> 0.49 [+0.00, +0.00] | -112k -> -106k [-5k, +17k] | +0.2 | 0/0 |
+| pb20-p08/c159-w4r | 100 | 0.34 -> 0.48 [+0.04, +0.24] | -230k -> -78k [+65k, +238k] | +10.2 | 0/0 |
+| pb20-waiters/c159-w4r | 100 | 0.50 -> 0.61 [+0.02, +0.20] | -13k -> +78k [+11k, +172k] | +6.2 | 0/0 |
+| trialfield-pb13/c159-w4r | 100 | 0.87 -> 0.87 [+0.00, +0.00] | +882k -> +882k [+0k, +0k] | +0.0 | 0/0 |
+| trialfield-pb20-stress/c159-w4r | 100 | 0.36 -> 0.49 [+0.04, +0.22] | -112k -> +44k [+78k, +233k] | +8.7 | 0/0 |
+| trialfield-pb20-weak/c159-w4r | 100 | 0.28 -> 0.51 [+0.14, +0.32] | -171k -> +10k [+106k, +256k] | +9.5 | 0/0 |
+| trialfield-pb20/c159-w4r | 100 | 0.37 -> 0.53 [+0.07, +0.25] | -153k -> +7k [+79k, +241k] | +8.7 | 0/0 |
+| trialfield-s40-g12-alive/c159-w4r | 100 | 0.85 -> 0.83 [-0.05, +0.01] | +508k -> +485k [-57k, +12k] | -0.5 | 0/0 |
+| trialfield-s40-g12/c159-w4r | 100 | 0.83 -> 0.81 [-0.05, +0.01] | +508k -> +488k [-56k, +15k] | -0.5 | 0/0 |
+| trialfield-s40-g7/c159-w4r | 100 | 0.90 -> 0.90 [+0.00, +0.00] | +491k -> +480k [-25k, +3k] | -0.4 | 0/0 |
+
+Worst room by P(1st) change: c159-w5 0.00 (s40, pb13, colder pb20), c159-w4r -0.02 [-0.05, +0.01] (s40-g12), c159-w4
+-0.09 [-0.15, -0.03]. Worst margin change: c159-w5 -1k [-22k, +19k] (s40-g7), c159-w4r -23k [-57k, +12k]. **c159-w5 has
+the best worst room on both**; c159-w4r gains a little more in pb20 (P(1st) +0.16 vs +0.14).
+
+Live-demand cap (GPT's replay of the real tapes): once the gate is on, the bid is at most the richest rival-with-a-
+free-slot's cash + 1, so the floor falls on late lots with few rich rivals left. In the sim it never binds: pb20,
+pb20-weak, s40-g12, s40-g7 identical to the uncapped numbers (`TestConcAmountLiveDemand`).
+
+Premium capture and spend (c159-w5, pb20): two-zone stores won per game 0.57 -> 0.83 (at >= 60k: 0.09 -> 0.43); store
+spend 53.9k -> 68.5k; the rule's wins average ~80k, so the partner store costs ~5-15k as before (per-store prices
+are not in the harness rows).
+
 ## Guards checked (neon / GPT reviews)
 
 - Never overrides v2Worth: only the cash bound rises; worth = H x pi - opportunity cost (T=100 still +6.3 %).
@@ -134,7 +181,7 @@ often as base. A cheap-first variant is a follow-up.
 
 ## Recommendation
 
-**Ship `bot/params/c159-w5.json` as the #159 option** (concFrac 0.92, 5 of the last 5 premium closes hot); with
+**Ship `bot/params/c159-w5.json` as the #159 option** (best worst room on P(1st) and margin, see Placement) (concFrac 0.92, 5 of the last 5 premium closes hot); with
 #153 on, `c159-w5-tight.json`. Worst case over the 15 cells measured with it: s40-g7 -0.1 [-0.8, +0.6]; no cell is
 significantly negative; every pb20 cell gains +5.3 .. +7.6 % (P(1st) +0.08 .. +0.18), including the hotter / waiter /
 copycat flips; colder pb20 (-0.20) and every cold field (pb13, s40, sunday-v2, t24, t26) are unchanged or within
