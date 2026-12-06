@@ -72,11 +72,18 @@ type supplyX struct {
 	swDone, swOn bool
 
 	// Fixed tight-drill micro-tranche state (no exponential lockout bug!)
-	tightBump map[int64]int64
-	tightTick map[int64]int64
-	tightMiss map[int64]int64
-	tightTags map[string]int64
-	missAvoid map[int64]int64 // per-tick dedup so 5 micro-tranche misses in 1 tick only count as 1 avoid step!
+	tightBump  map[int64]int64
+	tightTick  map[int64]int64
+	tightMiss  map[int64]int64
+	tightTags  map[string]int64
+	missAvoid  map[int64]int64 // per-tick dedup so 5 micro-tranche misses in 1 tick only count as 1 avoid step!
+	tightDec   map[int64]int   // card #174 TightAdaptiveDecay: per-drill adaptive decay period
+	tightLastP map[int64]int64 // card #174 TightAdaptiveDecay: last missed offer on this drill
+
+	// Card #174 FreedSlot: capacity and offer freed by our own Active cancels this tick
+	freedTick  int64
+	freedCap   map[int64]int
+	freedOffer map[int64]int64
 }
 
 func (x *supplyX) init() {
@@ -93,6 +100,9 @@ func (x *supplyX) init() {
 	x.pp.cancelTick = -1
 	x.tightBump, x.tightTick, x.tightMiss, x.tightTags = map[int64]int64{}, map[int64]int64{}, map[int64]int64{}, map[string]int64{}
 	x.missAvoid = map[int64]int64{}
+	x.tightDec, x.tightLastP = map[int64]int{}, map[int64]int64{}
+	x.freedTick = -1
+	x.freedCap, x.freedOffer = map[int64]int{}, map[int64]int64{}
 }
 
 type live struct {
@@ -574,20 +584,36 @@ func (v *Vortex) isTight(o *core.Obs, sp *core.Supplier, pc int64) bool {
 	return ok && o.Tick-t <= 8
 }
 
+func (v *Vortex) tightPeriod(id int64) int64 {
+	d := int64(v.p.TightDecayTicks)
+	if d < 1 {
+		d = 2
+	}
+	if v.p.TightAdaptiveDecay > v.p.TightDecayTicks {
+		if ad := int64(v.sx.tightDec[id]); ad > d {
+			return ad
+		}
+	}
+	return d
+}
+
 func (v *Vortex) tightDecayAll(o *core.Obs, sp *core.Supplier) {
 	x := &v.sx
 	id := sp.ID
 	if x.avoidN[id] > 0 && o.Tick >= v.avoid[id]+10 {
 		x.avoidN[id] = 0
 	}
-	d := int64(v.p.TightDecayTicks)
-	if d < 1 {
-		d = 2
-	}
+	d := v.tightPeriod(id)
 	if b := x.tightBump[id]; b > 0 {
 		if steps := (o.Tick - x.tightTick[id]) / d; steps > 0 {
 			x.tightBump[id] = maxInt64(0, b-steps)
 			x.tightTick[id] += steps * d
+		}
+	}
+	if v.p.TightAdaptiveDecay > v.p.TightDecayTicks {
+		if _, ok := x.tightLastP[id]; ok && o.Tick-x.tightMiss[id] > 10+d {
+			delete(x.tightLastP, id)
+			delete(x.tightDec, id)
 		}
 	}
 }
@@ -646,7 +672,11 @@ func (v *Vortex) offer(o *core.Obs, sp *core.Supplier, pc int64) int64 {
 		prem = mp
 	}
 	if sp.Price < pc && o.Tick == 0 {
-		t0 := minInt64(v.p.Tick0Premium, pc-sp.Price)
+		t0Cap := v.p.Tick0Premium
+		if v.p.SmartBoot && o.Balance < 10000 && t0Cap > 2 {
+			t0Cap = 2
+		}
+		t0 := minInt64(t0Cap, pc-sp.Price)
 		if t0 > prem {
 			prem = t0
 		}
@@ -679,6 +709,13 @@ func (v *Vortex) noteMiss(o *core.Obs, c *core.Contract) {
 		if tagged || listed < pc {
 			x.tightMiss[c.SupplierID] = o.Tick
 			if c.Price < pc-1 {
+				if v.p.TightAdaptiveDecay > v.p.TightDecayTicks {
+					if lp, ok := x.tightLastP[c.SupplierID]; ok && lp == c.Price {
+						nextDec := int(minInt64(2*v.tightPeriod(c.SupplierID), int64(v.p.TightAdaptiveDecay)))
+						x.tightDec[c.SupplierID] = nextDec
+					}
+					x.tightLastP[c.SupplierID] = c.Price
+				}
 				next := minInt64(c.Price-listed+1, pc-1-listed)
 				if next > x.tightBump[c.SupplierID] {
 					x.tightBump[c.SupplierID] = next
@@ -743,12 +780,27 @@ func (v *Vortex) cancels(o *core.Obs, ix *index, plans map[int64]*plan) []core.A
 	repCost := v.m.unitCost(ix)
 	cash := o.Balance - v.p.CashReserve - x.inflightCost
 
+	if v.p.FreedSlot {
+		x.freedTick = o.Tick
+		for k := range x.freedCap {
+			delete(x.freedCap, k)
+		}
+		for k := range x.freedOffer {
+			delete(x.freedOffer, k)
+		}
+	}
 	acts := v.penProbeCancel(o)
 	cancel := func(c *core.Contract, why string, refund int64) {
 		v.cancelSent[c.ID] = true
 		v.cancelTries[c.ID]++
 		v.cancelPenalty[c.ID] = float64(refund) * float64(v.m.penPct) / math.Max(1, float64(100-v.m.penPct))
 		v.rep["cancel_"+why]++
+		if v.p.FreedSlot && c.Status == core.Active {
+			x.freedCap[c.SupplierID] += c.Qty
+			if c.Price > x.freedOffer[c.SupplierID] {
+				x.freedOffer[c.SupplierID] = c.Price
+			}
+		}
 		acts = append(acts, core.Action{Kind: core.Cancel, Contract: c.ID, Tag: why})
 	}
 	type cand struct {
@@ -844,12 +896,31 @@ func (v *Vortex) overflowCancels(o *core.Obs, ix *index, plans map[int64]*plan, 
 			continue
 		}
 		qHat, _, _ := v.m.demandEst(v.m.track(id), pl)
-		if pl.stock < pl.shelf-int(math.Ceil(qHat)) {
-			continue
-		}
 		af := v.activeFlow(o, id, o.Tick+2)
 		if float64(af) <= qHat*1.12 {
 			continue
+		}
+		if !v.p.ProactiveOverflow {
+			if pl.stock < pl.shelf-int(math.Ceil(qHat)) {
+				continue
+			}
+		} else {
+			// Project stock over the next 3 ticks; trigger if projected overflow occurs even before shelf is full.
+			st := float64(pl.stock)
+			projOver := 0.0
+			for dt := int64(1); dt <= 3; dt++ {
+				flow := float64(v.activeFlow(o, id, o.Tick+dt))
+				if st+flow > float64(pl.shelf) {
+					projOver += st + flow - float64(pl.shelf)
+					st = float64(pl.shelf)
+				} else {
+					st += flow
+				}
+				st = math.Max(0, st-qHat)
+			}
+			if projOver <= 0 && pl.stock < pl.shelf-int(math.Ceil(qHat)) {
+				continue
+			}
 		}
 		excess := float64(af) - qHat
 		due := v.dueNext(o, id)
@@ -913,6 +984,7 @@ func (v *Vortex) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 
 	pc := v.clearingPrice(o, ix)
 	v.premSwitch(o, ix, pc)
+	freedNow := v.p.FreedSlot && x.freedTick == o.Tick
 
 	drills := make([]drill, 0, len(o.Suppliers))
 	for i := range o.Suppliers {
@@ -924,6 +996,11 @@ func (v *Vortex) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 		tight := v.isTight(o, sp, pc) && v.m.maxDur(o) > 10
 		if tight {
 			off = v.tightOffer(o, sp, pc, off)
+		}
+		if freedNow && x.freedCap[sp.ID] > 0 {
+			if f := x.freedOffer[sp.ID]; f > off && f <= pc {
+				off = f
+			}
 		}
 		contested := sp.Price < pc || sp.Queued > 0
 		drills = append(drills, drill{sp, off, contested, tight})
@@ -953,14 +1030,21 @@ func (v *Vortex) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 	alloc := map[int64]int{}
 	usableOf := func(sp *core.Supplier) int {
 		vis := sp.Capacity - sp.Used
+		freed := 0
+		if freedNow {
+			freed = x.freedCap[sp.ID]
+		}
 		if sp.Queued > 0 {
 			vis -= sp.Queued
 		}
-		free := vis - alloc[sp.ID]
-		return free - int(math.Ceil(v.p.FreeSlack*float64(maxInt(0, free))))
+		free := vis + freed - alloc[sp.ID]
+		return free - int(math.Ceil(v.p.FreeSlack*float64(maxInt(0, free-freed))))
 	}
 
 	topUpDur := v.p.TopUpDur
+	if v.p.BufTopUpDur > 0 {
+		topUpDur = v.p.BufTopUpDur
+	}
 	if topUpDur < 3 {
 		topUpDur = 3
 	}
@@ -1013,15 +1097,35 @@ func (v *Vortex) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 		if pl.shelf > 0 {
 			buffer = math.Min(buffer, math.Max(0, float64(pl.shelf)-qHat-2))
 		}
+		if (v.p.BufPipeFix || v.p.EndStockDrain) && knownEnd {
+			drainWin := 8
+			if v.p.EndStockDrain {
+				drainWin = 12
+			}
+			if left := total - int(o.Tick); left <= drainWin {
+				scale := float64(maxInt(0, left-2)) / float64(drainWin-2)
+				buffer *= scale
+			}
+		}
 		target := qHat - math.Max(0, stockAfter-buffer)/v.p.BufferAdjust
+		if v.p.EndStockDrain && knownEnd {
+			if left := total - int(o.Tick); left >= 2 && left <= 12 {
+				// Avoid signing more total units than remaining game demand!
+				remDeliv := 0.0
+				for tau := t2; tau <= int64(total); tau++ {
+					for i := range mine {
+						if v.delivers(o, &mine[i], tau) {
+							remDeliv += float64(mine[i].qty)
+						}
+					}
+				}
+				remDem := float64(left-1) * qHat
+				if stockAfter+remDeliv >= remDem {
+					target = 0
+				}
+			}
+		}
 		need := int(math.Ceil(target)) - flow2
-		buf := int(math.Ceil(buffer - stockAfter))
-		if extra := flow2 + maxInt(need, 0) - int(math.Ceil(qHat)); extra > 0 {
-			buf -= extra
-		}
-		if left := total - int(o.Tick); knownEnd && left <= 4 {
-			buf = 0
-		}
 		// Scale buf across delivery ticks of topUpDur (if topUpDur=5 with cancelLast -> 3 deliveries)
 		deliv := topUpDur - 1
 		if v.p.CancelLast && cancelLastPays(topUpDur, v.m.penPct) {
@@ -1030,11 +1134,48 @@ func (v *Vortex) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 		if deliv < 1 {
 			deliv = 1
 		}
-		if buf > 0 {
-			buf = (buf + deliv - 1) / deliv
+		var buf int
+		if v.p.BufPipeFix {
+			// Sum ONLY positive committed excess flow over qHat across the next deliv ticks (no fake expiry cliff!).
+			pipeExtra := 0.0
+			addFlow := float64(maxInt(need, 0))
+			for dt := 0; dt < deliv; dt++ {
+				tau := t2 + int64(dt)
+				fl := addFlow
+				for i := range mine {
+					if v.delivers(o, &mine[i], tau) {
+						fl += float64(mine[i].qty)
+					}
+				}
+				if fl > qHat {
+					pipeExtra += fl - qHat
+				}
+			}
+			gap := buffer - stockAfter - pipeExtra
+			if gap > 0.22*buffer {
+				buf = int(math.Ceil(gap))
+				buf = (buf + deliv - 1) / deliv
+			}
+			if left := total - int(o.Tick); knownEnd && left <= 4 {
+				buf = 0
+			}
+		} else {
+			buf = int(math.Ceil(buffer - stockAfter))
+			if extra := flow2 + maxInt(need, 0) - int(math.Ceil(qHat)); extra > 0 {
+				buf -= extra
+			}
+			if left := total - int(o.Tick); knownEnd && left <= 4 {
+				buf = 0
+			}
+			if buf > 0 {
+				buf = (buf + deliv - 1) / deliv
+			}
 		}
 		if buf < v.p.MinTranche {
 			buf = 0
+		}
+		if v.p.MaxDumpTicks > 0 && pl.price > 0 && float64(pl.price) < v.m.unitCost(ix) {
+			buf = 0 // do not sign 5-tick buffer top-ups while deliberately draining shelf during a crush!
 		}
 		if pl.shelf > 0 {
 			room := pl.shelf - int(stockAfter) - flow2
@@ -1077,9 +1218,43 @@ func (v *Vortex) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 	// use short 5-7 tick contracts with up to 90% of cash so we get FULL shelves on tick 2
 	// and immediately generate +6k..12k revenue/tick!
 	bootDur := 0
+	smartBootFocus := false
 	if highPen {
 		cash = cash * 55 / 100
 		bootDur = 6
+	} else if v.p.SmartBoot && o.Tick <= 3 && !hasActive && len(drills) > 0 {
+		minOff := drills[0].offer
+		if minOff < 1 {
+			minOff = 1
+		}
+		totNeed := 0
+		for i := range wants {
+			if wants[i].need > 0 {
+				totNeed += wants[i].need
+			}
+		}
+		if totNeed > 0 && cash < int64(totNeed)*minOff*6 {
+			// Low cash! Sort smallest need first so we fully fund Store 1 instead of deadlocking both stores.
+			sort.SliceStable(wants, func(a, b int) bool {
+				na, nb := wants[a].need, wants[b].need
+				if na != nb {
+					return na < nb
+				}
+				return wants[a].id < wants[b].id
+			})
+			firstNeed := maxInt(wants[0].need, 1)
+			bootDur = 2
+			for _, d := range []int{6, 5, 4, 3, 2} {
+				if cash >= int64(float64(firstNeed)*0.75)*minOff*int64(d) {
+					bootDur = d
+					break
+				}
+			}
+			smartBootFocus = true
+		} else if v.p.LowCashBootstrap && o.Tick <= 2 && o.Set.StartingBalance > 0 &&
+			o.Balance < o.Set.StartingBalance*22/100 {
+			bootDur = 6
+		}
 	} else if v.p.LowCashBootstrap && o.Tick <= 2 && !hasActive && o.Set.StartingBalance > 0 &&
 		o.Balance < o.Set.StartingBalance*22/100 {
 		bootDur = 6
@@ -1090,6 +1265,9 @@ func (v *Vortex) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 		w := &wants[wi]
 		pl := plans[w.id]
 		budget := cash / int64(len(wants)-wi)
+		if smartBootFocus {
+			budget = cash // fund priority store fully first; leftover cash flows to next store
+		}
 		signed := 0
 		signedT := 0
 		roomOK := func(tight bool) bool {
@@ -1120,7 +1298,13 @@ func (v *Vortex) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 				}
 				offer := dr.offer
 				if pl != nil && pl.price > 0 {
-					mo := int64(math.Floor(float64(pl.price) / (v.m.costFactor(d) * (1 + v.p.MinMargin))))
+					effP := float64(pl.price)
+					if v.p.DumpFloorFrac > 0 && (v.p.Bellman2D || v.p.RivalDrain > 0) {
+						if mono := v.m.monopolyPrice(ix); mono > effP {
+							effP = mono
+						}
+					}
+					mo := int64(math.Floor(effP / (v.m.costFactor(d) * (1 + v.p.MinMargin))))
 					if offer > mo {
 						offer = mo
 					}
@@ -1169,7 +1353,12 @@ func (v *Vortex) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 			}
 			return need
 		}
-		need := place(w.need, 0)
+		needMaxDur := 0
+		if v.p.DumpFloorFrac > 0 && v.p.MaxDumpTicks == 0 && (v.p.Bellman2D || v.p.RivalDrain > 0) && pl != nil && pl.price > 0 &&
+			float64(pl.price) < v.m.unitCost(ix)*1.15 {
+			needMaxDur = 10
+		}
+		need := place(w.need, needMaxDur)
 		if w.buf > 0 {
 			place(w.buf, w.shortDur)
 		}
@@ -1291,7 +1480,9 @@ func (v *Vortex) contract(o *core.Obs, sup *core.Supplier, store int64, qty int,
 		return core.Action{}, 0, false
 	}
 	if d == 2 && pl != nil && float64(pl.price) < 2*float64(offer)+1 {
-		return core.Action{}, 0, false
+		if !(v.p.SmartBoot && o.Tick <= 3 && o.Balance < 10000 && float64(pl.price) > float64(offer)) {
+			return core.Action{}, 0, false
+		}
 	}
 	if cost := offer * int64(qty) * int64(d); cost > budget {
 		floor := minInt(5, d)
