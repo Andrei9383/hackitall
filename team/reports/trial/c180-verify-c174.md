@@ -1,6 +1,7 @@
 # Card #180: independent check of #174 (`bot/params/vortex-c174.json`) before the Sunday finals
 
-**Verdict: ship `vortex-c174.json` as the Sunday params** (`--strategy auto --params bot/params/vortex-c174.json`).
+**Verdict: ship `bot/params/vortex-c174.json` unchanged as the Sunday params** (`--strategy auto --params
+bot/params/vortex-c174.json`). Do not raise the reserve: r6 is neutral and r9 costs pb20 -0.08.
 Starting from vortex-sunday *before* #179, it gains or holds in 17 of 20 rooms. It removes every collapse we saw in the
 f40 rooms. The "20/20 rooms" claim is overstated, though: on maps from **our copy of the organizers' map generator**
 (the `likely` suite: our mapgen copy of the organizers' generator, not real organizer maps) it loses P(1st) in 2 of
@@ -94,6 +95,49 @@ All arms won the same stores with the same spend (89,841): only the PLAYING phas
   Dropping only the 2D part and the dump gives **`b1d.json`**: lik/strong +0.01/+29k, f40-adv 0 collapses
   (+0.13), but pb17 only +0.03 and e-pb17-p25 only +0.02. The 2D Bellman and dump cause both the large gains and
   the likely-map losses.
+
+
+### Worst room first: c174 against b1d
+
+Rooms sorted by the pre-#179 baseline's P1, worst first. The first two columns are P1; the last column says which
+candidate wins the room.
+
+| room | base | c174 | b1d | better |
+|---|---|---|---|---|
+| x-pb13 | 0.33 | **0.44** (+.11 sig) | 0.35 | c174 |
+| vtx3-pb20 | 0.34 | **0.40** (+.06 sig) | 0.35 | c174 |
+| diverse-likely (base = sunday+sns) | 0.38 | 0.36 (-.02) | **0.38** | b1d (n.s.) |
+| x-pb20 | 0.53 | **0.58** | 0.53 | c174 |
+| e-pb17-p25 | 0.57 | **0.75** (+.18 sig) | 0.59 | c174 |
+| x-s40g12 | 0.63 | 0.66 | 0.66 | tie |
+| lik/covaliu | 0.65 | 0.64 (-50k sig) | 0.64 (+29k) | b1d on margin |
+| lik/mixed | 0.71 | 0.69 | 0.72 | b1d (n.s.) |
+| pb17 | 0.73 | **0.86** (+.13 sig) | 0.76 | c174 |
+| lik/rusher (base = sunday+sns) | 0.76 | 0.69 (**-.07 sig**) | 0.74 | b1d |
+| lik/strong | 0.77 | 0.70 (**-.07 sig**) | 0.79 | b1d |
+| b60-s40g12 | 0.78 | 0.95 | 0.93 | both (+.15-.17) |
+| f40/adversarial | 0.83 (4 collapses) | 0.94 (0) | 0.96 (0) | both |
+| every room at 0.84 or above (pb20, pb20s, pb13, s40g*, sv2, scrim, f40/cov, g67) | | +0.00..+0.05 P1, **+45k..+362k** | +0.00..+0.02 P1, +13k..+87k | c174 on margin |
+
+c174 wins the 5 worst rooms (3 of them significantly) by +0.05 to +0.18 P1. b1d wins only on the generated-map
+rooms, where c174 loses 0.02 to 0.07. Both have 0 collapses everywhere. Judged by placement, with the worst room
+first, **c174** is the pick. **b1d** is the zero-regression fallback if the team believes the Sunday maps look more
+like our generator's `likely` maps than like the real practice maps (pb*, s40, sunday-v2, g67).
+
+### Raising the cash reserve (scout's "cash cliff", #647): don't
+
+Variants: `c180/c174-r6.json` (minWCReserve/maxWCReserve 6000/10000), `c180/c174-r9.json` (9000/14000) and
+`c180/b1d-r6.json`, each against vortex-c174 on the same seeds (100 paired games per room). The reserve changes the
+auction, so pairs are noisier: CIs are about +-0.05.
+- **r6:** P1 within +-0.04 of c174 in all 16 rooms. The only significant change is s40g12 **-0.04**
+  [-0.08,-0.00]. Collapses: 0 everywhere. c174 already had 0, so r6 has nothing to fix.
+- **r9:** costs premium-store wins: pb20 **-0.08** [-0.15,-0.01] sig, pb20s **-0.08** sig, e-pb17-p25 -0.08 /
+  -297k, x-pb13 -0.06.
+- **b1d-r6:** worse than c174 on the worst rooms (x-pb13 -0.11 sig, e-pb17-p25 -0.20 sig) and better only on lik
+  (rusher +0.08 sig, strong +0.07).
+- I did not reproduce scout's exact replay (pb17 seed 139863919636, jitter/skew 10). It needs the episode generator on
+  card/142's cmd/tune, which this branch does not have. With `league --seed 139863919636` in our pb17 room, every
+  arm placed rank 1 (c174 4.52M), but that is a different game. Over the 2,000+ c174 games above, collapses = 0.
 
 ## 3. Code review for live-only risks (diff origin/main...origin/card/174, bot/internal/vortex)
 
