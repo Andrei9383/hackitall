@@ -77,7 +77,7 @@ for f in sys.argv[1:]:
         dead_rivals = sum(1 for h in others if h.get("stores", 0) > 0 and h["score"] < 200000)
         if len(ous) == 1:
             mode = "one_store"
-        elif zero >= 30:
+        elif zero >= 100:
             mode = "cash_shield_deadlock"
         else:
             mode = min(comps, key=comps.get)
