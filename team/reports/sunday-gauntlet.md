@@ -1134,6 +1134,13 @@ rc2c: balanced P(1st) +.006 [-.000, +.011], margin -1k, score +0.04 %; exploit -
 DNQ 0; no significant loss in any room (largest: v2/scrim-t26 -1 of 24, exploit-pb20 -3 of 90). **Neutral: the
 interaction fixes are safe to carry and do not move placement.** Balanced P(1st) .803 (rc2b .775, rc2c .797).
 
+rc2c-fix30 (main's `params/rc2c-fix30.json`: bits 2-16, without the two-zone partner fix; #579 calls it the Sunday
+file), tune#10610-10633: vs rc2c balanced +.001 [-.003, +.004], exploit -.003, flip +.000, no significant loss;
+vs rc2c-fixed balanced -.005 [-.009, -.000], exploit +.008 [-.004, +.020]. Bit 1 is not harmful on these rooms
+(slightly better on the balanced rooms, slightly worse on the exploit rooms, both at the noise floor): rc2c,
+rc2c-fixed and rc2c-fix30 place the same. fix30 vs rc2b: balanced +.022 [+.006, +.039], margin +30k, exploit
++.094, flip +.058, DNQ 0.
+
 ### 4.12 vortex (#165) in our seat
 
 A separate strategy (`--strategy vortex`, 5.7k lines). The harness got one switch: a variant file
