@@ -1,0 +1,11 @@
+{
+ "dpCache": true,
+ "fixInitLatch": true,
+ "cashGuard": true,
+ "firstLeadMs": 700,
+ "fixAnyCash": true,
+ "anchorFloorFrac": 0.03,
+ "despJitter": true,
+ "claimFree0": 12,
+ "quietStdPartScale": 0.8
+}
