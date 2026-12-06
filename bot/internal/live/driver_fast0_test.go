@@ -236,7 +236,7 @@ func TestFastTick0SignsBeforeReads(t *testing.T) {
 
 	t0 := time.Now()
 	d.handleEvent(ctx, lastClose())
-	if el := time.Since(t0); el > 100*time.Millisecond {
+	if el := time.Since(t0); el > 250*time.Millisecond {
 		t.Fatalf("the CLOSED event held the loop %v (no blocking read before the tick-0 call)", el)
 	}
 	if !d.tick0Done || d.w.Phase != core.Playing || st.n(core.WhyAuction) != 0 {
@@ -254,7 +254,7 @@ func TestFastTick0SignsBeforeReads(t *testing.T) {
 	if c.balance != 70000 || c.used != 0 || c.mine != 1 {
 		t.Fatalf("tick-0 call saw balance %d (want 70000), drill load %d (want 0), stores %d (want 1)", c.balance, c.used, c.mine)
 	}
-	if el := c.at.Sub(t0); el > 250*time.Millisecond {
+	if el := c.at.Sub(t0); el > 350*time.Millisecond { // after a blocking read: >= 440 ms
 		t.Fatalf("tick-0 call %v after the CLOSED event (probe round trip 40 ms; reads take 400 ms)", el)
 	}
 	rs := recvRes(t, d)

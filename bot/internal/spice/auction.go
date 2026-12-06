@@ -828,6 +828,7 @@ func (s *Spice) bidResult(o *core.Obs, r core.Result) {
 	case "BID_TOO_LOW":
 		// Do not freeze waiting for a broadcast: we already know the true high bid is >= b.amount.
 		// Note: BID_TOO_LOW arrived before deadline, so it does NOT increment snipeMisses.
+		s.snipeOnTime(b) // card #149: the engine checks the deadline before the amount
 		if b.amount > b.floor {
 			b.floor = b.amount
 		}
