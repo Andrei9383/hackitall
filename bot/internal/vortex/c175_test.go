@@ -101,3 +101,48 @@ func TestC175DeadBrokeRival(t *testing.T) {
 		t.Fatal("playing: r1 dead")
 	}
 }
+
+// Cash-shield deadlock: with 245 cash and nothing coming to the store, StarveNoShield turns the shield off; with a
+// contract still delivering (or cash above the threshold) the shield decision is left alone.
+func TestC175StarveNoShield(t *testing.T) {
+	mk := func(raw string) *Vortex {
+		v, err := New([]byte(raw), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	o := &core.Obs{Phase: core.Playing, Tick: 10, Me: "us", Balance: 245,
+		Set:       core.Settings{StartingBalance: 100000, PlayingTicks: 500},
+		Stores:    []core.Store{{ID: 1, Owner: "us", Zones: []int64{1}, ZonesKnown: true, Shelf: 300}},
+		Zones:     []core.Zone{{ID: 1, Population: 500, Stores: []int64{1}}},
+		Suppliers: []core.Supplier{{ID: 1, Price: 20, Capacity: 5000}},
+		Teams:     []core.Team{{Name: "us", Balance: 245, Stores: 1}}}
+	ix := newIndex(o)
+	pl := &plan{stock: 60, shelf: 300, rating: 3}
+	for _, c := range []struct {
+		raw      string
+		bal      int64
+		contract bool
+		shield   bool
+	}{
+		{`{}`, 245, false, true},
+		{`{"starveNoShield":2000}`, 245, false, false},
+		{`{"starveNoShield":2000}`, 245, true, true},
+		{`{"starveNoShield":2000}`, 5000, false, true},
+	} {
+		v := mk(c.raw)
+		o.Balance = c.bal
+		o.Contracts = nil
+		if c.contract {
+			o.Contracts = []core.Contract{{ID: 9, StoreID: 1, Status: core.Active, Qty: 15, EndTick: 14}}
+		}
+		sr, avail := v.finalSearch(o, ix, 1, pl)
+		if sr == nil || avail <= 0 {
+			t.Fatalf("%s: no search (avail %d)", c.raw, avail)
+		}
+		if sr.shield != c.shield {
+			t.Errorf("%s balance %d contract %v: shield allowed %v, want %v", c.raw, c.bal, c.contract, sr.shield, c.shield)
+		}
+	}
+}

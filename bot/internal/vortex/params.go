@@ -111,6 +111,7 @@ type Params struct {
 
 	// ---- Card #175 forensics fixes (all off by default) ----
 	LiveOwnProb    float64 `json:"liveOwnProb"`    // >0: a store still to come is owned with prob min(1, this x rivals' free slots / stores to come)
+	StarveNoShield int64   `json:"starveNoShield"` // >0: never shield a store with stock when cash < this and no units are coming to it
 	DeadBrokeRival float64 `json:"deadBrokeRival"` // >0: in the auction, a rival with cash < this x cheapest supplier price is dead: its stores are not rivals
 }
 
@@ -251,7 +252,7 @@ func (p *Params) validate() error {
 		{"quietStdPartScale", p.QuietStdPartScale}, {"snipeRTTMult", p.SnipeRTTMult}, {"repWeight", p.RepWeight},
 		{"bufferTicks", p.BufferTicks}, {"avgSmooth", p.AvgSmooth}, {"priorAvgFrac", p.PriorAvgFrac},
 		{"roomDemandFrac", p.RoomDemandFrac}, {"anchorFloorFrac", p.AnchorFloorFrac}, {"firstLeadMs", float64(p.FirstLeadMs)},
-		{"liveOwnProb", p.LiveOwnProb}, {"deadBrokeRival", p.DeadBrokeRival},
+		{"liveOwnProb", p.LiveOwnProb}, {"deadBrokeRival", p.DeadBrokeRival}, {"starveNoShield", float64(p.StarveNoShield)},
 	}
 	for _, x := range nonneg {
 		if !(x.v >= 0) || math.IsInf(x.v, 0) {
