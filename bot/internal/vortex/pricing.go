@@ -791,6 +791,14 @@ func (v *Vortex) finalSearch(o *core.Obs, ix *index, id int64, pl *plan) (*searc
 	if v.p.LowCashNoShield > 0 && o.Balance < v.p.LowCashNoShield && avail > 0 {
 		sr.shield = false
 	}
+	// Card #175 cash-shield deadlock: shielding only pays while more stock is on its way. With low cash and no
+	// units coming for this store (no active, queued or just-signed contract), the shelf can never grow, so a shield
+	// would hold the stock (and the game) forever: sell it instead (x-s40g12 game 17: 60 units at the shield price
+	// and 245 cash from tick 6 to tick 110).
+	if v.p.StarveNoShield > 0 && avail > 0 && o.Balance < v.p.StarveNoShield && !v.incoming(o, id) {
+		sr.shield = false
+		v.rep["starve_unshield"]++
+	}
 	return sr, avail
 }
 
