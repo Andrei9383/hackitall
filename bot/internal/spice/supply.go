@@ -119,6 +119,11 @@ type supplyX struct {
 	tightTick map[int64]int64  // supplier -> tick of the last miss (or decay step) there
 	tightMiss map[int64]int64  // supplier -> tick of our last missed activation there (keeps it tight)
 	tightTags map[string]int64 // Sign tag -> tick, for Signs placed on a tight drill
+
+	// card #163 TightFix
+	avoidAt    map[int64]int64 // supplier -> tick its avoidance spell last doubled (once per tick)
+	tightDec   map[int64]int   // supplier -> its adaptive decay period (TightDecayMax; 0 = TightDecayTicks)
+	tightLastP map[int64]int64 // supplier -> the offer of our last tight miss below the cap there
 }
 
 // freeAt: the free capacity a Sign saw at its drill (visible free minus what we placed there before it).
@@ -162,6 +167,7 @@ func (x *supplyX) init() {
 	x.offSrc, x.offBase, x.premTag = map[int64][2]string{}, map[int64]int64{}, map[string]string{}
 	x.missTick, x.block, x.signFree = map[int64]int64{}, map[int64]int{}, map[string]freeAt{}
 	x.tightBump, x.tightTick, x.tightMiss, x.tightTags = map[int64]int64{}, map[int64]int64{}, map[int64]int64{}, map[string]int64{}
+	x.avoidAt, x.tightDec, x.tightLastP = map[int64]int64{}, map[int64]int{}, map[int64]int64{}
 }
 
 // live is a contract that will (or may) still deliver.
@@ -671,7 +677,7 @@ func (s *Spice) tight(o *core.Obs, sp *core.Supplier, pc int64) bool {
 // the list price. The learned premium steps down by one every TightDecayTicks ticks without a miss.
 func (s *Spice) tightOffer(o *core.Obs, sp *core.Supplier, pc, base int64) int64 {
 	x := &s.sx
-	if b := x.tightBump[sp.ID]; b > 0 && o.Tick-x.tightTick[sp.ID] >= int64(s.p.TightDecayTicks) {
+	if b := x.tightBump[sp.ID]; !s.p.TightFix && b > 0 && o.Tick-x.tightTick[sp.ID] >= int64(s.p.TightDecayTicks) {
 		x.tightBump[sp.ID], x.tightTick[sp.ID] = b-1, o.Tick
 		if b == 1 {
 			x.avoidN[sp.ID] = 0 // clean again: the next miss at the cap avoids for AvoidTicks, not a doubled spell
@@ -697,16 +703,31 @@ func (s *Spice) tightOffer(o *core.Obs, sp *core.Supplier, pc, base int64) int64
 	return off
 }
 
-// tightNoteMiss: a contract signed on a tight drill missed its first activation. Below the cap (pc - 1) the drill's
-// tight premium rises over the missed offer and the drill stays in use (true: no avoidance, no learned bump);
-// at the cap, false: noteMiss avoids the drill as before.
-func (s *Spice) tightNoteMiss(o *core.Obs, c *core.Contract, listed int64) bool {
+// tightNoteMiss: a contract signed on a tight drill (tagged), or with TightFix any contract at a drill listed below
+// pc, missed its first activation. Below the cap (pc - 1) the drill's tight premium rises over the missed offer and
+// the drill stays in use (true: no avoidance, no learned bump); at the cap, false: noteMiss avoids the drill as
+// before. noteMiss runs only with drills in view (supply returns early without them), so pc is defined.
+func (s *Spice) tightNoteMiss(o *core.Obs, c *core.Contract, listed int64, tagged bool) bool {
 	x := &s.sx
-	x.tightMiss[c.SupplierID] = o.Tick
 	pc := s.clearingPrice(o, newIndex(o))
+	if !tagged {
+		if x.swOn || listed <= 0 || listed >= pc {
+			return false // card #163: not a cheap drill: the old path
+		}
+		s.rep["tight_miss_untagged"]++
+	}
+	x.tightMiss[c.SupplierID] = o.Tick
 	if listed <= 0 || c.Price >= pc-1 {
 		s.rep["tight_miss_cap"]++
 		return false
+	}
+	if s.p.TightFix && s.p.TightDecayMax > s.p.TightDecayTicks {
+		// Card #163 adaptive decay: missed again at the offer the decay brought us back to: a rival holds it.
+		if p, ok := x.tightLastP[c.SupplierID]; ok && p == c.Price {
+			x.tightDec[c.SupplierID] = int(minInt64(2*s.tightPeriod(c.SupplierID), int64(s.p.TightDecayMax)))
+			s.rep["tight_decay_slow"]++
+		}
+		x.tightLastP[c.SupplierID] = c.Price
 	}
 	next := c.Price - listed + s.p.TightBumpStep
 	if next > pc-1-listed {
@@ -719,6 +740,44 @@ func (s *Spice) tightNoteMiss(o *core.Obs, c *core.Contract, listed int64) bool 
 	x.tightTick[c.SupplierID] = o.Tick
 	s.rep["tight_miss"]++
 	return true
+}
+
+// tightPeriod: the drill's decay period: TightDecayTicks, or longer after repeated misses at one offer there
+// (card #163, TightDecayMax).
+func (s *Spice) tightPeriod(id int64) int64 {
+	if d := s.sx.tightDec[id]; d > s.p.TightDecayTicks && s.p.TightDecayMax > s.p.TightDecayTicks {
+		return int64(d)
+	}
+	return int64(s.p.TightDecayTicks)
+}
+
+// tightDecay (card #163, TightFix), every drill at every call, tight or not: the doubling count of the drill's
+// avoidance returns to zero TightMissTicks ticks after its last spell ended; the tight premium steps down by one per
+// decay period elapsed since its last miss (or step); the adaptive period returns to TightDecayTicks after
+// TightMissTicks + period ticks without a tight miss.
+func (s *Spice) tightDecay(o *core.Obs, sp *core.Supplier) {
+	x := &s.sx
+	id := sp.ID
+	s.avoidReset(o, id)
+	d := s.tightPeriod(id)
+	if b := x.tightBump[id]; b > 0 {
+		if steps := (o.Tick - x.tightTick[id]) / d; steps > 0 {
+			x.tightBump[id] = maxInt64(0, b-steps)
+			x.tightTick[id] += steps * d
+		}
+	}
+	if _, ok := x.tightLastP[id]; ok && o.Tick-x.tightMiss[id] > int64(s.p.TightMissTicks)+d {
+		delete(x.tightLastP, id)
+		delete(x.tightDec, id)
+	}
+}
+
+// avoidReset (card #163, TightFix): the doubling count of a drill's avoidance returns to zero TightMissTicks ticks
+// after its last spell ended without a new miss there.
+func (s *Spice) avoidReset(o *core.Obs, id int64) {
+	if s.sx.avoidN[id] > 0 && o.Tick >= s.avoid[id]+int64(s.p.TightMissTicks) {
+		s.sx.avoidN[id] = 0
+	}
 }
 
 // tightQty: the next tranche of qty units on a tight drill: qty split into equal parts of at most TightTrancheQty.
@@ -845,10 +904,15 @@ func (s *Spice) noteMiss(o *core.Obs, c *core.Contract) {
 			delete(x.signFree, c.Tag)
 		}
 	}
+	tagged := false
 	if _, ok := x.tightTags[c.Tag]; ok && c.Tag != "" && s.p.TightSupply {
-		// Card #153: signed on a tight drill: raise its tight premium instead of avoiding it (below the cap).
 		delete(x.tightTags, c.Tag)
-		if s.tightNoteMiss(o, c, listed) {
+		tagged = true
+	}
+	if tagged || (s.p.TightSupply && s.p.TightFix) {
+		// Card #153: signed on a tight drill: raise its tight premium instead of avoiding it (below the cap).
+		// Card #163 (TightFix): any contract at a drill listed below pc, signed as tight or not.
+		if s.tightNoteMiss(o, c, listed, tagged) {
 			return
 		}
 	}
@@ -864,6 +928,15 @@ func (s *Spice) noteMiss(o *core.Obs, c *core.Contract) {
 		}
 	}
 	x.bumpTick[c.SupplierID] = o.Tick
+	if s.p.TightSupply && s.p.TightFix {
+		// Card #163: several of our contracts there missing on one tick (tight tranches, a restart's queue) are one
+		// piece of evidence: the spell doubles once.
+		if t, ok := x.avoidAt[c.SupplierID]; ok && t == o.Tick {
+			return
+		}
+		x.avoidAt[c.SupplierID] = o.Tick
+		s.avoidReset(o, c.SupplierID) // also when no supply call ran since (signs resets it every call)
+	}
 	n := x.avoidN[c.SupplierID]
 	if n > 4 {
 		n = 4
@@ -1142,6 +1215,9 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 		sp := &o.Suppliers[i]
 		off := s.offer(o, sp, pc)
 		base, src := x.offBase[sp.ID], x.offSrc[sp.ID]
+		if s.p.TightSupply && s.p.TightFix {
+			s.tightDecay(o, sp)
+		}
 		tight := s.tight(o, sp, pc)
 		if tight {
 			// Card #153: the tight premium replaces the learned one (never above pc - 1).
@@ -1187,6 +1263,11 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 		}
 		return da.sp.ID < db.sp.ID
 	})
+	// Card #163 (TightFix): under a short duration cap, tight orders are not split (contract count).
+	shortCap := s.p.TightSupply && s.p.TightFix && s.m.maxDur(o) > 0 && s.m.maxDur(o) < s.p.TightMinDur
+	if shortCap {
+		s.rep["tight_short_cap"] = 1
+	}
 	alloc := map[int64]int{}
 	// usable: the free capacity we may take at a drill: what is visible (less the demand queued ahead of us
 	// when the game shows it, plus what our own cancels freed this tick) minus the pebble margin.
@@ -1427,7 +1508,7 @@ func (s *Spice) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Acti
 				}
 				for qty > 0 && room(dr.tight) && budget > 0 {
 					q := qty
-					if dr.tight {
+					if dr.tight && !shortCap {
 						q = s.tightQty(qty) // card #153: small equal tranches fit a fragmented free capacity
 					} else if q > s.p.TrancheQty+s.p.TrancheQty/2 {
 						q = s.p.TrancheQty
