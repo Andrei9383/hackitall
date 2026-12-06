@@ -377,3 +377,20 @@ func TestConcLeadColdRTT(t *testing.T) {
 		t.Fatalf("rule off: %d", got)
 	}
 }
+
+// Neon A6: a slightly smaller unsold premium store as the reference alternative does not clamp the gated store's
+// worth below the level: premium alternatives are priced at the level, so worth = H x (pi - pi_alt) + level >= level.
+func TestConcWorthAboveLevel(t *testing.T) {
+	s := concNew(t, `"concPremMult": 1`) // store 3 (one zone) is premium too: a lesser premium alternative
+	o := crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	e := concEvalOf(s, o, 1)
+	if !e.on() || e.k < 2 {
+		t.Fatalf("gate on with another premium store left: %+v", e)
+	}
+	if w, _ := s.v2Worth(o, ix, &v, ix.store[1]); w < e.level {
+		t.Fatalf("worth %.0f below the level %.0f", w, e.level)
+	}
+}
