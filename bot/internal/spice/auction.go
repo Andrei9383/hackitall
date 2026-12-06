@@ -614,6 +614,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		s.ladderProbe(o, ix, &v)
 	}
 	s.domObserve(o, ix, &v) // card #131 (report only)
+	s.top1Observe(o)        // card #148 (report only)
 	if v.holding >= maxStores(o) {
 		return nil, 0
 	}
@@ -757,6 +758,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			amount = s.v2Amount(o, ix, &v, &r, b, base, c.cap, amount) // card #60 N4
 			amount = s.sealFloor(o, ix, &v, &r, c.cap, amount)         // card #100
 			amount = s.domAmount(o, ix, &v, &r, base, c.cap, amount)   // card #131
+			amount = s.top1Amount(o, ix, &v, &r, c.cap, amount)        // card #148
 		default:
 			amount = s.guardAmount(o, ix, &v, &r, c.cap, amount) // card #49 rule 3
 		}

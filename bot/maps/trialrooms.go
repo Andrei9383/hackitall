@@ -159,6 +159,90 @@ func sundayV2Field(ph string) []TrialSeat {
 	}
 }
 
+// Card #152: two 20-house practice games on a rival's server, map "Sunday40" (bot/maps/trial/s40.json, 500 x 2 s ticks,
+// 10 s rounds, max 2, 100,000): game 12 and game 7. Spice was in neither. Each real house is imitated by the closest
+// existing zoo name (v0: team/reports/trial/s40.md says why each); card #151 profiles these houses, so a better
+// imitation is a one-line change in S40Lineup's table. us takes one real seat (the room name says which).
+type S40Seat struct {
+	Real     string // the house's name in the export
+	Strategy string // its zoo imitation
+}
+
+// s40Lineups: every real seat of the two games, in final-score order. Game 12's five weakest houses were stopped
+// mid-game (their last request to the server: ticks 222-231; stock gone by t260, score flat after): killed-* =
+// faulty-kill at tick 230 (bot/internal/zoo/faulty). "g12-alive" is the same field with those seats alive all game.
+var s40Lineups = map[string][]S40Seat{
+	"g12": {
+		{"Diana 2", "trial-regular-s2"}, {"Andrei 70%", "trial-andrei"}, {"Ioan 1", "trial-teamd-r"},
+		{"Andrei 30%", "trial-andrei"}, {"Andrei 5%", "trial-andrei-s2"}, {"Stefan 1", "trial-moto2-s2"},
+		{"Byte M3 Pro", "gta67-v4"}, {"Andrei 20%", "trial-andrei"}, {"Octabot 4", "ra7van-scrim"},
+		{"Octabot 3", "ra7van-scrim"}, {"Stefan 2", "trial-moto1"}, {"Diana 3", "trial-regular-s1"},
+		{"Diana 1", "trial-regular-s2"}, {"Ioan 2", "trial-teamd-r"}, {"Byte M3 Pro 2", "gta67-v4"},
+		{"Q Jumper", "killed-trial-ph-weak-r"}, {"Echipa 13", "killed-trial-ph-weak-r"}, {"Rival Leader", "killed-filler"},
+		{"Sniper", "killed-filler"}, {"Echipa 14", "faulty-noserve"},
+	},
+	"g7": {
+		{"Nutmeg House", "trial-andrei"}, {"Clove House", "trial-andrei"}, {"Ioan 1", "trial-teamd-r"},
+		{"Stefan 1", "trial-moto2-s2"}, {"Byte M3 Pro", "gta67-v4"}, {"Sumac House", "ra7van-scrim"},
+		{"Andreea (Andrei era ocupat)", "trial-andrei"}, {"Fennel House", "ra7van-trial"}, {"Ioan 2", "trial-teamd-r"},
+		{"Anise House", "trial-andrei-s2"}, {"Octabot", "ra7van-scrim"}, {"Rival Leader", "faulty-timeout"},
+		{"Moto1", "trial-moto1"}, {"Cardamom House", "bargain"}, {"Mace House", "trial-andrei-s2"},
+		{"Sniper", "trial-ph-weak-r"}, {"Echipa 13", "trial-ph-weak-r"}, {"Q Jumper", "trial-ph-weak-r"},
+		{"Echipa 14", "trial-ph-weak-r"}, {"Stefan 2", "trial-moto1"},
+	},
+	// practice game 13, map pb13 ('practice-base-20261218'): three 2-zone stores of ~350 customers, the rest ~90-300.
+	// Diana 1-3 put 0.88-0.91 x cash on those three; Stefan 1/2 one 2-zone store each (77-81k), nothing else;
+	// Bot 2 bid ra7van-trial's exact 35,750 / 25,700; Bots 3-5 one round-number sealed bid (65-76k) on a 2-zone store.
+	"pb13": {
+		{"Diana 1", "trial-regular-pb"}, {"Diana 2", "trial-regular-pb"}, {"Andrei", "trial-andrei"},
+		{"Diana 3", "trial-regular-pb"}, {"Stefan 1", "onestore-trial-andrei-s2"}, {"Bot 2", "ra7van-trial"},
+		{"Stefan 2", "onestore-trial-andrei-s2"}, {"Erikobot-2", "ra7van-scrim"}, {"Bot 1", "bargain"},
+		{"Echipa 14", "trial-ph-weak-r"}, {"Byte M3 Pro", "gta67-v4"}, {"Bot 5", "trial-andrei-s2"},
+		{"Byte M3 Pro 2", "gta67-v4"}, {"Bot 4", "trial-andrei-s2"}, {"Bot 8", "trial-teamd-r"},
+		{"Erikobot-1", "ra7van-scrim"}, {"Echipa 13", "trial-ph-weak-r"}, {"Bot 3", "trial-andrei-s2"},
+		{"Bot 6", "filler"}, {"Bot 7", "filler"},
+	},
+}
+
+// S40Lineup is a practice game's 20 real seats ("g12", "g12-alive", "g7" on s40; "pb13" on pb13) with their imitations.
+func S40Lineup(game string) []S40Seat {
+	if game == "g12-alive" {
+		out := S40Lineup("g12")
+		for i, s := range out {
+			out[i].Strategy = strings.TrimPrefix(s.Strategy, "killed-")
+		}
+		return out
+	}
+	l, ok := s40Lineups[game]
+	if !ok {
+		panic("maps: no Sunday40 game " + game)
+	}
+	return append([]S40Seat(nil), l...)
+}
+
+// s40Field: the game's seats without the real house `without` (us takes it), merged per strategy in seat order.
+func s40Field(game, without string) []TrialSeat {
+	var out []TrialSeat
+	at := map[string]int{}
+	found := false
+	for _, s := range S40Lineup(game) {
+		if s.Real == without && !found {
+			found = true
+			continue
+		}
+		if i, ok := at[s.Strategy]; ok {
+			out[i].Count++
+			continue
+		}
+		at[s.Strategy] = len(out)
+		out = append(out, TrialSeat{s.Strategy, 1})
+	}
+	if !found {
+		panic("maps: Sunday40 " + game + " has no seat " + without)
+	}
+	return out
+}
+
 // TrialRooms returns every trialfield room, in a fixed order.
 func TrialRooms() []TrialRoom {
 	g2, g3 := trialConfig("t40a"), trialConfig("t40c")
@@ -197,6 +281,25 @@ func TrialRooms() []TrialRoom {
 			sundayV2Field("trial-ph-sniper-r"), v2Suites, sun, "finals")),
 		scrim(room("trialfield-sunday-v2-scrim", "trialfield-sunday-v2 on suite trial-scrim only (t24 + t26 with 20 houses)",
 			sundayV2Field("trial-ph-bench-r"), []string{"trial-scrim"}, sun, "finals")),
+	)
+	// card #152: the Sunday40 practice games (Set "s40": in no tune room set)
+	s40 := func(name, desc, game, seat string) TrialRoom {
+		m := "s40"
+		if game == "pb13" {
+			m = "pb13"
+		}
+		r := room(name, desc, s40Field(game, seat), []string{"trial-" + m}, trialConfig(m), "")
+		r.Set = "s40"
+		return r
+	}
+	out = append(out,
+		s40("trialfield-s40-g12", "Sunday40 practice game 12 (s40, 20 houses, 2 s ticks, 10 s rounds); us in Diana 2's seat (the winner)", "g12", "Diana 2"),
+		s40("trialfield-s40-g12-weak", "Sunday40 practice game 12; us in Echipa 14's seat (last, a broken bot)", "g12", "Echipa 14"),
+		s40("trialfield-s40-g12-alive", "trialfield-s40-g12 (us in Diana 2's seat) with the four killed weak houses alive all game", "g12-alive", "Diana 2"),
+		s40("trialfield-s40-g7", "Sunday40 practice game 7 (s40, 20 houses, 2 s ticks, 10 s rounds); us in Nutmeg House's seat (the winner)", "g7", "Nutmeg House"),
+		s40("trialfield-s40-g7-weak", "Sunday40 practice game 7; us in Stefan 2's seat (last)", "g7", "Stefan 2"),
+		s40("trialfield-pb13", "practice game 13 (pb13, 20 houses, 2 s ticks, 10 s rounds; 3 dominant 2-zone stores); us in Diana 1's seat (the winner)", "pb13", "Diana 1"),
+		s40("trialfield-pb13-weak", "practice game 13; us in Bot 7's seat (last)", "pb13", "Bot 7"),
 	)
 	return out
 }
