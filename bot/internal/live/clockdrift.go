@@ -277,11 +277,14 @@ func (c *Clock) observeDrift(sentMs, recvMs, lo, hi int64) {
 	pred := m.levelAt(mid) + ow
 	switch {
 	case lo > pred+dateRaiseTolMs: // the server is ahead of the line: a forward jump, or the line is low
-		// Card #149: up to the hard upper bound (the truth is in [lo, hi]: lo could be ~1 s below it, late), unless
-		// Clock.DateRaiseLo (before #149).
-		up := hi
-		if c.DateRaiseLo {
-			up = lo
+		// The line is low by a little (a slower broadcast than openBroadcastLagMs, jitter): up to lo, as before
+		// #149 (closer to the truth, never past it). Card #149: a forward jump (lo above the line by more than a
+		// step tolerance) goes up to the hard upper bound (the truth is in [lo, hi], lo up to ~1 s below it: late);
+		// not for small gaps, where hi (up to ~1 s above the truth) made the next header read as a step back and
+		// put whole rounds ~0.5 s early on the real engine (rehearsal sim#9521). Clock.DateRaiseLo: lo always.
+		up := lo
+		if lo > pred+dateStepTolMs && !c.DateRaiseLo {
+			up = hi
 		}
 		m.anch, m.anchKind = &openSample{mid, up - ow}, 1
 	case hi < pred-dateStepTolMs: // the server is behind the line: a step back since the last opening

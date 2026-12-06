@@ -239,3 +239,44 @@ func TestClockTwoWorseningLateOpens(t *testing.T) {
 		t.Fatalf("offset %d below the truth %d (bids late): %v", got, truth, c.DriftInfo())
 	}
 }
+
+// Card #149: OPEN events 80 ms later than the clock assumes (the line runs low): a Date header above the line lifts
+// it to its lower bound, not its upper bound (~1 s above the truth, then read as a step back: whole rounds ~0.5 s
+// early on the real engine, rehearsal sim#9521). Rounds without a step land as with #137 (within 25 ms), none late.
+func TestClockOpenBiasNoEarlyShift(t *testing.T) {
+	for _, name := range []string{"scrim 4.5%/s, 1.45 s / 31 s", "trial 3.7%/s, 1.15 s / 31 s"} {
+		var sc clockScenario
+		for _, s := range clockScenarios() {
+			if s.name == name {
+				sc = s
+			}
+		}
+		mean := func(mk func() *Clock) (m int64, late, hidden, n int) {
+			var sum int64
+			for seed := int64(1); seed <= 8; seed++ {
+				out := simulate(mk(), simCfg{clk: sc.clk(seed), rounds: 30, ow: 20, jitter: sc.jitter, dates: true,
+					target: 175, seed: seed, lobby: 20, lobbyEvery: scenarioLobbyEvery, openBias: 80})
+				for _, r := range out {
+					if r.k < 3 || r.stepIn {
+						continue
+					}
+					n++
+					sum += r.aim
+					if r.aim <= 0 {
+						late++
+					}
+					if r.aim > 0 && r.aim <= 250 {
+						hidden++
+					}
+				}
+			}
+			return sum / int64(n), late, hidden, n
+		}
+		old, _, _, _ := mean(clock137)
+		m, late, hidden, n := mean(func() *Clock { return &Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500} })
+		t.Logf("%s: rounds without a step: mean landing %d ms (#137 %d), %d late, %d of %d inside 250 ms", name, m, old, late, hidden, n)
+		if late > 0 || m > old+25 || hidden*100 < 95*n {
+			t.Errorf("%s: mean %d vs #137 %d, %d late, %d of %d inside 250 ms", name, m, old, late, hidden, n)
+		}
+	}
+}

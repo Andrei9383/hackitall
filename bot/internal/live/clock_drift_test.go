@@ -98,6 +98,7 @@ type simCfg struct {
 	// lobbyEvery: the lobby GETs' period, ms (0 = 3,000 ms with 0-246 ms of jitter: before card #149's 3,137 ms
 	// watchdog period, which sweeps the Date headers' sub-second phase)
 	lobbyEvery int64
+	openBias   int64 // card #149: every OPEN event this much later than the clock assumes (a slower broadcast)
 }
 
 type roundOut struct {
@@ -152,7 +153,7 @@ func simulate(c *Clock, cfg simCfg) []roundOut {
 	for k := range cfg.rounds {
 		endsAt := start + 10_000
 		oj := jit()
-		arrive := tOpen + openBroadcastLagMs + cfg.ow + oj
+		arrive := tOpen + openBroadcastLagMs + cfg.ow + oj + cfg.openBias
 		if k > 0 && cfg.dates { // the CLOSED event (same auctionTick): the driver reads the leaderboard first
 			s, r, d := date(arrive + 1)
 			now = r
