@@ -3,6 +3,7 @@ package vortex
 import (
 	"math"
 	"sort"
+	"strings"
 
 	"hackitall/bot/internal/core"
 )
@@ -441,6 +442,9 @@ func (m *model) liveOwnProb(o *core.Obs) float64 {
 // it never has stock and its stores are not rivals. Only when balances are known (some rival has cash > 0).
 func (m *model) deadOwner(ix *index, name string) bool {
 	o := ix.o
+	if len(m.p.DeadHouses) > 0 && o.Phase == core.Auction && name != "" && name != o.Me && listedDead(m.p.DeadHouses, name) {
+		return true
+	}
 	if m.p.DeadBrokeRival <= 0 || o.Phase != core.Auction || name == "" || name == o.Me || ix.minPrice <= 0 {
 		return false
 	}
@@ -464,6 +468,23 @@ func (m *model) deadOwner(ix *index, name string) bool {
 		}
 	}
 	return ix.broke[name]
+}
+
+// listedDead: name equals an entry, or starts with an entry ending in "*" (card #182 DeadHouses).
+func listedDead(list []string, name string) bool {
+	for _, e := range list {
+		if e == "" {
+			continue
+		}
+		if strings.HasSuffix(e, "*") {
+			if strings.HasPrefix(name, strings.TrimSuffix(e, "*")) {
+				return true
+			}
+		} else if e == name {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *model) neutralCustomers(ix *index) float64 {

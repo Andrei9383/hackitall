@@ -113,6 +113,12 @@ type Params struct {
 	LiveOwnProb    float64 `json:"liveOwnProb"`    // >0: a store still to come is owned with prob min(1, this x rivals' free slots / stores to come)
 	StarveNoShield int64   `json:"starveNoShield"` // >0: never shield a store with stock when cash < this and no units are coming to it
 	DeadBrokeRival float64 `json:"deadBrokeRival"` // >0: in the auction, a rival with cash < this x cheapest supplier price is dead: its stores are not rivals
+
+	// ---- Card #182 rival failure modes (off by default) ----
+	// DeadHouses: house names seen dead in an earlier round (fixed price, no contracts, rating ~0.5; practice g67
+	// ph0en1x 2/3, g13 Bot 6/7). A name ending in "*" is a prefix. During the auction their stores are not rivals
+	// (same path as DeadBrokeRival), so a store next to them is valued as the near-monopoly it becomes.
+	DeadHouses []string `json:"deadHouses"`
 }
 
 // DefaultParams returns Vortex's mathematically derived baseline parameters.
