@@ -1,0 +1,10 @@
+[
+{"name": "flip/pb20-m20", "trialfield": "trialfield-pb20", "trialShift": -0.2, "ticks": [500], "weight": 1},
+{"name": "flip/pb20-p08", "trialfield": "trialfield-pb20", "trialShift": 0.08, "ticks": [500], "weight": 1},
+{"name": "flip/pb20-cold", "trialfield": "trialfield-pb20", "trialShift": -0.4, "ticks": [500], "weight": 1},
+{"name": "flip/pb20s-m20", "trialfield": "trialfield-pb20-stress", "trialShift": -0.2, "ticks": [500], "weight": 1},
+{"name": "flip/pb20s-p08", "trialfield": "trialfield-pb20-stress", "trialShift": 0.08, "ticks": [500], "weight": 1},
+{"name": "flip/pb20-copy3", "trialfield": "trialfield-pb20", "copycats": 3, "ticks": [500], "weight": 1},
+{"name": "flip/s40-g12-copy3", "trialfield": "trialfield-s40-g12", "copycats": 3, "ticks": [500], "weight": 1},
+{"name": "flip/pb13-copy3", "trialfield": "trialfield-pb13", "copycats": 3, "ticks": [500], "weight": 1}
+]

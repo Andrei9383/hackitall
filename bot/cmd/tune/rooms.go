@@ -42,6 +42,10 @@ type Room struct {
 	// dropping stores at random (seeded by the episode) but never a zone's last store while another will do.
 	// 0 = the map as built. A map with fewer stores is kept as it is.
 	StoresPerHouse float64 `json:"storesPerHouse,omitempty"`
+	// Regime flips (card #139): TrialShift adds this to the first-store bid fractions of every trialfield opponent
+	// ("trial-*": FracShift); Copycats replaces the last n seats of the lineup with spice at the default parameters.
+	TrialShift float64 `json:"trialShift,omitempty"`
+	Copycats   int     `json:"copycats,omitempty"`
 }
 
 // presets are league's --preset settings (bot/cmd/league): keep the two in step.
@@ -356,6 +360,9 @@ func makeEpisodes(rooms []*Room, n int, seed int64, maxTicks int, test bool, hel
 		if r.Lineup != "" {
 			l, err := parseLineup(r.Lineup)
 			if err != nil {
+				return nil, fmt.Errorf("room %s: %w", r.Name, err)
+			}
+			if l, err = regimeFlip(r, l); err != nil {
 				return nil, fmt.Errorf("room %s: %w", r.Name, err)
 			}
 			lineups[r] = l
@@ -741,4 +748,38 @@ func applyConfig(cfg *core.GameConfig, over map[string]any) error {
 	}
 	b, _ = json.Marshal(m)
 	return json.Unmarshal(b, cfg)
+}
+
+// regimeFlip applies Room.TrialShift and Room.Copycats to a parsed lineup (card #139: rooms where the field bids
+// more or less than the practice games showed, or plays spice itself).
+func regimeFlip(r *Room, l []opp) ([]opp, error) {
+	out := append([]opp(nil), l...)
+	if r.TrialShift != 0 {
+		for k, o := range out {
+			if !strings.HasPrefix(o.name, "trial-") {
+				continue
+			}
+			m := map[string]any{}
+			if len(o.params) > 0 {
+				if err := json.Unmarshal(o.params, &m); err != nil {
+					return nil, fmt.Errorf("opponent %s: %w", o.name, err)
+				}
+			}
+			m["FracShift"] = r.TrialShift
+			b, _ := json.Marshal(m)
+			if _, err := core.New(o.name, b, 1); err != nil {
+				return nil, fmt.Errorf("opponent %s with FracShift: %w", o.name, err)
+			}
+			out[k].params = b
+		}
+	}
+	if r.Copycats > 0 {
+		if r.Copycats >= len(out) {
+			return nil, fmt.Errorf("copycats %d: the lineup has only %d seats", r.Copycats, len(out))
+		}
+		for k := len(out) - r.Copycats; k < len(out); k++ {
+			out[k] = opp{name: "spice"}
+		}
+	}
+	return out, nil
 }
