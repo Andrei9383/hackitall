@@ -1127,8 +1127,50 @@ no significant loss; by the strict bar (no balanced room may lose a game) no arm
 (lik/mixed, v2/sunday-scrim -1 of 24). The cleanest arm by that bar is rc2b + w5 + p166 (main's
 `params/c166-rc2b-p8r150s2.json`). rc2c has no file on main yet.
 
+### 4.11 rc2c-fixed (#170: fix170 31) vs rc2c
+
+#170 merged into the scratch (fix170 0 = main, 70 / 70); same rooms and seeds, tune#10567-10590. rc2c-fixed vs
+rc2c: balanced P(1st) +.006 [-.000, +.011], margin -1k, score +0.04 %; exploit -.011 [-.024, +.002]; flip +.002;
+DNQ 0; no significant loss in any room (largest: v2/scrim-t26 -1 of 24, exploit-pb20 -3 of 90). **Neutral: the
+interaction fixes are safe to carry and do not move placement.** Balanced P(1st) .803 (rc2b .775, rc2c .797).
+
+### 4.12 vortex (#165) in our seat
+
+A separate strategy (`--strategy vortex`, 5.7k lines). The harness got one switch: a variant file
+`{"_strategy": "vortex"}` plays that strategy in our seat (card/142). vortex vs rc2b, same rooms and seeds, 2268
+games (tune#10541-10566):
+
+| | balanced P(1st) | balanced margin | total score | exploit P(1st) | flip P(1st) | worst balanced room | DNQ |
+|---|---|---|---|---|---|---|---|
+| rc2b | .775 | +584k | | .372 | .585 | .21 div/finals40, -441k | 0 |
+| rc2c-fixed | .803 | +614k | +2.2 % | .458 | .646 | .25 div/finals40 | 0 |
+| vortex | **.865** (+.090 [+.066, +.113]) | +706k | +3.1 % | .569 | .758 | .29 div/likely, -433k | 0 |
+
+Gains sit in the hot rooms (pb17 / pb20 +.25 to +.38 each, all exploit and flip rooms). Losses, vs rc2b:
+v2/scrim-t26 .88 -> .67 (-.21 [-.41, -.00]), lik/covaliu .92 -> .75 (score -9.5 %), f40/adversarial .92 -> .79
+(-8.1 %), v2/sunday 1.00 -> .88 (margin -224k [-413, -35], score -6.1 %), f40/mixed and tf/g2 -.08. It pays 87-96k
+per store where rc2b pays 71-89k (overpays in soft fields). Collapses (score < 20 % of the best rival): 3 of 2268
+(295 and 298 holding two stores in pb20-stress / pb17; 377k in f40/adversarial) against rc2b's 1 (4.13). Not
+rehearsed live (restart, clock drift, stream faults). **Reading:** the strongest engine on these rooms by pooled
+placement, weaker exactly in the sunday / likely / finals40 rooms, and unrehearsed: a harvest source for spice
+(its two-slot DP auction), not a same-day swap.
+
+### 4.13 The rc2b collapse (#163's tight supply)
+
+One game in 2268 of every rc2b-based arm (rc2c, rc2c-fixed included): f40/strong, map finals40-07, seed
+139854919568 (sunday-bal run seed 139854, T=500, jitter / skew 10): **rc2b 222, rank 20; rc2a (the same t9080
+params without tight supply) 3.19M, rank 1**, identical store purchases. Replay: card/142 @ee655d1, `cd bot &&
+DIAG_COLLAPSE=1 go test ./cmd/tune -run TestZZDiagCollapse -v`. Counters rc2a / rc2b: units sold 238,892 / 664,
+contracts 287 / 38, premium_bump 61k / 0 (premium_tight 0 / 626), cheap_skip_full 76 / 787, shield_ticks 27 / 957:
+tight mode switches off the premium bump that rc2a uses to get supply on crowded drills, the tight path fails
+(tight_signs 25, tight_miss 14), and spice sits without stock all game. Reported on #163 (note #583). rc2b vs rc2a
+is worth +.026 [+.016, +.036] balanced P(1st), margin +80k, score +2.66 %.
+
 ### 4.9 Pin and runbook lines (for S8, after the user decides)
 
+- PIN OPTIONS (user decides; placement on the balanced rooms, 4.6-4.13): rc2a .749 (no collapse seen) < rc2b
+  .775 < rc2c .797 ~ rc2c-fixed .803 (vortex .865 is unrehearsed, 4.12). Every rc2b-based file carries the 1-in-2268
+  tight-supply collapse (4.13) until #163's owner guards it.
 - RC2 PIN (card #139 / #167): `git tag sunday-rc2 ffa0e34` (main: #163 merged, #159 merged off, #167's
   `bot/params/sunday-rc2b.json`). Build on the laptop that runs it: `git worktree add --detach ../rc2 sunday-rc2 &&
   cd ../rc2/bot && go test ./... && go build -o spicebot ./cmd/bot`; `go version -m spicebot | grep vcs` must show
