@@ -24,6 +24,11 @@ the best unsold store by our profit per tick (`v2Pi`, rank 0 among every store n
    rivals won or led a round at >= `top1HeatFrac` (0.48) x the starting cash, K = `top1HeatK` (2), +1 in rooms of
    >= 15 houses; and >= 2 rivals with a free slot still hold >= `top1HeatCash` (0.55) x the starting cash;
 
+Option (`top1CheapN` > 0, default 0; added after the first results, section 3): condition 2 also needs at least
+that many closed rounds of an acceptable store (expected customers when last open >= `top1AccFrac` x those of the
+third-best unsold store) that went unsold or sold within what a top store won at the floor leaves for slot 2
+(free - 2 wc - 0.72 x the starting cash). The count is reported (`top1_on_cheap`) even when it does not gate.
+
 then v2Worth's slot-cap share for that store rises from `firstStoreBudgetFrac` 0.50 (or #131's lift, if larger)
 to `top1Frac` (0.835), and the decisive bid is at least min(cap, `top1FloorFrac` (0.72) x the starting cash).
 
@@ -87,6 +92,7 @@ ladderFitScope 1`, card #147, merging next) on main with #131. Variants (`bot/pa
 | `c148-on.json` | top1Frac 0.835 | the reviewed rule, all three conditions at their suggested values |
 | `c148-s30.json` | + top1Slot2Frac 0.30 | slot-2 test loosened |
 | `c148-s100.json` | + top1Slot2Frac 1 | slot-2 test off in practice (standout + heat only): **the recommended switch** |
+| `c148-obs1.json` / `c148-obs2.json` | + top1Slot2Frac 1, top1CheapN 1 / 2 | slot-2 test by what the sale showed (>= 1 / 2 cheap acceptable stores) instead of the ladder's prediction |
 | `c148-nogate.json` | + top1Slot2Frac 1, top1HeatK 0, top1HeatCash 0 | standout only (no heat gate) |
 | `c148-on-noi18.json` | top1Frac 0.835, no I18 overlay | for a base without I18 |
 
