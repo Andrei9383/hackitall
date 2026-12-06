@@ -1,6 +1,7 @@
 package spice
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -284,5 +285,33 @@ func TestTop1CheapGate(t *testing.T) {
 	s0 := top1New(t, `"top1Slot2Frac": 1`)
 	if e := s0.top1CheapGate(o, ix, &v, top1Eval{top: true, afford: true}, ix.store[3], o.Balance); !e.afford {
 		t.Fatal("top1CheapN 0 must not gate")
+	}
+}
+
+// Top1MinG: the slot-2 condition by the room's size. The test world's guaranteed leftovers are what the gate
+// records; asking for one more closes the gate (and the cap is the base's), asking for exactly that many keeps it.
+func TestTop1MinG(t *testing.T) {
+	o := hotSale(1)
+	ix := newIndex(o)
+	s := top1New(t, `"top1Slot2Frac": 1`)
+	v := s.auctionView(o, ix)
+	if _, _, on := s.v2WorthGate(o, ix, &v, ix.store[1]); !on {
+		t.Fatal("gate off without top1MinG")
+	}
+	g := s.guardState().top1Last.g
+	keep := top1New(t, fmt.Sprintf(`"top1Slot2Frac": 1, "top1MinG": %d`, max(g, 1)))
+	vk := keep.auctionView(o, ix)
+	if _, _, on := keep.v2WorthGate(o, ix, &vk, ix.store[1]); on != (g >= 1) {
+		t.Fatalf("top1MinG %d with %d guaranteed leftovers: gate %v", max(g, 1), g, on)
+	}
+	shut := top1New(t, fmt.Sprintf(`"top1Slot2Frac": 1, "top1MinG": %d`, g+1))
+	vs := shut.auctionView(o, ix)
+	if _, _, on := shut.v2WorthGate(o, ix, &vs, ix.store[1]); on {
+		t.Fatalf("top1MinG %d with %d guaranteed leftovers: gate on", g+1, g)
+	}
+	base := domNew(t, "")
+	vb := base.auctionView(o, ix)
+	if a, b := base.bidCap(o, ix, &vb, &o.Open[0]), shut.bidCap(o, ix, &vs, &o.Open[0]); a != b {
+		t.Fatalf("gate shut by top1MinG: cap %d, base %d", b, a)
 	}
 }

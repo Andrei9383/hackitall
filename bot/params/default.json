@@ -155,6 +155,7 @@
   "top1HeatCash": 0.55,
   "top1HeatK": 2,
   "top1CheapN": 0,
+  "top1MinG": 0,
   "premSwitch": true,
   "scarceOfferPremium": 1,
   "scarceBusyPremium": 2,

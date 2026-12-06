@@ -884,6 +884,9 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 		if n := len(alts); e.top && n >= 2 {
 			e = s.top1CheapGate(o, ix, v, e, alts[n-2].st, free)
 		}
+		if s.p.Top1MinG > 0 && g < s.p.Top1MinG { // slot 2 by the room's size: guaranteed leftovers
+			e.afford = false
+		}
 		s.top1Mark(st, e)
 		s.guardState().top1Last = e // report only (top1Amount)
 		if top1 = e.on(); top1 && applySlotCap && s.p.Top1Frac > frac {

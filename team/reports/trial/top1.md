@@ -93,6 +93,7 @@ ladderFitScope 1`, card #147, merging next) on main with #131. Variants (`bot/pa
 | `c148-s30.json` | + top1Slot2Frac 0.30 | slot-2 test loosened |
 | `c148-s100.json` | + top1Slot2Frac 1 | slot-2 test off in practice (standout + heat only): **the recommended switch** |
 | `c148-obs1.json` / `c148-obs2.json` | + top1Slot2Frac 1, top1CheapN 1 / 2 | slot-2 test by what the sale showed (>= 1 / 2 cheap acceptable stores) instead of the ladder's prediction |
+| `c148-soft.json` | top1Frac 0.65, top1Slot2Frac 1 | softer share (cap ~55.7k at 100k cash: ~30k left for slot 2; lab note #467) |
 | `c148-nogate.json` | + top1Slot2Frac 1, top1HeatK 0, top1HeatCash 0 | standout only (no heat gate) |
 | `c148-on-noi18.json` | top1Frac 0.835, no I18 overlay | for a base without I18 |
 
