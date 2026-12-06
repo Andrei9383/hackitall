@@ -44,6 +44,8 @@ SCEN: dict[str, tuple[str, list[str]]] = {
     "x-pb13": ("x:exploit-pb13", []),
     "x-s40g12": ("x:exploit-s40-g12", []),
     "x-pb20": ("x:exploit-pb20", []),
+    "b60-s40g12": ("trialfield-s40-g12", ["--set", "startingBalance=60000"]),
+    "b60-pb20": ("trialfield-pb20", ["--set", "startingBalance=60000"]),
 }
 
 

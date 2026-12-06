@@ -115,6 +115,10 @@ type Params struct {
 	RivalDrain         float64 `json:"rivalDrain"`         // weight on rival rating loss (for 2D Bellman damping [default 1.0 when bellman2D] or 1D analytical drain)
 	DumpFloorFrac      float64 `json:"dumpFloorFrac"`      // when > 0 with bellman2D/rivalDrain, allow candidate prices down to max(1, cost*dumpFloorFrac) when cash & horizon permit
 	MaxDumpTicks       int     `json:"maxDumpTicks"`       // card #174: stock-conserving surgical dump cap (max below-cost crush ticks per store + live effectiveness check)
+	DumpCapMult        float64 `json:"dumpCapMult"`        // card #174: multiplier on steady-state pin demand for dumpCap during crush (0 = 1.0; e.g. 1.35 or 1.55)
+	DumpSlideStop      bool    `json:"dumpSlideStop"`      // card #174: sliding 5-tick rival-drop early stopper + T-scaled dump budget + earlier 20k cash gate
+	DumpOwnSync        bool    `json:"dumpOwnSync"`        // card #174: synchronized joint dumping for sibling stores sharing a zone (never asymmetric self-crush)
+	EndStockDrain      bool    `json:"endStockDrain"`      // card #174: drain shelf buffer cleanly in the final 10 ticks and avoid over-signing past remaining demand
 	CashShadow         float64 `json:"cashShadow"`         // card #174: early low-cash ramp-up shadow (>0 scales repW down while Balance<15k so stores sell instead of deadlocking)
 	BellmanRivalReact  float64 `json:"bellmanRivalReact"`  // assumed fraction [0,1) rivals shift toward our undercut inside 2D Bellman (conservatism vs adaptive rivals)
 	DeadlockBreak      bool    `json:"deadlockBreak"`      // disable shielding when avail>0, due2==0, no incoming deliveries anywhere, and cash cannot fund a refill
@@ -265,7 +269,7 @@ func (p *Params) validate() error {
 		{"quietStdPartScale", p.QuietStdPartScale}, {"snipeRTTMult", p.SnipeRTTMult}, {"repWeight", p.RepWeight},
 		{"bufferTicks", p.BufferTicks}, {"avgSmooth", p.AvgSmooth}, {"priorAvgFrac", p.PriorAvgFrac},
 		{"roomDemandFrac", p.RoomDemandFrac}, {"anchorFloorFrac", p.AnchorFloorFrac}, {"firstLeadMs", float64(p.FirstLeadMs)},
-		{"rivalDrain", p.RivalDrain}, {"dumpFloorFrac", p.DumpFloorFrac}, {"bellmanRivalReact", p.BellmanRivalReact}, {"cashShadow", p.CashShadow},
+		{"rivalDrain", p.RivalDrain}, {"dumpFloorFrac", p.DumpFloorFrac}, {"dumpCapMult", p.DumpCapMult}, {"bellmanRivalReact", p.BellmanRivalReact}, {"cashShadow", p.CashShadow},
 	}
 	for _, x := range nonneg {
 		if !(x.v >= 0) || math.IsInf(x.v, 0) {

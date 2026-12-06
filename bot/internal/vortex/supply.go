@@ -1079,13 +1079,34 @@ func (v *Vortex) signs(o *core.Obs, ix *index, plans map[int64]*plan) []core.Act
 		if pl.shelf > 0 {
 			buffer = math.Min(buffer, math.Max(0, float64(pl.shelf)-qHat-2))
 		}
-		if v.p.BufPipeFix && knownEnd {
-			if left := total - int(o.Tick); left <= 8 {
-				scale := float64(maxInt(0, left-2)) / 6.0
+		if (v.p.BufPipeFix || v.p.EndStockDrain) && knownEnd {
+			drainWin := 8
+			if v.p.EndStockDrain {
+				drainWin = 12
+			}
+			if left := total - int(o.Tick); left <= drainWin {
+				scale := float64(maxInt(0, left-2)) / float64(drainWin-2)
 				buffer *= scale
 			}
 		}
 		target := qHat - math.Max(0, stockAfter-buffer)/v.p.BufferAdjust
+		if v.p.EndStockDrain && knownEnd {
+			if left := total - int(o.Tick); left >= 2 && left <= 12 {
+				// Avoid signing more total units than remaining game demand!
+				remDeliv := 0.0
+				for tau := t2; tau <= int64(total); tau++ {
+					for i := range mine {
+						if v.delivers(o, &mine[i], tau) {
+							remDeliv += float64(mine[i].qty)
+						}
+					}
+				}
+				remDem := float64(left-1) * qHat
+				if stockAfter+remDeliv >= remDem {
+					target = 0
+				}
+			}
+		}
 		need := int(math.Ceil(target)) - flow2
 		// Scale buf across delivery ticks of topUpDur (if topUpDur=5 with cancelLast -> 3 deliveries)
 		deliv := topUpDur - 1

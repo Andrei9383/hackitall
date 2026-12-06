@@ -11,7 +11,8 @@ import (
 func TestC174DefaultsOff(t *testing.T) {
 	p := DefaultParams()
 	if p.ExactBellman || p.Bellman2D || p.RivalDrain != 0 || p.DumpFloorFrac != 0 ||
-		p.MaxDumpTicks != 0 || p.CashShadow != 0 || p.BellmanRivalReact != 0 ||
+		p.MaxDumpTicks != 0 || p.DumpCapMult != 0 || p.DumpSlideStop || p.DumpOwnSync ||
+		p.EndStockDrain || p.CashShadow != 0 || p.BellmanRivalReact != 0 ||
 		p.DeadlockBreak || p.FastCapProbe || p.SmartDeadRival ||
 		p.SmartBoot || p.BufPipeFix || p.BufTopUpDur != 0 ||
 		p.FreedSlot || p.TightAdaptiveDecay != 0 || p.ProactiveOverflow {

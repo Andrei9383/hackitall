@@ -1004,19 +1004,46 @@ func (v *Vortex) newSearch(o *core.Obs, ix *index, id int64, pl *plan) *search {
 				}
 			}
 			// Surgical stock-conserving dump guards:
-			if t.dumpTicks >= 8 && t.dumpStartRivR > 0 {
+			if v.p.DumpSlideStop {
+				if n := len(t.dumpRivHist); n >= 6 {
+					// Sliding 5-tick marginal drop check: stop immediately once rivals flatten out!
+					if t.dumpRivHist[n-6]-t.dumpRivHist[n-1] < 0.045 {
+						t.dumpAborted = true
+					}
+				}
+			} else if t.dumpTicks >= 8 && t.dumpStartRivR > 0 {
 				avgDrop := (t.dumpStartRivR - sr.curRivR) / float64(t.dumpTicks)
 				if avgDrop < 0.012 {
 					t.dumpAborted = true
 				}
 			}
-			dumpOK = !ownOverlap && !t.dumpAborted && t.dumpTicks < v.p.MaxDumpTicks &&
-				left >= 160 && o.Tick >= 6 && o.Balance >= 35000 &&
-				sr.rivalAvg >= sr.carry*1.35 && sr.curRivR >= 0.85 && sr.drainW >= 0.25
+			effMaxDump := v.p.MaxDumpTicks
+			minLeft := 160
+			minBal := int64(35000)
+			minRivR := 0.85
+			if v.p.DumpSlideStop {
+				estT, _, _ := v.m.horizon(o)
+				scaleT := math.Max(0.55, math.Min(1.5, float64(estT)/500.0))
+				effMaxDump = int(math.Round(float64(v.p.MaxDumpTicks) * scaleT))
+				minLeft = maxInt(120, estT*32/100)
+				minBal = 20000
+				minRivR = 0.72
+			}
+			allowOwn := !ownOverlap || v.p.DumpOwnSync
+			dumpOK = allowOwn && !t.dumpAborted && t.dumpTicks < effMaxDump &&
+				left >= minLeft && o.Tick >= 6 && o.Balance >= minBal &&
+				sr.rivalAvg >= sr.carry*1.35 && sr.curRivR >= minRivR && sr.drainW >= 0.25
 			if dumpOK {
 				// Analytical pre-check: verify p=1 with steady-state dumpCap actually drains rivals at >= 0.010/tick!
 				pinP := clampPrice(int64(math.Round(math.Max(sr.carry*1.15, sr.rivalAvg*0.90))), r)
-				dcap := float64(maxInt(60, v.m.willing(ix, pl.per, pinP)))
+				dcapF := float64(maxInt(60, v.m.willing(ix, pl.per, pinP)))
+				if v.p.DumpCapMult > 0 {
+					dcapF *= v.p.DumpCapMult
+					if pl.shelf > 0 && dcapF > 0.85*float64(pl.shelf) {
+						dcapF = 0.85 * float64(pl.shelf)
+					}
+				}
+				dcap := dcapF
 				totW := 0.0
 				for _, z := range sr.zones {
 					totW += float64(z.pool) * math.Max(0, 1-1.0/r)
@@ -1067,9 +1094,17 @@ func (v *Vortex) newSearch(o *core.Obs, ix *index, id int64, pl *plan) *search {
 		sr.lo = sr.hi
 	}
 	if v.p.MaxDumpTicks > 0 && sr.allowDump {
-		// Cap dump volume in DP to normal pin-price demand (e.g. at p ~ 0.90*rivalAvg) so supply never spikes or overflows!
+		// Cap dump volume in DP to steady-state pin demand * DumpCapMult (clamped to 0.85*shelf) so supply never overflows!
 		pinP := clampPrice(int64(math.Round(math.Max(sr.carry*1.15, sr.rivalAvg*0.90))), r)
 		dcap := v.m.willing(ix, pl.per, pinP)
+		if v.p.DumpCapMult > 0 {
+			dcap = int(math.Round(float64(dcap) * v.p.DumpCapMult))
+			if pl.shelf > 0 {
+				if lim := int(math.Floor(0.85 * float64(pl.shelf))); dcap > lim {
+					dcap = lim
+				}
+			}
+		}
 		if dcap < 60 {
 			dcap = 60
 		}
@@ -1363,10 +1398,18 @@ func (v *Vortex) planPrice(o *core.Obs, ix *index, id int64, pl *plan) {
 	pl.vRate, pl.ref = sr.vRate, sr.ref
 	pl.price = clampPrice(price, r)
 	if v.p.MaxDumpTicks > 0 && sr.allowDump && float64(pl.price) < sr.cost {
-		// Stock-conserving dump: size supply for steady-state pin volume (~0.90*rivalAvg), NOT the huge p=1 willing spike!
-		// This keeps us on cheap 50-tick drills with ZERO post-dump overflow!
+		// Stock-conserving dump: size supply for steady-state pin volume * DumpCapMult (clamped to 0.85*shelf)
 		pinP := clampPrice(int64(math.Round(math.Max(sr.carry*1.15, sr.rivalAvg*0.90))), r)
-		pl.sales = v.m.willing(ix, pl.per, pinP)
+		sales := v.m.willing(ix, pl.per, pinP)
+		if v.p.DumpCapMult > 0 {
+			sales = int(math.Round(float64(sales) * v.p.DumpCapMult))
+			if pl.shelf > 0 {
+				if lim := int(math.Floor(0.85 * float64(pl.shelf))); sales > lim {
+					sales = lim
+				}
+			}
+		}
+		pl.sales = sales
 	} else {
 		pl.sales = v.m.willing(ix, pl.per, pl.price)
 	}
@@ -1673,6 +1716,29 @@ func (v *Vortex) jointPrices(o *core.Obs, ix *index, plans map[int64]*plan, grou
 			}
 		}
 	}
+	// Card #174 DumpOwnSync: for sibling stores sharing a zone, forbid asymmetric below-cost dumping
+	// (prevent self-crush!) and instead evaluate synchronized (p, p) dumping when all siblings can dump.
+	if v.p.DumpOwnSync && len(ms) >= 2 {
+		allDump := true
+		for _, m := range ms {
+			if m.shield || !m.sr.allowDump {
+				allDump = false
+				break
+			}
+		}
+		if !allDump {
+			// Raise any sibling's lo to normal floor so one sibling can never unilaterally dump on the other!
+			for _, m := range ms {
+				if m.sr.allowDump {
+					floor := math.Max(m.sr.carry*(1+v.p.MinMargin), m.sr.rivalAvg*(1-v.p.MaxUndercut))
+					if nf := int64(math.Ceil(floor)); nf > m.sr.lo && nf <= m.sr.hi {
+						m.sr.lo = nf
+						m.sr.allowDump = false
+					}
+				}
+			}
+		}
+	}
 	refresh()
 	for _, m := range ms {
 		m.price, m.shield = m.sr.best()
@@ -1732,6 +1798,50 @@ func (v *Vortex) jointPrices(o *core.Obs, ix *index, plans map[int64]*plan, grou
 		}
 		if !changed {
 			break
+		}
+	}
+	if v.p.DumpOwnSync && len(ms) >= 2 {
+		allDump := true
+		lo, hi := int64(1), int64(maxLegalPrice)
+		for _, m := range ms {
+			if m.shield || !m.sr.allowDump {
+				allDump = false
+				break
+			}
+			if m.sr.lo > lo {
+				lo = m.sr.lo
+			}
+			if m.sr.hi < hi {
+				hi = m.sr.hi
+			}
+		}
+		if allDump && lo <= hi {
+			bestSyncS := total()
+			bestSyncP := int64(-1)
+			saved := make([]int64, len(ms))
+			for i, m := range ms {
+				saved[i] = m.price
+			}
+			for _, p := range []int64{lo, lo + 1, lo + 2, lo + 4, lo + 8} {
+				if p < lo || p > hi {
+					continue
+				}
+				for _, m := range ms {
+					m.price, v.assume[m.id] = p, p
+				}
+				if sc := total(); sc > bestSyncS+1e-9 {
+					bestSyncS, bestSyncP = sc, p
+				}
+			}
+			if bestSyncP > 0 {
+				for _, m := range ms {
+					m.price, v.assume[m.id] = bestSyncP, bestSyncP
+				}
+			} else {
+				for i, m := range ms {
+					m.price, v.assume[m.id] = saved[i], saved[i]
+				}
+			}
 		}
 	}
 	refresh()

@@ -128,8 +128,9 @@ type track struct {
 	capProbeStep  int64 // current step size (+1, +2, ...)
 	capProbeFast  bool  // card #174 FastCapProbe: last probe stayed pinned at 5.0 -> probe again next tick
 	shieldRun     int   // card #174 DeadlockBreak: consecutive ticks shielded with stock on shelf
-	dumpTicks     int   // card #174 MaxDumpTicks: cumulative below-cost crush ticks on this store
+	dumpTicks     int       // card #174 MaxDumpTicks: cumulative below-cost crush ticks on this store
 	dumpStartRivR float64
+	dumpRivHist   []float64 // card #174 DumpSlideStop: active rival rating history on dump ticks
 	dumpAborted   bool
 	effDrain      float64 // card #174: online-calibrated rival-drain effectiveness in [0, 1]
 	effDrainInit  bool
@@ -961,6 +962,13 @@ func (m *model) observe(ix *index, id int64, stock, shelf int, rating float64, s
 	t.lastSellPrice = price
 	if m.p.MaxDumpTicks > 0 && float64(price) < m.unitCost(ix) {
 		t.dumpTicks++
+		if m.p.DumpSlideStop {
+			if curR := m.storeCrushableRivR(ix, id); curR > 0 {
+				t.dumpRivHist = append(t.dumpRivHist, curR)
+			} else {
+				t.dumpRivHist = append(t.dumpRivHist, core.DefMinRating)
+			}
+		}
 	}
 	// Online rival-drain calibration: compare observed rating change of CRUSHABLE rivals (>0.65) against predicted drRiv
 	// (Never count rivals already pinned at the 0.50 floor as "failed drain"!)
