@@ -280,3 +280,18 @@ func TestConcRichPer(t *testing.T) {
 		t.Fatalf("two rich rivals >= 2 x one premium store: on: %+v", e)
 	}
 }
+
+// Once the gate is on, the bid never exceeds the most cash a rival with a free slot holds + 1.
+func TestConcAmountLiveDemand(t *testing.T) {
+	o := crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	for _, n := range []string{"r2", "r3", "r4", "r5", "r6"} {
+		team(o, n).Balance = 70_000
+	}
+	s := concNew(t, "")
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	if got := s.concAmount(o, ix, &v, &o.Open[0], 200_000, 10_000); got != 70_001 {
+		t.Fatalf("floor 85,001 capped at the richest free rival's 70,000 + 1: %d", got)
+	}
+}

@@ -52,6 +52,7 @@ func (e concEval) on() bool { return e.prem && e.heat && e.scarce }
 type concRoom struct {
 	key        [6]int64
 	thr, best  float64
+	maxCash    float64 // the most cash among rival bidders with a free slot (none can pay more)
 	k, rich    int
 	hot, seen  int
 	level      float64
@@ -107,8 +108,11 @@ func (s *Spice) concRoomState(o *core.Obs, ix *index, v *auctionView) *concRoom 
 	maxS := maxStores(o)
 	for i := range o.Teams {
 		t := &o.Teams[i]
-		if bidder(o, t) && maxS-t.Stores > 0 && float64(t.Balance) >= s.p.ConcRichFrac*sb {
-			c.rich++
+		if bidder(o, t) && maxS-t.Stores > 0 {
+			c.maxCash = math.Max(c.maxCash, float64(t.Balance))
+			if float64(t.Balance) >= s.p.ConcRichFrac*sb {
+				c.rich++
+			}
 		}
 	}
 	c.scar = c.k > 0 && float64(c.rich) >= s.p.ConcRichPer*float64(c.k)
@@ -237,6 +241,14 @@ func (s *Spice) concAmount(o *core.Obs, ix *index, v *auctionView, r *core.Round
 	if floor > amount {
 		s.guardMark("conc_floor", r.ID)
 		amount = floor
+	}
+	// Never more than live demand needs: no rival with a free slot can pay more than its cash (GPT's replay of the
+	// real tapes: late lots with few rich rivals left).
+	if c := s.concRoomState(o, ix, v); c.maxCash > 0 {
+		if lim := int64(c.maxCash) + 1; amount > lim {
+			s.guardMark("conc_capped", r.ID)
+			amount = lim
+		}
 	}
 	g := s.guardState()
 	if g.concBid == nil {
