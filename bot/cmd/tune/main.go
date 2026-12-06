@@ -93,6 +93,10 @@ func main() {
 		rooms, err = builtinRooms(*roomSet)
 	}
 	must(err)
+	if exploitMode() {
+		runExploit(rooms, n, base, *baseFile, *seed, *episodes, *heldout, *heldMaps, *maxTicks, *gens, *pop, *out, *timeLimit)
+		return
+	}
 	var held []string
 	if *holdout != "" {
 		held = strings.Split(*holdout, ",")
