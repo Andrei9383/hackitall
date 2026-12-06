@@ -259,15 +259,24 @@ unobservable forward step of more than the lead after the last Date header is th
 | sealed bids late on the host clock | 0 / 36 | 0 / 41 |
 | ROUND_EXPIRED seen (all on time for the host: the real engine closed first, emulation artifacts) | 4 | 7 |
 | stores won / DNQ | 24 / 24, 0 DNQ | 24 / 24, 0 DNQ |
-| landing lead (ms before endsAt, host clock), median: rounds without a step | 482 (n 24) | 482 (n 25) |
-| ... step caught at the round's opening | 431 (n 11) | 462 (n 15) |
-| ... step inside the round (before the bid) | 1121 (n 1) | 518 (n 1) |
+| landing lead (ms before endsAt, host clock), median: rounds without a step | 454 (n 18) | 470 (n 18) |
+| ... a step before the round's opening (caught by the opening) | 431 (n 11) | 462 (n 15) |
+| ... a step inside the round, caught by a Date header before the bid | 760 (n 6) | 577 (n 7) |
+| ... a step inside the round, not caught before the bid | 1121 (n 1) | 518 (n 1) |
 | bids landing inside 250 ms (after the last broadcast poll) | 4 / 36 | 4 / 41 |
 | paired net worth, 2 matches per seed (t interval) | +15.1k [-1.1k, +31.2k] | |
 
-The landing in this rehearsal is ~480 ms, not ~230, in both arms: the proxy adds ~100 ms of round trip (the hidden
-snipe lead grows with it). No shift in rounds without a step: medians equal. Seed 2 has 4 bids in such rounds with a
-350-550 ms clock error (main: <= 166): checked with the clock's state logged at each bid (below). Steady control
+The landing in this rehearsal is ~470 ms, not ~230, in both arms: the proxy adds ~100 ms of round trip (the hidden
+snipe lead grows with it). Rounds without a step land as with main; the earlier landings are the step rounds: a step
+inside the round that a Date header caught lands at that header's upper bound (median 760 vs 577 ms: #137 took the
+line less the known step plus 100 ms, which is late when the step is smaller than the known one). The clock's state
+logged with each bid (sim#9521-9527, `src`) shows it: 15 of 15 bids anchored by a Date-caught step are in rounds whose
+deadline moved by a step, 17 of 17 bids in rounds without one rode the line (src 1, clock error ~50 ms). The same
+diagnosis found a second, smaller cause, fixed in 1ba2efe: a Date header slightly above the line lifted it to the
+header's upper bound (up to ~1 s above the truth); now to its lower bound, as #137, and only a forward jump of more
+than 250 ms goes to the upper bound (`TestClockOpenBiasNoEarlyShift`: OPEN events 80 ms late, rounds without a step
+150 vs 147 ms with #137, all inside 250 ms; before the fix 182 ms, 94 %).
+Steady control
 (`--clock-saw 0:30`, 3 seeds x 2 matches, sim#9427-9437): model off, 0 restarts, 0 late (0/15 vs 0/13), no
 ROUND_EXPIRED, 12/12 stores both, clock error -8 vs -6 ms, landing median 207 vs 205, inside 250 ms 13/15 vs 11/13;
 net worth -16.6k [-46.8k, +13.5k]. Neither net worth difference is a signal: the two matches of one bot in one run
@@ -279,8 +288,6 @@ rounds without a step 237 vs 232 ms (97 % vs 100 % inside 250 ms), after a step 
 step inside the round 782 vs 402 (the Date upper bound instead of line - known step: `--clock-revert step-known`
 gives back 402, and the late bids of rows 2-3), rounds 0-2 772 vs 624 (the Date floor while unsteady:
 `--clock-revert unsteady-floor`).
-
-DIAG149
 
 **Tests that could flake** (scout: internal/live failed once under load in #139's run, not reproduced): every
 internal/live test with a wall-clock limit now has >= 200 ms of slack (the simulated delays are larger, so the
@@ -308,7 +315,10 @@ By round 4 bot.out shows `WARN server clock driftModel=true driftPpm=36000-50000
 clock-open lines model=1: nothing to do (~1 round in 3 bids ~0.5 s early: by design). No WARN and restarts=0: steady
 clock, model off, nothing to do. WARN with dateRestarts=0 (model on a steady clock): `--clock-drift=false`. Bids
 >1 s early in most rounds with model=1: `--clock-fail-early=false` (#137's clock: later in step rounds, can be late).
-Late ROUND_EXPIRED with model=1: `--clock-drift-margin 150`. Old failsafe: `--set snipeMissWindow=0`.
+Late ROUND_EXPIRED with model=1: `--clock-drift-margin 150`. Each bid line in events.jsonl carries the clock's
+state (`clock.src`: 1 = the drift line, 3 = a step caught by a Date header, 4/5 = a floor): step rounds (src 3) land
+~0.5-1 s early by design; if that costs more than a rare late bid would: `--clock-revert step-known` (#137's step
+rounds, late when the step size changes). Old failsafe: `--set snipeMissWindow=0`.
 
 ## Recommended defaults
 
