@@ -1,0 +1,13 @@
+[
+ {
+  "name": "f40/adversarial",
+  "lineup": "kamikaze:2+blitz:2+pebble:2+cornerer:2+unpriced:2+vanilla-gemini-v2:5+vanilla-opus-v2:4",
+  "suite": "finals40",
+  "preset": "finals",
+  "ticks": [
+   500
+  ],
+  "mapVisible": true,
+  "weight": 1.0
+ }
+]
