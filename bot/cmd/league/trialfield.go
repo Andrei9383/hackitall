@@ -39,6 +39,34 @@ func parseRoomParams(s string) error {
 	return nil
 }
 
+// roomSwap (--room-swap, card #159): every field house of a strategy is played by another strategy (with its own
+// params), e.g. copies of our candidate in the field's seats (copycats) or every sealer turned into a late waiter.
+// The seat order, seeds, latencies and labels do not change.
+var roomSwap = map[string]entry{}
+
+// parseRoomSwap reads "strategy=other[@file.json][+strategy=other[@file.json]...]".
+func parseRoomSwap(s string) error {
+	for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '+' }) {
+		name, to, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok || name == "" || to == "" {
+			return fmt.Errorf("--room-swap %q: want strategy=other[@file.json]", part)
+		}
+		e := entry{name: to}
+		if n, file, ok := strings.Cut(to, "@"); ok {
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				return fmt.Errorf("--room-swap: %w", err)
+			}
+			e.name, e.params = n, raw
+		}
+		if _, err := core.New(e.name, e.params, 1); err != nil {
+			return fmt.Errorf("--room-swap %s: %w", e.name, err)
+		}
+		roomSwap[name] = e
+	}
+	return nil
+}
+
 // fieldLabel is a field house's label: its strategy name, marked "~field" when it is also ours (so the
 // per-strategy table keeps us apart, as in the diverse rooms).
 func fieldLabel(strategy, usLabel string) string {
@@ -73,6 +101,13 @@ func fieldHouses(us entry, field []maps.TrialSeat, rng *rand.Rand, latMin, latMa
 	named := map[string]int{}
 	for _, s := range field {
 		for k := 0; k < s.Count; k++ {
+			if sw, ok := roomSwap[s.Strategy]; ok {
+				named[sw.name]++
+				if err := add(sw.name, sw.params, fieldLabel(s.Strategy, us.label)+"=>"+sw.name, 1+named[sw.name]); err != nil {
+					return nil, nil, err
+				}
+				continue
+			}
 			named[s.Strategy]++
 			if err := add(s.Strategy, roomParams[s.Strategy], fieldLabel(s.Strategy, us.label), 1+named[s.Strategy]); err != nil {
 				return nil, nil, err

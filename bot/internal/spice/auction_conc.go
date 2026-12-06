@@ -1,0 +1,288 @@
+package spice
+
+import (
+	"math"
+	"sort"
+
+	"hackitall/bot/internal/core"
+)
+
+// Card #159: concentrate on a premium store when the room clears premium stores above our split cap and rich
+// rivals with a free slot outnumber the premium stores left.
+//
+// Practice games 13 and 20 (maps practice-base-*): every two-zone store of the top tier cleared at 70-92k
+// (0.70-0.92 x the starting cash), from round 1 to round 39, to ten different houses; spice's first-store budget
+// (FirstStoreBudgetFrac 0.50 of free - 2 wc, ~42k) wins none of them. On Sunday40 (games 7, 12) the same split
+// budget was right: there the premium tier is wide and later premium stores went for 15-50k. What tells the two
+// apart is observable: how much the room paid for the premium stores that closed, and how many rich rivals with a
+// free slot are left against the premium stores still to sell (a split bid wins none when every one of those can
+// go to a rival that pays more).
+//
+// ConcFrac > 0 (0 = off: the auction is the base's, bit for bit). Holding no store with two or more slots, on a
+// premium store (v2Pi >= ConcPremMult x the median v2Pi of the map's stores, and >= ConcTopFrac x the best unsold
+// store's), when both:
+//
+//  1. heat: among the last ConcWindow closed rounds of premium stores, >= ConcHeatN were won by a rival at
+//     >= ConcHeatFrac x the starting cash;
+//  2. scarcity: rivals with a free slot holding >= ConcRichFrac x the starting cash >= ConcRichPer x the premium
+//     stores left (this one included);
+//
+// then (a) premium alternatives are priced at the room's clearing level (the ConcFloorQ quantile of those hot
+// prices) in v2Worth's opportunity cost, (b) the slot cap is replaced by: free - ConcReserveWC x wc - the cheapest
+// alternative's price (at most ConcLeftMax x the starting cash), at most ConcFrac x free; (c) the decisive bid
+// is at least min(cap, the clearing level + 1); and (d) once such a store is won, the next slot's cash keeps
+// ConcReserveWC x wc per free slot instead of the base's wc per store held + 1, premium alternatives cost the
+// room's hot level and alternatives above our cash carry no opportunity cost (pb13hot: after a rule win spice never
+// bid again while seven stores went unsold, 83 of 200 games ended with one store: every store it could afford was
+// worth < 0 against the cheap premium stores the ladder expected). Rule 2 (wait for a better store) stays: switching
+// it off after a rule win took the first affordable store (s40-g12 -20 %, pb13 -16 %). Losing such a round costs nothing; winning one leaves a free slot
+// and the reserve for a leftover store. The desperate / endgame paths of bidCap still override it.
+
+// concEval is the gate for one store.
+type concEval struct {
+	prem, heat, scarce bool
+	pi, thr, best      float64
+	k, rich, hot, seen int     // premium stores left, rich rivals with a free slot, hot / premium closes in the window
+	level              float64 // clearing level of the hot premium closes (0 = none)
+}
+
+func (e concEval) on() bool { return e.prem && e.heat && e.scarce }
+
+// concRoom is the store-independent part of the gate, cached per auction call.
+type concRoom struct {
+	key        [6]int64
+	thr, best  float64
+	maxCash    float64 // the most cash among rival bidders with a free slot (none can pay more)
+	k, rich    int
+	hot, seen  int
+	level      float64
+	heat, scar bool
+}
+
+// concApplies: the rule may act at all (switch on, two or more slots, no store held or led, starting cash and
+// standings known).
+func (s *Spice) concApplies(o *core.Obs, ix *index, v *auctionView) bool {
+	// maxStores 2 only (the slot logic is two stores); one round open at a time (parallel rounds: committing ~88k
+	// to one candidate starves the others, keep the base policy).
+	return s.p.ConcFrac > 0 && maxStores(o) == 2 && len(o.Open) <= 1 && v.holding == 0 && len(ix.owned) == 0 &&
+		!v.desperate && o.Set.StartingBalance > 0 && v.ri.known
+}
+
+// concRoomState computes (or reads from the cache) the room's side of the gate.
+func (s *Spice) concRoomState(o *core.Obs, ix *index, v *auctionView) *concRoom {
+	g := s.guardState()
+	var bal, held int64 // the standings: a new broadcast at the same clock reading is a new state
+	for i := range o.Teams {
+		bal += o.Teams[i].Balance
+		held += int64(o.Teams[i].Stores)
+	}
+	key := [6]int64{o.NowMs, int64(len(o.Closed)), firstOpen(o), int64(v.holding), bal, held}
+	if g.conc != nil && g.conc.key == key {
+		return g.conc
+	}
+	c := &concRoom{key: key}
+	g.conc = c
+	sb := float64(o.Set.StartingBalance)
+	pis := make([]float64, 0, len(o.Stores))
+	pi := make(map[int64]float64, len(o.Stores))
+	for i := range o.Stores {
+		x := &o.Stores[i]
+		p := s.v2Pi(ix, v, x)
+		pi[x.ID] = p
+		pis = append(pis, p)
+	}
+	c.thr = s.p.ConcPremMult * median(pis)
+	if c.thr <= 0 {
+		return c
+	}
+	for i := range o.Stores {
+		x := &o.Stores[i]
+		if x.Owner != "" || v.closed[x.ID] || v.ourStores[x.ID] {
+			continue
+		}
+		if p := pi[x.ID]; p >= c.thr {
+			c.k++
+			c.best = math.Max(c.best, p)
+		}
+	}
+	maxS := maxStores(o)
+	for i := range o.Teams {
+		t := &o.Teams[i]
+		if bidder(o, t) && maxS-t.Stores > 0 {
+			c.maxCash = math.Max(c.maxCash, float64(t.Balance))
+			if float64(t.Balance) >= s.p.ConcRichFrac*sb {
+				c.rich++
+			}
+		}
+	}
+	c.scar = c.k > 0 && float64(c.rich) >= s.p.ConcRichPer*float64(c.k)
+	// The last ConcWindow closed rounds of premium stores, newest first.
+	var hotP []float64
+	for i := len(o.Closed) - 1; i >= 0 && c.seen < s.p.ConcWindow; i-- {
+		r := &o.Closed[i]
+		if pi[r.StoreID] < c.thr {
+			continue
+		}
+		c.seen++
+		price := r.PricePaid
+		if price <= 0 && r.Winner != "" && r.Winner == r.Leader {
+			price = r.HighBid
+		}
+		if r.Winner != "" && r.Winner != o.Me && float64(price) >= s.p.ConcHeatFrac*sb {
+			c.hot++
+			hotP = append(hotP, float64(price))
+		}
+	}
+	c.heat = c.hot >= s.p.ConcHeatN
+	if len(hotP) > 0 {
+		sort.Float64s(hotP)
+		c.level = hotP[int(math.Round(s.p.ConcFloorQ*float64(len(hotP)-1)))]
+	}
+	return c
+}
+
+// concGate evaluates the gate for store st of profit piNow (zero value when the rule cannot act).
+func (s *Spice) concGate(o *core.Obs, ix *index, v *auctionView, st *core.Store, piNow float64) concEval {
+	var e concEval
+	if !s.concApplies(o, ix, v) || st == nil {
+		return e
+	}
+	c := s.concRoomState(o, ix, v)
+	e = concEval{heat: c.heat, scarce: c.scar, pi: piNow, thr: c.thr, best: c.best, k: c.k, rich: c.rich,
+		hot: c.hot, seen: c.seen, level: c.level}
+	e.prem = c.thr > 0 && piNow >= c.thr && piNow >= s.p.ConcTopFrac*c.best
+	return e
+}
+
+// concMark counts the gate's conditions once per store in the report (aguard_conc_*).
+func (s *Spice) concMark(st *core.Store, e concEval) {
+	if !e.prem {
+		return
+	}
+	s.guardMark("conc_prem", st.ID)
+	if e.heat {
+		s.guardMark("conc_heat", st.ID)
+	}
+	if e.scarce {
+		s.guardMark("conc_scarce", st.ID)
+	}
+	if e.on() {
+		s.guardMark("conc_on", st.ID)
+	}
+}
+
+// concAvail is (b): the cash v2Worth may spend on a premium store whose gate is on, given the cheapest
+// alternative's price (the reserve for the next slot).
+func (s *Spice) concAvail(o *core.Obs, v *auctionView, free int64, cheapest float64) float64 {
+	left := math.Min(math.Max(0, cheapest), s.p.ConcLeftMax*float64(o.Set.StartingBalance))
+	a := float64(free) - s.p.ConcReserveWC*float64(v.wc) - left
+	return math.Min(a, s.p.ConcFrac*float64(free))
+}
+
+// concSlot2 (d): after a store won through the rule, the next slot's cash keeps ConcReserveWC x wc, not the base's
+// wc per store held + 1 (with ~10-15k left that was 0: one-store endings in 19 of 32 pb13 games).
+func (s *Spice) concSlot2(o *core.Obs, v *auctionView, free int64, k int, avail float64) float64 {
+	if s.p.ConcFrac <= 0 || s.gd == nil || !s.gd.concHeld || v.holding < 1 || k < 1 || v.desperate {
+		return avail
+	}
+	a := float64(free) - s.p.ConcReserveWC*float64(v.wc)*float64(k)
+	if a > avail {
+		s.guardMark("conc_slot2", firstOpen(o))
+		return a
+	}
+	return avail
+}
+
+// concAltLevel (a): the profit threshold and price at which premium alternatives are priced in v2Worth's
+// opportunity cost: the gate's level when it is on for the store (holding none), and after a store won through the
+// rule the room's hot level (the ladder priced the premium stores still to come at 5-10k where the room paid 70-84k:
+// every store we could still afford came out worth < 0, pb20). (+Inf, 0) otherwise.
+func (s *Spice) concAltLevel(o *core.Obs, ix *index, v *auctionView, ce concEval) (float64, float64) {
+	if ce.on() && ce.level > 0 {
+		return ce.thr, ce.level
+	}
+	if s.gd == nil || !s.gd.concHeld || v.holding < 1 || v.desperate || o.Set.StartingBalance <= 0 || !v.ri.known {
+		return math.Inf(1), 0
+	}
+	c := s.concRoomState(o, ix, v)
+	if c.thr <= 0 || c.level <= 0 {
+		return math.Inf(1), 0
+	}
+	return c.thr, c.level
+}
+
+// concReach (d): after a store won through the rule, the most we can pay for another store (alternatives above it
+// have no surplus for us: with ~10k left, the opportunity cost of the big stores made every store we could afford
+// worth < 0 and spice never bid again); +Inf otherwise.
+func (s *Spice) concReach(o *core.Obs, v *auctionView, k int) float64 {
+	if s.p.ConcFrac <= 0 || s.gd == nil || !s.gd.concHeld || v.holding < 1 || k < 1 || v.desperate {
+		return math.Inf(1)
+	}
+	return float64(o.Balance-v.committed) - s.p.ConcReserveWC*float64(v.wc)*float64(k)
+}
+
+// concAmount is (c), on the decisive bid (auction v2, after #148's top1Amount): at least min(cap, level + 1).
+func (s *Spice) concAmount(o *core.Obs, ix *index, v *auctionView, r *core.Round, cap, amount int64) int64 {
+	if !s.concApplies(o, ix, v) {
+		return amount
+	}
+	st := ix.store[r.StoreID]
+	if st == nil {
+		return amount
+	}
+	e := s.concGate(o, ix, v, st, s.v2Pi(ix, v, st))
+	if !e.on() {
+		return amount
+	}
+	floor := int64(math.Ceil(e.level)) + 1
+	if e.level <= 0 || floor > cap {
+		floor = cap
+	}
+	if floor > amount {
+		s.guardMark("conc_floor", r.ID)
+		amount = floor
+	}
+	// Never more than live demand needs: no rival with a free slot can pay more than its cash (GPT's replay of the
+	// real tapes: late lots with few rich rivals left).
+	if c := s.concRoomState(o, ix, v); c.maxCash > 0 {
+		if lim := int64(c.maxCash) + 1; amount > lim {
+			s.guardMark("conc_capped", r.ID)
+			amount = lim
+		}
+	}
+	g := s.guardState()
+	if g.concBid == nil {
+		g.concBid = map[int64]int64{}
+	}
+	g.concBid[r.ID] = amount
+	return amount
+}
+
+// concObserve (report only): the outcome of every round the rule bid on.
+func (s *Spice) concObserve(o *core.Obs) {
+	if s.p.ConcFrac <= 0 || s.gd == nil || len(s.gd.concBid) == 0 {
+		return
+	}
+	g := s.gd
+	for i := range o.Closed {
+		r := &o.Closed[i]
+		amt, ok := g.concBid[r.ID]
+		if !ok {
+			continue
+		}
+		delete(g.concBid, r.ID)
+		price := r.PricePaid
+		if price <= 0 {
+			price = r.HighBid
+		}
+		s.rep["conc_bid"] += float64(amt)
+		if r.Winner == o.Me {
+			g.concHeld = true
+			s.rep["conc_won"]++
+			s.rep["conc_paid"] += float64(price)
+		} else {
+			s.rep["conc_lost"]++
+			s.rep["conc_lost_price"] += float64(price)
+		}
+	}
+}
