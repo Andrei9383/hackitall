@@ -192,7 +192,8 @@ step spread seen on the host. The flag stays (`--clock-step-safety`).
 ## 6b. Card #149: fail early (review of #137 by another model, every claim tested)
 
 Rule for Sunday: a residual clock error may make a bid early (up to ~1 s in about 1 round in 3), never late. One flag
-undoes all of it: `--clock-fail-early=false` = the clock as #137 left it.
+undoes it: `--clock-fail-early=false` = the clock as #137 left it (three fixes stay, as they only act where #137 was
+wrong: openings < 500 ms apart merged, rate clamped to +-25 %/s, every unconfirmed jump walked back).
 
 **Step sizes, re-measured** (server.log tick gaps, untrusted data, `python3 -I`): game 1 1.01-1.20 s (median 1.13),
 game 4 1.13-1.21 (1.16; one 1.70 outlier), game 5 1.20-1.30 (1.23), game 12 1.43-1.54 (1.47), game 15 1.49-1.61

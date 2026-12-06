@@ -51,7 +51,8 @@ func main() {
 		"header inside the round is applied this many ms short (bids that much earlier in those rounds; 0: none)")
 	clockFailEarly := fs.Bool("clock-fail-early", true, "card #149: every residual clock error makes bids early, never "+
 		"late (Date-header corrections go to the header's upper bound, the Date floor while the clock is unsteady, "+
-		"stale-bound restarts, the steepest-line rate search); false: the drift model as card #137 left it")
+		"stale-bound restarts, the steepest-line rate search); false: the drift model as card #137 left it (only the "+
+		"parallel-openings merge, the 25 %/s rate clamp and the walk-back over several unconfirmed jumps stay)")
 	clockUnsteadyMargin := fs.Int64("clock-unsteady-margin", 500, "before the drift model can decide (first 3 round openings), "+
 		"bids land this many ms earlier (and never after the newest Date header's bound) while the Date headers show an "+
 		"unsteady server clock (never on a steady one; 0: off)")

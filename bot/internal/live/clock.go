@@ -65,7 +65,9 @@ type Clock struct {
 	nowFn          func() int64 // local epoch ms (tests); nil = time.Now
 }
 
-// newClock149 sets card #149's switches: on = fail early (the defaults); off = the clock as card #137 left it.
+// newClock149 sets card #149's switches: on = fail early (the defaults); off = the clock as card #137 left it, but
+// for three fixes that only act where #137 was wrong (parallel openings, a rate beyond 25 %/s, two unconfirmed
+// jumps in a row).
 func newClock149(c *Clock, on bool) *Clock {
 	if !on {
 		c.StepKnown, c.DateRaiseLo, c.NoUnsteadyFloor, c.NoOpenRestart, c.NoStepFloor, c.NoRestartTol = true, true, true,
