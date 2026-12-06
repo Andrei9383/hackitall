@@ -120,6 +120,8 @@ func main() {
 		"(default rival:30+strong:25+llm:30+weak:15)")
 	roomParamsFlag := flag.String("room-params", "", "with a trialfield room: strategy=file.json[+strategy=file.json] gives "+
 		"every field house of that strategy these params (e.g. trial-ph-bench=params/zoo/bench79.json)")
+	roomSwapFlag := flag.String("room-swap", "", "with a trialfield room: strategy=other[@file.json][+...] seats another strategy "+
+		"in every field house of that strategy (copycats of our candidate, a field of late waiters, ...)")
 	var sets multi
 	flag.Var(&sets, "set", "game setting override, repeatable: name=value with the names of POST /admin/game/init")
 	flag.Parse()
@@ -177,6 +179,11 @@ func main() {
 		}
 		if *roomParamsFlag != "" {
 			if err := parseRoomParams(*roomParamsFlag); err != nil {
+				fatal(err)
+			}
+		}
+		if *roomSwapFlag != "" {
+			if err := parseRoomSwap(*roomSwapFlag); err != nil {
 				fatal(err)
 			}
 		}

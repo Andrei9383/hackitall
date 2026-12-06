@@ -466,6 +466,32 @@ type Params struct {
 	// slots: stores that go unsold even if every rival fills both slots), i.e. a room too small to buy them all.
 	Top1MinG int `json:"top1MinG"`
 
+	// ---- card #159: concentrate on a premium store (auction_conc.go); ConcFrac 0 = off (bit for bit) ----
+
+	// ConcFrac > 0: holding no store, on a premium store (v2Pi >= ConcPremMult x the map's median v2Pi and >=
+	// ConcTopFrac x the best unsold store's), when >= ConcHeatN of the last ConcWindow premium closes went to a rival
+	// at >= ConcHeatFrac x the starting cash and rivals with a free slot and >= ConcRichFrac x the starting cash are
+	// >= ConcRichPer x the premium stores left: premium alternatives cost the clearing level (ConcFloorQ quantile of
+	// those prices), the slot cap becomes free - ConcReserveWC x wc - min(cheapest alternative, ConcLeftMax x the
+	// starting cash), at most ConcFrac x free, and the decisive bid is at least min(cap, level + 1).
+	ConcFrac      float64 `json:"concFrac"`
+	ConcPremMult  float64 `json:"concPremMult"`
+	ConcTopFrac   float64 `json:"concTopFrac"`
+	ConcRichFrac  float64 `json:"concRichFrac"`
+	ConcRichPer   float64 `json:"concRichPer"`
+	ConcHeatFrac  float64 `json:"concHeatFrac"`
+	ConcHeatN     int     `json:"concHeatN"`
+	ConcWindow    int     `json:"concWindow"`
+	ConcFloorQ    float64 `json:"concFloorQ"`
+	ConcReserveWC float64 `json:"concReserveWC"`
+	ConcLeftMax   float64 `json:"concLeftMax"`
+	// ConcJitterFrac: the floor's random increment, up to this x the starting cash, drawn once per round (two copies
+	// of the rule do not tie; a rival at the level + 2 does not win every time). 0 = the exact level + 1.
+	ConcJitterFrac float64 `json:"concJitterFrac"`
+	// ConcHeatTopK > 0: the heat window counts only closes of the K best stores of the map (by v2Pi). 0 = every
+	// premium store.
+	ConcHeatTopK int `json:"concHeatTopK"`
+
 	// ---- premium only where priority pays (card #101) ----
 
 	// PremSwitch: a map-level switch read at the first supply call: on a map where supply is the binding
@@ -718,6 +744,20 @@ func DefaultParams() Params {
 		Top1CheapN:    0,
 		Top1MinG:      0,
 
+		ConcFrac:       0, // card #159: off by default (params/c159-*.json turn it on)
+		ConcPremMult:   1.6,
+		ConcTopFrac:    0.75,
+		ConcRichFrac:   0.7,
+		ConcRichPer:    1,
+		ConcHeatFrac:   0.65,
+		ConcHeatN:      1,
+		ConcWindow:     3,
+		ConcFloorQ:     0.5,
+		ConcReserveWC:  1,
+		ConcLeftMax:    0.05,
+		ConcJitterFrac: 0,
+		ConcHeatTopK:   0,
+
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
 		DumpShieldMaxRun: 4,
@@ -786,6 +826,10 @@ func (p Params) validate() error {
 		!(p.Top1Standout >= 1), !(p.Top1Slot2Frac >= 0 && p.Top1Slot2Frac <= 1),
 		!(p.Top1AccFrac >= 0 && p.Top1AccFrac <= 1), !(p.Top1HeatFrac >= 0 && p.Top1HeatFrac <= 1),
 		!(p.Top1HeatCash >= 0 && p.Top1HeatCash <= 1), p.Top1HeatK < 0, p.Top1CheapN < 0, p.Top1MinG < 0,
+		!(p.ConcFrac >= 0 && p.ConcFrac <= 1), !(p.ConcPremMult >= 0), !(p.ConcTopFrac >= 0 && p.ConcTopFrac <= 1),
+		!(p.ConcRichFrac >= 0 && p.ConcRichFrac <= 1), !(p.ConcRichPer >= 0), !(p.ConcHeatFrac >= 0 && p.ConcHeatFrac <= 1),
+		p.ConcHeatN < 0, p.ConcWindow < 1, !(p.ConcFloorQ >= 0 && p.ConcFloorQ <= 1), !(p.ConcReserveWC >= 0),
+		!(p.ConcLeftMax >= 0 && p.ConcLeftMax <= 1), !(p.ConcJitterFrac >= 0 && p.ConcJitterFrac <= 0.1), p.ConcHeatTopK < 0,
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1,
 		p.TightUtil < 0, p.TightUtil > 1, math.IsNaN(p.TightUtil), p.TightMissTicks < 0, p.TightTrancheQty < 1,

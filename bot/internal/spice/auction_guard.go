@@ -47,6 +47,13 @@ type guard struct {
 
 	top1     map[int64]int64 // card #148: round -> our decisive bid while the top-1 gate was on (report only)
 	top1Last top1Eval        // card #148: the gate's last evaluation (report only)
+
+	conc     *concRoom       // card #159: the room's side of the concentrate gate (cache per auction call)
+	concBid  map[int64]int64 // card #159: round -> our decisive bid while the gate was on
+	concHeld bool            // card #159: we won a store through the rule (the next slot's reserve shrinks)
+	concInit bool            // card #159: concObserve has seen the auction once
+	concLate bool            // card #159: ... and it was already under way (a restart)
+	concJit  map[int64]int64 // card #159: the floor's random increment per round
 }
 
 func (s *Spice) guardState() *guard {
@@ -764,6 +771,12 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 		}
 	}
 	sb := o.Set.StartingBalance
+	var ce concEval // card #159 (zero value with ConcFrac 0)
+	altThr, altLvl := math.Inf(1), 0.0
+	if s.p.ConcFrac > 0 {
+		ce = s.concGate(o, ix, v, st, piNow)
+		altThr, altLvl = s.concAltLevel(o, ix, v, ce)
+	}
 	for i := range alts {
 		a := &alts[i]
 		a.price, a.w = minBid, 1
@@ -803,14 +816,21 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 			}
 			a.price = math.Max(minBid, topBid)
 		}
+		if a.pi >= altThr {
+			a.price = math.Max(a.price, altLvl) // card #159: a premium alternative costs what the room pays
+		}
 	}
 	k := maxStores(o) - v.holding
 	if k < 1 {
 		k = 1
 	}
 	surplus := make([]float64, len(alts))
+	reach := s.concReach(o, v, k) // card #159 (d): +Inf unless a store was won through the rule
 	for i, a := range alts {
 		surplus[i] = math.Max(0, H*a.pi-a.price)
+		if a.price > reach {
+			surplus[i] = 0 // out of our cash: not an alternative
+		}
 	}
 	sort.Sort(sort.Reverse(sort.Float64Slice(surplus)))
 	// Reference alternative: stay selective for top stores while scaling down gracefully as stores run out.
@@ -891,6 +911,20 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 		s.guardState().top1Last = e // report only (top1Amount)
 		if top1 = e.on(); top1 && applySlotCap && s.p.Top1Frac > frac {
 			frac = s.p.Top1Frac
+		}
+	}
+	avail = s.concSlot2(o, v, free, k, avail) // card #159 (d)
+	if s.p.ConcFrac > 0 && ce.prem {          // card #159
+		s.concMark(st, ce)
+		if ce.on() && k >= 2 && len(prices) > 0 {
+			eff := avail
+			if applySlotCap {
+				eff = math.Min(eff, frac*float64(free-int64(v.holding+k)*v.wc))
+			}
+			if a := s.concAvail(o, v, free, prices[0]); a > eff {
+				s.guardMark("conc_lift", st.ID)
+				avail, applySlotCap = a, false
+			}
 		}
 	}
 	if applySlotCap {
