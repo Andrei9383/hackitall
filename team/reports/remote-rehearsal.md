@@ -16,7 +16,21 @@ python3 arena/remote/remote.py run --tag full-cand --ticks 500 --params bot/para
 # smoke (what was run here): --tag smoke --ticks 120
 python3 arena/remote/remote.py analyze arena-out/remote-<tag>     # re-read a finished run
 python3 arena/remote/remote.py stop                               # kill every spice-remote unit on desktop
+# card #162 variants (any run): proxy on the Mac in front of our bot, upstream = the desktop server
+python3 arena/remote/remote.py run --tag lat   --ticks 120 --latency 25-75            # + --jitter 0.02:150-400 (default)
+python3 arena/remote/remote.py run --tag drift --ticks 120 --clock-drift 0.045:31
+python3 arena/remote/remote.py run --tag both  --ticks 120 --latency 25-75 --clock-drift 0.045:31
 ```
+
+`--latency MIN-MAX` adds MIN..MAX ms each way to every request, response and SSE chunk (in order); `--jitter P:MIN-MAX`
+(default `0.02:150-400`, only with --latency) adds a burst of MIN..MAX ms to a share P of messages. `--clock-drift
+DRIFT:PERIOD_S` shows our bot the organizers' host clock as #137/#149 measured it (gains 4.5 %, stepped back
+DRIFT x PERIOD = 1.4 s every 31 s): Date headers and `endsAtEpochMs` rewritten on that clock, and the proxy answers
+ROUND_EXPIRED itself once that clock reaches endsAt (`rehearse.SawClock`; the real engine still runs on true time,
+so `us_bids_server` = true-time lead, `us_bids_host_clock` = margin on the emulated host clock, which is the one the
+organizers' engine would judge). Both reuse `arena/rehearse.py`'s `Proxy` unchanged (its upstream dial is
+redirected to the desktop). `--proxy-seed` fixes delays, step phase and base offset. `serve` now also logs the
+engine's lock timer every 5 s through the 75 s lead (`lock_pre_auction`, last sample < 0.5 s before start-auction).
 
 What `run` does: rsync `arena/ bot/ spicerush/` of the working tree to `desktop:~/spice-remote/repo`; start
 `remote.py serve` there as ONE transient `systemd-run --user` unit (`spice-remote-<tag>`, `CPUQuota=400%`,
@@ -91,3 +105,38 @@ not by `--seed`, so that comparison needs the same lineup in arena.py: `--oppone
 - Two 500-tick runs (main defaults, candidate), commands above; then the latency/jitter and drifting-clock variants.
   Proposed card: route our bot through rehearse.py's Proxy (latency/jitter, SawClock) on the Mac side
   (`--proxy 25-75 --clock-saw 0.045:30`), cross-machine.
+
+## Card #162: latency, drifting clock, both (2026-12-06 04:13-04:54, main aff5c65 + #161, params/default.json, 120 ticks)
+
+One smoke match per variant, same field (s40:g12) and settings as above, proxy seed 1. Landing = deadline minus the
+"bid placed" line (server clock); host-clock margin = the emulated organizers' clock at the bid's arrival (proxy).
+
+| variant | our bids (OK / refused) | server-logged lead, ms | host-clock margin, ms | late / ROUND_EXPIRED | bot rtt p50 | drift model |
+|---|---|---|---|---|---|---|
+| latency 25-75 + bursts (69 bursts) | 2 / 0 | 233, 232 | (steady clock) | 0 / 0 | 119 ms | off (0 of 40 rounds) |
+| clock drift 0.045:31 | 4 / 2 BID_TOO_LOW | 906, 905, 906, 903 | 499, 496, 497, 496 (all 6 bids: min 491) | 0 / 0 | 9 ms | **on** (37 of 40 rounds, 44,878 ppm, 13 steps of 1.42 s seen, first engaged in the lobby) |
+| both | 5 / 2 BID_TOO_LOW | 939, 896, 893, 904, 854 | 536, 489, 489, 495, 445 (all 7: min 445) | 0 / 0 | 126 ms | **on** (37 of 40, 44,878 ppm, step 1.38 s) |
+
+- Refusals: only BID_TOO_LOW (outbid before our bid arrived: the round's price had moved), 0 ROUND_EXPIRED from the
+  engine or the emulated host, 0 x 429, 0 reconnects, 0 ticks missed (119/119 in every run). The one 429 the engine
+  counted (drift run) was a field seat's bid cooldown, not ours.
+- Results: rank 1/20 in all three (600,535 / 667,871 / 663,030 vs field best 503k-560k): smoke only, not a measurement.
+- With latency, engine tick -> our first contract landing p50 252-270 ms, p95 496-587, max 924 (vs 64 / 157 / 294 on
+  the bare LAN); tick delivery to the Mac p50 69-77 ms, p95 89-217, max 358-391 (the bursts).
+- Drift costs lead time by design: on true time our bids land ~0.9 s early, on the host clock ~0.5 s (the model's
+  50 ms margin + the round's 450 ms gain it projects + hidden target). Same as #149's real-engine numbers.
+
+**Lock wait right before the auction (answers #161 anomaly 1):** every run shows a 1.1-1.8 s engine lock stall
+BEFORE the lead: rolling max 1,119 / 1,759 / 1,538 ms and p99 1,074 / 1,745 / 1,544 ms at the first lead sample, with
+no lock acquisition at all during the 75 s lead (count unchanged); the p99 drops to 0 after 45-60 s and the max
+stays (the server's ~2 min window), so the max read < 0.5 s before start-auction is still the lobby's. It is game
+setup / the 20-stream connection burst, not the auction: in-auction p99 worst 48 / 88 / 50 ms, bid request max
+53 / 148 / 106 ms. Caveat for every LockProbe report: `srv_lock_max_ms` of the first in-auction samples is that
+lobby value, not an auction stall.
+
+**Risks found:** (1) none from timing at these settings: min host-clock margin 445 ms with 50-150 ms RTT, bursts and
+the drifting clock. (2) A lobby lock stall of up to 1.8 s exists on a loaded 4-CPU engine: harmless 75 s before the
+auction, but if the organizers start the auction right after the last house connects, round 0-1 bids could meet it
+(S8 already: start >= 60 s early). (3) Bursts of 150-400 ms on a bid would still land (lead ~490 ms host clock,
+~230 ms on a steady clock); a burst > 230 ms on a steady clock would not: the steady-clock margin is the thin one.
+Out dirs: `arena-out/remote-c162-{lat,drift,both}/` (not committed).
