@@ -24,5 +24,6 @@
  "tightFix": true,
  "concFrac": 0.92,
  "concHeatN": 5,
- "concWindow": 5
+ "concWindow": 5,
+ "concJitterFrac": 0.015
 }
