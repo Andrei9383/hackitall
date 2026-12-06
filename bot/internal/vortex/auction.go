@@ -1062,7 +1062,9 @@ func (v *Vortex) solveRoundDP(
 		return p
 	}
 
-	passVal := uPass[bins] // EV of passing on this round with full `spendable` cash
+	// Card #173: FutureHaircut > 0 discounts both continuation values (a store now vs a modelled future one).
+	fh := 1 - v.p.FutureHaircut
+	passVal := fh * uPass[bins] // EV of passing on this round with full `spendable` cash
 
 	// Optional scarce-map slot-2 protection: when there are NO guaranteed leftovers (g <= 0)
 	// and we hold 0 stores (need 2), keep enough cash for a standard slot-2 store unless curSt is mega-dominant.
@@ -1107,7 +1109,7 @@ func (v *Vortex) solveRoundDP(
 		}
 		winVal := curVal - float64(c)
 		if slotsLeft >= 2 {
-			winVal += interp(u1After, float64(spendable-c))
+			winVal += fh * interp(u1After, float64(spendable-c))
 		}
 		if winVal <= passVal {
 			continue
@@ -1133,7 +1135,7 @@ func (v *Vortex) solveRoundDP(
 		if bestBid < floor {
 			winVal := curVal - float64(floor)
 			if slotsLeft >= 2 {
-				winVal += interp(u1After, float64(spendable-floor))
+				winVal += fh * interp(u1After, float64(spendable-floor))
 			}
 			if winVal > passVal {
 				v.rep["anchor_floor"]++
@@ -1408,6 +1410,18 @@ func (v *Vortex) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64
 			r.HighBid == 0 && r.Leader == "" {
 			want, amount = true, base
 			v.rep["claim_free"]++
+		}
+		// Card #173 (cheap shot, the barbell's anchor): early on the DP passes every store (its pass value is
+		// optimistic), so decent stores go to sealed anchor bids of ~2 % of the cash. With CheapShotFrac > 0, while we
+		// hold fewer than CheapShotMaxHold stores (default 1), a store whose economic pi is >= CheapShotQ x the map
+		// median gets a snipe of CheapShotFrac x starting cash when the DP passes and nobody bid that much yet.
+		if !want && !desperate && v.p.CheapShotFrac > 0 && holding < maxInt(1, v.p.CheapShotMaxHold) {
+			am := v.mem()
+			shot := maxInt64(base, int64(math.Ceil(v.p.CheapShotFrac*sb)))
+			if am.medPi > 0 && it.pi >= v.p.CheapShotQ*am.medPi && shot <= spendable && r.HighBid < shot {
+				want, amount = true, shot
+				v.rep["cheap_shot"]++
+			}
 		}
 		if !want {
 			continue

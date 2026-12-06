@@ -34,6 +34,9 @@ type AutoParams struct {
 	Vortex json.RawMessage `json:"vortex"`
 	Spice  json.RawMessage `json:"spice"`
 	Force  string          `json:"force"`
+	// Card #173: Play = "spice" keeps vortex's auction but plays PLAYING (prices, supply) with spice when vortex
+	// was picked. Spice sees every observation from the start; its auction bids are dropped. "" = off.
+	Play string `json:"play"`
 }
 
 // Auto delegates every call to the strategy it picked.
@@ -41,6 +44,7 @@ type Auto struct {
 	vortex *Vortex
 	spice  *spice.Spice
 	force  string
+	play   string
 	pick   core.Strategy
 	why    string
 	rep    map[string]float64
@@ -55,6 +59,9 @@ func NewAuto(raw json.RawMessage, seed int64) (*Auto, error) {
 		if err := dec.Decode(&ap); err != nil {
 			return nil, fmt.Errorf("auto params (want {\"vortex\":{..},\"spice\":{..}}): %w", err)
 		}
+	}
+	if ap.Play != "" && ap.Play != "spice" {
+		return nil, fmt.Errorf("auto params: play %q: want spice or empty", ap.Play)
 	}
 	if ap.Force != "" && ap.Force != "vortex" && ap.Force != "spice" {
 		return nil, fmt.Errorf("auto params: force %q: want vortex, spice or empty", ap.Force)
@@ -75,7 +82,7 @@ func NewAuto(raw json.RawMessage, seed int64) (*Auto, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Auto{vortex: v, spice: s, force: ap.Force, rep: map[string]float64{}}, nil
+	return &Auto{vortex: v, spice: s, force: ap.Force, play: ap.Play, rep: map[string]float64{}}, nil
 }
 
 func (a *Auto) Name() string { return "auto" }
@@ -95,7 +102,30 @@ func (a *Auto) Act(o *core.Obs) ([]core.Action, int64) {
 		}
 		a.decide(o)
 	}
+	if a.play == "spice" && a.pick == core.Strategy(a.vortex) {
+		return a.hybridAct(o)
+	}
 	return a.pick.Act(o)
+}
+
+// hybridAct (card #173, Play = "spice"): vortex bids in the auction, spice plays PLAYING. Both see every call
+// while the auction runs (spice builds its model; its bids are dropped).
+func (a *Auto) hybridAct(o *core.Obs) ([]core.Action, int64) {
+	if o.Phase != core.Auction {
+		a.rep["hybrid_play_spice"] = 1
+		return a.spice.Act(o)
+	}
+	acts, wake := a.vortex.Act(o)
+	sa, sw := a.spice.Act(o)
+	for _, x := range sa {
+		if x.Kind != core.Bid {
+			acts = append(acts, x)
+		}
+	}
+	if sw > 0 && (wake <= 0 || sw < wake) {
+		wake = sw
+	}
+	return acts, wake
 }
 
 func (a *Auto) decide(o *core.Obs) {

@@ -108,6 +108,12 @@ type Params struct {
 	DespJitter      bool    `json:"despJitter"`      // neon: an all-in desperate bid is lowered by 1..19 so clones do not tie
 	ClaimFree0      int     `json:"claimFree0"`      // one-store fix: with 0 stores and <= this many other stores left, claim unbid rounds at the base
 	CashGuard       bool    `json:"cashGuard"`       // auction cash <= starting cash - our closed wins' prices (a stale balance cannot overspend)
+
+	// ---- Card #173 (off by default) ----
+	FutureHaircut    float64 `json:"futureHaircut"`    // DP: continuation values (pass, and slot 2 after a win) x (1 - this): a store now beats a modelled one
+	CheapShotFrac    float64 `json:"cheapShotFrac"`    // when the DP passes a good store: snipe this x starting cash anyway (0 = off)
+	CheapShotQ       float64 `json:"cheapShotQ"`       // cheap shot only on stores with economic pi >= this x the map median
+	CheapShotMaxHold int     `json:"cheapShotMaxHold"` // cheap shot while we hold fewer stores than this (0 = 1: only for slot 1)
 }
 
 // DefaultParams returns Vortex's mathematically derived baseline parameters.
@@ -246,7 +252,7 @@ func (p *Params) validate() error {
 		{"rolloutNoise", p.RolloutNoise}, {"futureOverpay", p.FutureOverpay}, {"futureContestedW", p.FutureContestedW},
 		{"quietStdPartScale", p.QuietStdPartScale}, {"snipeRTTMult", p.SnipeRTTMult}, {"repWeight", p.RepWeight},
 		{"bufferTicks", p.BufferTicks}, {"avgSmooth", p.AvgSmooth}, {"priorAvgFrac", p.PriorAvgFrac},
-		{"roomDemandFrac", p.RoomDemandFrac}, {"anchorFloorFrac", p.AnchorFloorFrac}, {"firstLeadMs", float64(p.FirstLeadMs)},
+		{"roomDemandFrac", p.RoomDemandFrac}, {"futureHaircut", p.FutureHaircut}, {"cheapShotFrac", p.CheapShotFrac}, {"cheapShotQ", p.CheapShotQ}, {"anchorFloorFrac", p.AnchorFloorFrac}, {"firstLeadMs", float64(p.FirstLeadMs)},
 	}
 	for _, x := range nonneg {
 		if !(x.v >= 0) || math.IsInf(x.v, 0) {
@@ -258,6 +264,9 @@ func (p *Params) validate() error {
 	}
 	if p.BellmanStep > 4.5 || p.BellmanGamma > 1 {
 		return fmt.Errorf("bellmanStep %v (want <= 4.5) / bellmanGamma %v (want <= 1)", p.BellmanStep, p.BellmanGamma)
+	}
+	if p.FutureHaircut >= 1 {
+		return fmt.Errorf("futureHaircut %v: want < 1", p.FutureHaircut)
 	}
 	if p.AnchorFloorFrac > 0.5 {
 		return fmt.Errorf("anchorFloorFrac %v: want <= 0.5", p.AnchorFloorFrac)
