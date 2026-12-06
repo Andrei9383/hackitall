@@ -60,6 +60,8 @@ type guard struct {
 	concInit    bool              // card #159: concObserve has seen the auction once
 	concLate    bool              // card #159: ... and it was already under way (a restart)
 	concJit     map[int64]int64   // card #159: the floor's random increment per round
+
+	harv *harvState // card #168 (auction_harvest.go)
 }
 
 func (s *Spice) guardState() *guard {
