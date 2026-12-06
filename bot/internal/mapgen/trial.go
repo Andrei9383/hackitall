@@ -23,6 +23,8 @@ import (
 //   - trial26       t26: 'T Twenty-Six', the map of the second rival-hosted test game (card #136, 13 houses, 500 ticks
 //     x 2 s, max 2): the same generator at 26 stores (2 per house, ~384 people per house)
 //   - trial-scrim   t24 + t26
+//   - s40           s40: 'Sunday40', the map of two 20-house practice games on a rival's server (card #152, games 7
+//     and 12, 500 ticks x 2 s, 10 s rounds, max 2): 14 zones, 40 stores, 14 of them in 2 zones
 //
 // The fixed trial maps are the same for every variant: the league's variety comes from seats and seeds.
 func trialEntries() []SuiteMap {
@@ -55,6 +57,9 @@ func trialEntries() []SuiteMap {
 		{Name: "trial-t26", Tags: []string{"trial26", "trial-scrim"},
 			Desc:     "rival-hosted test map 'T Twenty-Six' (card #136): 26 stores, 8 zones (470–740), 69/31 % 1/2-zone, 7 drills 20–25 (two at 20), cap/d 1.25",
 			Stresses: "13 houses x 2 slots = 26 stores: no late bargains for 2-zone stores, efficiency decides", Build: fixed("t26")},
+		{Name: "trial-s40", Tags: []string{"s40", "trial-all"},
+			Desc:     "practice-server map 'Sunday40' (card #152): 40 stores, 14 zones (371–664), 65/35 % 1/2-zone, 7 drills 18–24, cap/d 1.25",
+			Stresses: "the most Sunday-like map seen: 20 houses x 2 slots = 40 stores, so the tail of the sale is cheap", Build: fixed("s40")},
 		{Name: "trial-like", Tags: []string{"triallike"},
 			Desc:     "generator recipe of the trial maps: 40 stores, ~12 zones of ~4, 80/20 % 1/2-zone, ~6,300 people (±8 % per variant, zones ±40 %), shelf = largest zone's population, 7 drills @ 22 ± 20 % with capacity independent of price (±20 %), cap/d 1.25",
 			Stresses: "many instances of Sunday's most likely shape", Build: trialLike},

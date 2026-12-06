@@ -6,6 +6,8 @@ import (
 
 	"hackitall/bot/internal/core"
 	"hackitall/bot/internal/sim"
+	_ "hackitall/bot/internal/zoo/filler"
+	_ "hackitall/bot/internal/zoo/trialfield"
 	_ "hackitall/bot/internal/zoo/vanilla-gemini-v3"
 	_ "hackitall/bot/internal/zoo/vanilla-opus-v2"
 	"hackitall/bot/internal/zoo/zootest"
@@ -57,7 +59,7 @@ func count(acts []core.Action, k core.Kind) int {
 }
 
 func TestRegisteredAndDefaultInner(t *testing.T) {
-	for _, m := range []string{Crash, OneStore, NoServe, Timeout} {
+	for _, m := range []string{Crash, OneStore, NoServe, Timeout, Kill} {
 		s, err := core.New("faulty-"+m, nil, 3)
 		if err != nil {
 			t.Fatal(err)
@@ -119,6 +121,34 @@ func TestCrashInPlayingAtSeedRandomTick(t *testing.T) {
 	}
 	if len(ticks) < 5 {
 		t.Fatalf("crash ticks are not seed-random: %v", ticks)
+	}
+}
+
+// Card #152: faulty-kill plays until killTick, then never again; killed-<inner> wraps that inner.
+func TestKillStopsAtTheTick(t *testing.T) {
+	b := mk(t, Kill, `"killTick":7`, 1)
+	if acts, _ := b.Act(zootest.Auction(9000)); count(acts, core.Bid) == 0 {
+		t.Fatal("no bid in the auction")
+	}
+	for tick := int64(0); tick <= 20; tick++ {
+		o := zootest.Playing(true)
+		o.Tick = tick
+		acts, _ := b.Act(o)
+		if (tick < 7) != (len(acts) > 0) {
+			t.Fatalf("tick %d: %d actions", tick, len(acts))
+		}
+	}
+	for _, in := range KilledInners {
+		s, err := core.New("killed-"+in, json.RawMessage(`{"killTick":12}`), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := s.(*Bot).p; p.Inner != in || p.KillTick != 12 || s.(*Bot).mode != Kill {
+			t.Fatalf("killed-%s: %+v", in, p)
+		}
+	}
+	if s, _ := core.New("killed-filler", nil, 1); s.(*Bot).p.KillTick != 230 {
+		t.Fatal("default kill tick")
 	}
 }
 
