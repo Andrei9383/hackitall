@@ -464,6 +464,13 @@ func preset(family string) (Params, error) {
 		p.StartProgress = 0.3                     // Diana 1's 2z store 66,343; Wildcard 2's 65,815 in r24 of 24
 		p.FirstFracLo, p.FirstFracHi = 0.62, 0.70 // 66k of 100k on a 2z store
 		p.LeadLoMs, p.LeadHiMs = 1000, 1600
+	case "regular-pb": // card #152, practice game 13 (map pb13): Diana 1-3 put 0.88-0.91 x cash on the three top 2-zone stores (r9-r20 of 40)
+		p, _ = preset("regular-s2")
+		p.Family = "regular-s2"
+		p.StartProgress = 0                       // first-store bids in r9, r10, r20
+		p.ValueMin = 0.9                          // only the stores of >= 0.9 x the top customer share (the three 346-351 ones)
+		p.FirstFracLo, p.FirstFracHi = 0.88, 0.91 // 88,039 / 88,088 / 91,358
+		p.CapBase = 1                             // the full fraction on those stores
 	case "andrei-s2": // Andrei 2 (S2 2nd): Andrei's supply and price, one sealed bid per round 330-920 ms before the end
 		p, _ = preset("andrei")
 		p.Family = family
@@ -514,6 +521,7 @@ func init() {
 		{"trial-andrei", "andrei"}, {"trial-moto2", "moto2"}, {"trial-moto1", "moto1"},
 		{"trial-regular-s2", "regular-s2"}, {"trial-andrei-s2", "andrei-s2"}, {"trial-moto2-s2", "moto2-s2"},
 		{"trial-wildcard1", "allin"}, {"trial-regular-s1", "regular-s1"}, {"trial-teamd-s1", "teamd-s1"},
+		{"trial-regular-pb", "regular-pb"},
 	} {
 		name, family := n.name, n.family
 		register(name, family, 0)
