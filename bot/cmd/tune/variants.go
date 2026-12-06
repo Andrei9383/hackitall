@@ -98,6 +98,7 @@ func runVariants(vs []variant, eps []*episode, ev *evaluator, info map[string]an
 			ep.Stores = append(ep.Stores, o.store)
 			ep.Shares = append(ep.Shares, o.shares)
 			ep.Paid = append(ep.Paid, o.paid)
+			ep.Best = append(ep.Best, o.best)
 		}
 		b, _ := json.Marshal(ep)
 		fmt.Printf("VARIANT_EP %s\n", b)
@@ -120,6 +121,8 @@ type variantEp struct {
 	Shares   [][]int   `json:"shares"`
 	Paid     [][]int64 `json:"paid"`
 	MedShare int       `json:"medShare"`
+	// Best: per variant, the best qualified rival's score (margin = Score - Best; card #139)
+	Best []int64 `json:"best"`
 }
 
 // pairedTotal: the change of the total, (sum b - sum a) / sum a, and the half-width of its 95 % interval from the

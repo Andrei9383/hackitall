@@ -35,6 +35,8 @@ type outcome struct {
 	// zone, the engine's equal-rating share) and its auction price (card #139: premium stores won per variant)
 	shares []int
 	paid   []int64
+	// best: the best qualified rival's score (card #139: placement margin = score - best)
+	best int64
 }
 
 type evaluator struct {
@@ -191,7 +193,7 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 	if best > 0 {
 		ratio = math.Min(3, math.Max(0, float64(me.Score)/float64(best)))
 	}
-	o := outcome{ratio: ratio, rank: me.Rank, score: me.Score, dnq: me.Class != "", store: me.Stores}
+	o := outcome{ratio: ratio, rank: me.Rank, score: me.Score, dnq: me.Class != "", store: me.Stores, best: best}
 	for _, st := range me.StoreList {
 		o.shares = append(o.shares, st.Customers)
 		o.paid = append(o.paid, st.Paid)
