@@ -514,6 +514,37 @@ type Params struct {
 	HarvSweep    bool    `json:"harvSweep"`
 	HarvPatience bool    `json:"harvPatience"`
 
+	// ---- card #166: the cheap partner and shading on non-premium stores (auction_partner.go); 0 = off ----
+
+	// PartnerCapFrac > 0: holding no store (two slots, sequential rounds), on a non-premium store with v2Pi >=
+	// PartnerShare x the map's median v2Pi while premium stores are still to come, once >= PartnerHeatN of the last
+	// PartnerWindow premium closes went to a rival at >= ConcHeatFrac x the starting cash: bid max(1.12 x the
+	// visible high + 25, PartnerFloorFrac x start) if that is <= PartnerCapFrac x start, else pass. After it, #159's
+	// gate may act on slot 2 with free cash >= PartnerFreeFrac x start, spending free - PartnerReserveWC x wc.
+	PartnerCapFrac   float64 `json:"partnerCapFrac"`
+	PartnerShare     float64 `json:"partnerShare"`
+	PartnerHeatN     int     `json:"partnerHeatN"`
+	PartnerWindow    int     `json:"partnerWindow"`
+	PartnerFloorFrac float64 `json:"partnerFloorFrac"`
+	PartnerFreeFrac  float64 `json:"partnerFreeFrac"`
+	PartnerReserveWC float64 `json:"partnerReserveWC"`
+	// PartnerRichPer > 0: the partner rule also needs rivals with a free slot and >= ConcRichFrac x start >=
+	// PartnerRichPer x the premium stores left (in Sunday40 the rich rivals run out and late premium stores go cheap).
+	PartnerRichPer float64 `json:"partnerRichPer"`
+	// Slot2HeatN > 0 (neon's slot-2 sniper-breaker): holding one non-premium store (however bought) with free cash >=
+	// PartnerFreeFrac x start, #159's gate acts on slot 2 once >= Slot2HeatN of the last PartnerWindow premium closes
+	// were hot (cash free - PartnerReserveWC x wc, the two-slot reference alternative).
+	Slot2HeatN int `json:"slot2HeatN"`
+	// ShadeMult > 0: on a non-premium store with >= free slots + ShadeSpare comparable stores left, the decisive bid
+	// is at most ShadeMult x the ShadeQ quantile of the rivals' price per expected customer on the last ShadeK closes
+	// of stores within ShadeBand of its expected customers (>= ShadeMinN of them), times its expected customers.
+	ShadeMult  float64 `json:"shadeMult"`
+	ShadeQ     float64 `json:"shadeQ"`
+	ShadeK     int     `json:"shadeK"`
+	ShadeBand  float64 `json:"shadeBand"`
+	ShadeMinN  int     `json:"shadeMinN"`
+	ShadeSpare int     `json:"shadeSpare"`
+
 	// ---- premium only where priority pays (card #101) ----
 
 	// PremSwitch: a map-level switch read at the first supply call: on a map where supply is the binding
@@ -800,6 +831,22 @@ func DefaultParams() Params {
 		HarvFloorMul: 1.15,
 		HarvGoodFrac: 0.8,
 
+		PartnerCapFrac:   0, // card #166: off by default (params/c166-*.json turn it on)
+		PartnerShare:     0.95,
+		PartnerHeatN:     3,
+		PartnerWindow:    4,
+		PartnerFloorFrac: 0.03,
+		PartnerFreeFrac:  0.82,
+		PartnerReserveWC: 1,
+		PartnerRichPer:   0,
+		Slot2HeatN:       0,
+		ShadeMult:        0, // card #166: off by default
+		ShadeQ:           0.75,
+		ShadeK:           4,
+		ShadeBand:        0.5,
+		ShadeMinN:        3,
+		ShadeSpare:       2,
+
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
 		DumpShieldMaxRun: 4,
@@ -875,6 +922,10 @@ func (p Params) validate() error {
 		!(p.ConcLeftMax >= 0 && p.ConcLeftMax <= 1), !(p.ConcJitterFrac >= 0 && p.ConcJitterFrac <= 0.1), p.ConcHeatTopK < 0,
 		!(p.HarvFloorLo >= 0 && p.HarvFloorLo <= 0.5), !(p.HarvFloorHi >= 0 && p.HarvFloorHi <= 0.5), !(p.HarvFloorMul >= 0),
 		!(p.HarvGoodFrac >= 0),
+		!(p.PartnerCapFrac >= 0 && p.PartnerCapFrac <= 1), !(p.PartnerShare >= 0), p.PartnerHeatN < 0, p.PartnerWindow < 1,
+		!(p.PartnerFloorFrac >= 0 && p.PartnerFloorFrac <= 1), !(p.PartnerFreeFrac >= 0 && p.PartnerFreeFrac <= 1),
+		!(p.PartnerReserveWC >= 0), !(p.PartnerRichPer >= 0), p.Slot2HeatN < 0, !(p.ShadeMult >= 0), !(p.ShadeQ >= 0 && p.ShadeQ <= 1), p.ShadeK < 1,
+		!(p.ShadeBand >= 0), p.ShadeMinN < 1, p.ShadeSpare < 0,
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1,
 		p.TightUtil < 0, p.TightUtil > 1, math.IsNaN(p.TightUtil), p.TightMissTicks < 0, p.TightTrancheQty < 1,

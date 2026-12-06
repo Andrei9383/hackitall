@@ -615,9 +615,10 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		s.ladderObserve(o, ix, &v)
 		s.ladderProbe(o, ix, &v)
 	}
-	s.domObserve(o, ix, &v) // card #131 (report only)
-	s.top1Observe(o)        // card #148 (report only)
-	s.concObserve(o)        // card #159 (report only)
+	s.domObserve(o, ix, &v)     // card #131 (report only)
+	s.top1Observe(o)            // card #148 (report only)
+	s.concObserve(o)            // card #159 (report only)
+	s.partnerObserve(o, ix, &v) // card #166
 	if v.holding >= maxStores(o) {
 		return nil, 0
 	}
@@ -626,9 +627,10 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 
 	// Candidate rounds, best store first. Obs slices are read-only: sort a copy.
 	type cand struct {
-		r   core.Round
-		cap int64
-		val float64
+		r       core.Round
+		cap     int64
+		val     float64
+		partner bool // card #166: the cheap-partner rule bids on this round
 	}
 	var open []cand
 	for _, r := range o.Open {
@@ -659,6 +661,16 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 	for _, c := range open {
 		if plan.holding >= maxStores(o) {
 			break
+		}
+		if pc, ok := s.partnerCap(o, ix, &plan, &c.r); ok { // card #166 (b): its own cap, no veto
+			c.cap, c.partner = pc, true
+			if c.cap < effectiveBase(o, &c.r, s.bids[c.r.ID]) {
+				continue
+			}
+			cands = append(cands, c)
+			plan.committed += c.cap
+			plan.holding++
+			continue
 		}
 		c.cap = s.bidCap(o, ix, &plan, &c.r)
 		if c.cap < effectiveBase(o, &c.r, s.bids[c.r.ID]) || s.harvVeto(o, ix, &plan, &c.r, c.val, &c.cap) || // card #49 rule 2, card #168
@@ -757,6 +769,10 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			amount, why = c.cap, "bid_desperate" // never leave room between our desperate bid and our cap for a late sniper
 		case b.lowHits >= 2:
 			amount = c.cap // final recovery shot after repeated BID_TOO_LOW
+		case c.partner:
+			if amount = s.partnerAmount(o, &r, base, c.cap); amount == 0 { // card #166 (b): not cheap: pass
+				continue
+			}
 		case s.p.AuctionOptV2:
 			amount = s.v2Amount(o, ix, &v, &r, b, base, c.cap, amount) // card #60 N4
 			amount = s.sealFloor(o, ix, &v, &r, c.cap, amount)         // card #100
@@ -764,6 +780,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			amount = s.top1Amount(o, ix, &v, &r, c.cap, amount)        // card #148
 			amount = s.concAmount(o, ix, &v, &r, c.cap, amount)        // card #159
 			amount = s.harvAmount(o, ix, &v, &r, c.cap, amount)        // card #168
+			amount = s.shadeAmount(o, ix, &v, &r, base, amount)        // card #166 (a)
 		default:
 			amount = s.guardAmount(o, ix, &v, &r, c.cap, amount) // card #49 rule 3
 		}
