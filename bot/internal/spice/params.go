@@ -538,6 +538,13 @@ type Params struct {
 	HarvSweep    bool    `json:"harvSweep"`
 	HarvPatience bool    `json:"harvPatience"`
 
+	// ---- card #170: fixes of the #166 x #168 interactions (neon turn 8), a bit mask; 0 = off ----
+	// 1: the cheap-partner rule never takes a two-zone store (#168's premium); 2: the partner bid gets #168's jitter
+	// (1 + rand(max(19, 0.002 x start)), once per round); 4: 1c's patience counts the rivals' free slots they can
+	// fill at our spendable cash, not rival teams; 8: a 1b sweep round is not #159's (no early lead, no concBid);
+	// 16: no partner cap in the no-store endgame (bidCap's safety decides) and the cap is clamped to MaxBid.
+	Fix170 int `json:"fix170"`
+
 	// ---- premium only where priority pays (card #101) ----
 
 	// PremSwitch: a map-level switch read at the first supply call: on a map where supply is the binding
@@ -901,7 +908,7 @@ func (p Params) validate() error {
 		!(p.PartnerReserveWC >= 0), !(p.PartnerRichPer >= 0), p.Slot2HeatN < 0, !(p.ShadeMult >= 0), !(p.ShadeQ >= 0 && p.ShadeQ <= 1), p.ShadeK < 1,
 		!(p.ShadeBand >= 0), p.ShadeMinN < 1, p.ShadeSpare < 0,
 		!(p.HarvFloorLo >= 0 && p.HarvFloorLo <= 0.5), !(p.HarvFloorHi >= 0 && p.HarvFloorHi <= 0.5), !(p.HarvFloorMul >= 0),
-		!(p.HarvGoodFrac >= 0),
+		!(p.HarvGoodFrac >= 0), p.Fix170 < 0 || p.Fix170 > 31,
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1,
 		p.TightUtil < 0, p.TightUtil > 1, math.IsNaN(p.TightUtil), p.TightMissTicks < 0, p.TightTrancheQty < 1,
