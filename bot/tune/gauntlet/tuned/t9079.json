@@ -1,0 +1,23 @@
+{
+ "auctionHorizon": 77,
+ "bufferTicks": 0.5044,
+ "domKeepRatio": 3.7749,
+ "domLiftMax": 0.9604,
+ "domRatioLo": 1.1456,
+ "firstStoreBudgetFrac": 0.5605,
+ "guardWantTol": 0.1791,
+ "ladderFitFloor": 0,
+ "maxUndercut": 0.1485,
+ "minMargin": 0.0245,
+ "repHorizonCap": 287,
+ "repHorizonGame": 0.75,
+ "repWeight": 1.1708,
+ "sealedBidSigma": 0.2175,
+ "slotEndRounds": 6,
+ "supplyMargin": 0.0111,
+ "tick0Premium": 0,
+ "topLiftFrac": 0.0692,
+ "valueRealization": 0.7413,
+ "winProbPrior": 0.4289,
+ "workingCapitalTicks": 2
+}
