@@ -70,6 +70,9 @@ Converter: `arena/trial/world2map.py`. These tags are picked by name only, never
 - **trial-edge**: `trial-m2` (3 drills at 1/5/7, 8 zones × 6 stores), `trial-m3` (70 zones, 69 of 20 people, one store alone on 1,040).
 - **trial-default**: the trial's Default game (= `default.json`, played with max 1 store, 300 ticks).
 - tune: `--rooms trial` (finals mixes on the 2 trial maps, T 500); baseline per mix: `arena/trial/baseline.py`.
+- **s40**: `trial-s40`, map 'Sunday40' of two 20-house practice games on a rival's server (card #152, games 7 and 12:
+  500 x 2 s ticks, 10 s rounds, max 2): 14 zones (371-664), 40 stores (14 in 2 zones), 7 drills 18-24, cap/d 1.25.
+  Rooms `trialfield-s40-g12[-weak|-alive]`, `trialfield-s40-g7[-weak]` (`league --room`); report `team/reports/trial/s40.md`.
 
 ## Engine facts the suite is built on (checked in the Java code)
 

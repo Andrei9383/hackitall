@@ -34,6 +34,9 @@ func TestTrialEntries(t *testing.T) {
 	if sc, err := SelectSuite("trial-scrim"); err != nil || len(sc) != 2 || sc[0].Name != "trial-t24" || sc[1].Name != "trial-t26" {
 		t.Fatalf("trial-scrim = %v, %v", sc, err)
 	}
+	if s40, err := SelectSuite("s40"); err != nil || len(s40) != 1 || s40[0].Name != "trial-s40" {
+		t.Fatalf("s40 = %v, %v", s40, err)
+	}
 	if all, _ := SelectSuite("all"); len(all) != len(Suite()) {
 		t.Fatalf("all changed")
 	}
@@ -53,6 +56,7 @@ func TestTrialMapsMatchExport(t *testing.T) {
 		{"default-trial", 8, 24, 2680, 5027, 18, 24, 5, 300, 1},
 		{"t24", 8, 24, 3950, 7410, 18, 26, 6, 500, 2},
 		{"t26", 8, 26, 4990, 9361, 20, 25, 8, 500, 2},
+		{"s40", 14, 40, 6701, 12566, 18, 24, 14, 500, 2},
 	} {
 		tm, ok := maps.TrialByFile(c.file)
 		if !ok || tm.Config == nil {

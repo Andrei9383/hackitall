@@ -8,6 +8,10 @@
 //	faulty-noserve   bids and wins stores but never sets a price, signs or cancels a contract
 //	faulty-timeout   each call is lost (no actions, no wake-up) with a probability drawn per game in
 //	                 [skipMin, skipMax]
+//	faulty-kill      plays normally until PLAYING tick killTick (default 230), then never acts again: the house
+//	                 whose process was stopped mid-game (card #152: Sunday40 game 12's five weakest houses all went
+//	                 silent at ticks 222-231). killed-<inner> = faulty-kill around that inner strategy (KilledInners);
+//	                 onestore-<inner> = faulty-onestore around it (OneStoreInners).
 //
 // Every variant wraps vanilla-gemini-v3 unless params say otherwise: {"inner": "vanilla-opus-v2"}. What a
 // crashed bot left on the server keeps working (prices, live contracts), as on the real engine.
@@ -28,7 +32,16 @@ const (
 	OneStore = "onestore"
 	NoServe  = "noserve"
 	Timeout  = "timeout"
+	Kill     = "kill"
 )
+
+// KilledInners: the strategies registered as killed-<inner> (faulty-kill with that inner at the default tick), so a
+// fixed room (bot/maps/trialrooms.go, which names strategies without params) can seat them.
+var KilledInners = []string{"trial-ph-weak-r", "filler", "faulty-noserve"}
+
+// OneStoreInners: the strategies registered as onestore-<inner> (faulty-onestore around that inner; card #152:
+// practice game 13's Stefan 1 / 2 each bought one 2-zone store and nothing else).
+var OneStoreInners = []string{"trial-moto2-s2", "trial-andrei-s2"}
 
 // DefaultInner is the strategy every variant wraps by default.
 const DefaultInner = "vanilla-gemini-v3"
@@ -43,19 +56,46 @@ type Params struct {
 	// timeout
 	SkipMin float64 `json:"skipMin"`
 	SkipMax float64 `json:"skipMax"`
+	// kill
+	KillTick int64 `json:"killTick"` // first PLAYING tick at which it no longer acts
 }
 
 func defaults() Params {
-	return Params{Inner: DefaultInner, AuctionCrashProb: 0.3, CrashMaxTick: 200, SkipMin: 0.1, SkipMax: 0.6}
+	return Params{Inner: DefaultInner, AuctionCrashProb: 0.3, CrashMaxTick: 200, SkipMin: 0.1, SkipMax: 0.6, KillTick: 230}
 }
 
 func init() {
-	for _, m := range []string{Crash, OneStore, NoServe, Timeout} {
+	for _, m := range []string{Crash, OneStore, NoServe, Timeout, Kill} {
 		mode := m
 		core.Register("faulty-"+mode, func(raw json.RawMessage, seed int64) (core.Strategy, error) {
 			return New(mode, raw, seed)
 		})
 	}
+	for _, in := range OneStoreInners {
+		inner := in
+		core.Register("onestore-"+inner, func(raw json.RawMessage, seed int64) (core.Strategy, error) {
+			return wrapped(OneStore, inner, raw, seed)
+		})
+	}
+	for _, in := range KilledInners {
+		inner := in
+		core.Register("killed-"+inner, func(raw json.RawMessage, seed int64) (core.Strategy, error) {
+			return wrapped(Kill, inner, raw, seed)
+		})
+	}
+}
+
+// wrapped builds the faulty variant `mode` around `inner` with the params in raw (inner forced).
+func wrapped(mode, inner string, raw json.RawMessage, seed int64) (core.Strategy, error) {
+	p := map[string]any{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, fmt.Errorf("%s-%s: %w", mode, inner, err)
+		}
+	}
+	p["inner"] = inner
+	b, _ := json.Marshal(p)
+	return New(mode, b, seed)
 }
 
 // Bot is one faulty house.
@@ -84,7 +124,7 @@ func New(mode string, raw json.RawMessage, seed int64) (*Bot, error) {
 		return nil, fmt.Errorf("faulty-%s: %w", mode, err)
 	}
 	if p.SkipMin < 0 || p.SkipMax > 1 || p.SkipMin > p.SkipMax || p.AuctionCrashProb < 0 || p.AuctionCrashProb > 1 ||
-		p.CrashMaxTick < 1 {
+		p.CrashMaxTick < 1 || p.KillTick < 0 {
 		return nil, fmt.Errorf("faulty-%s: a value is out of range: %+v", mode, p)
 	}
 	inner, err := core.New(p.Inner, p.InnerParams, seed)
@@ -143,6 +183,14 @@ func (b *Bot) Act(o *core.Obs) ([]core.Action, int64) {
 	switch b.mode {
 	case Crash:
 		if b.crashed(o) {
+			return nil, 0
+		}
+	case Kill:
+		if b.dead || ((o.Phase == core.Playing || o.Phase == core.Finished) && o.Tick >= b.p.KillTick) {
+			if !b.dead {
+				b.stats["kill_tick"] = float64(o.Tick)
+			}
+			b.dead = true
 			return nil, 0
 		}
 	case Timeout:
