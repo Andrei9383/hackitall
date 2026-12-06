@@ -27,6 +27,7 @@ import (
 //     and 12, 500 ticks x 2 s, 10 s rounds, max 2): 14 zones, 40 stores, 14 of them in 2 zones
 //   - pb13          pb13: 'practice-base-20261218', practice game 13 on the same server (card #152): 12 zones, 40
 //     stores, three 2-zone stores of ~350 customers (median store ~120)
+//   - pb20 / pb17   practice games 20 / 17 on the same server (card #160): the final field's latest bots
 //
 // The fixed trial maps are the same for every variant: the league's variety comes from seats and seeds.
 func trialEntries() []SuiteMap {
@@ -65,6 +66,12 @@ func trialEntries() []SuiteMap {
 		{Name: "trial-pb13", Tags: []string{"pb13", "trial-all"},
 			Desc:     "practice-server map 'practice-base-20261218' (card #152, game 13): 40 stores, 12 zones, three 2-zone stores of ~350 customers, 7 drills 18–24, cap/d 1.25",
 			Stresses: "a few dominant stores: who gets one of the three ~350-customer stores decides the podium", Build: fixed("pb13")},
+		{Name: "trial-pb20", Tags: []string{"pb20", "trial-all"},
+			Desc:     "practice-server map 'practice-base-20261224' (card #160, game 20): 40 stores, 13 zones (353-640), 11 of them in 2 zones, 7 cheap drills 18-21, cap/d 1.25",
+			Stresses: "the final field's last practice: cheap drills (18-21) and a low price level (~29 mid-game)", Build: fixed("pb20")},
+		{Name: "trial-pb17", Tags: []string{"pb17", "trial-all"},
+			Desc:     "practice-server map 'practice-base-20261222' (card #160, game 17): 40 stores, 12 zones (405-731), 7 drills 18-24, cap/d 1.25",
+			Stresses: "a practice of the final field with 3 dead houses: 10 stores unsold", Build: fixed("pb17")},
 		{Name: "trial-like", Tags: []string{"triallike"},
 			Desc:     "generator recipe of the trial maps: 40 stores, ~12 zones of ~4, 80/20 % 1/2-zone, ~6,300 people (±8 % per variant, zones ±40 %), shelf = largest zone's population, 7 drills @ 22 ± 20 % with capacity independent of price (±20 %), cap/d 1.25",
 			Stresses: "many instances of Sunday's most likely shape", Build: trialLike},
