@@ -1,0 +1,40 @@
+{
+ "base": "sunday",
+ "arms": {
+  "sunday": {
+   "lineup": "vortex@params/vortex-menu/vortex-sunday.json",
+   "seat": "--strategy auto --params params/vortex-menu/vortex-sunday.json",
+   "what": "vortex-sunday (#172): the shipped seat"
+  },
+  "vortex": {
+   "lineup": "vortex",
+   "seat": "--strategy auto",
+   "what": "plain vortex (#165 defaults + crash guards)"
+  },
+  "fix30": {
+   "lineup": "spice@params/rc2c-fix30.json",
+   "seat": "--strategy spice --params params/rc2c-fix30.json",
+   "what": "spice rc2c-fix30 (the pre-vortex seat)"
+  },
+  "hot": {
+   "lineup": "vortex@params/vortex-menu/hot.json",
+   "seat": "--strategy auto --params params/vortex-menu/hot.json",
+   "what": "vortex-sunday, store values x1.4 (valueRealization 1.05 vs 0.75): pays more for the top store"
+  },
+  "cold": {
+   "lineup": "vortex@params/vortex-menu/cold.json",
+   "seat": "--strategy auto --params params/vortex-menu/cold.json",
+   "what": "vortex-sunday, store values x0.67 (valueRealization 0.50): pays less for the top store, more for the second"
+  },
+  "premhot": {
+   "lineup": "vortex@params/vortex-menu/premhot.json",
+   "seat": "--strategy auto --params params/vortex-menu/premhot.json",
+   "what": "vortex-sunday, expects dear premium stores (priorPremShare 0.85, futureOverpay 1.3): takes a premium store earlier"
+  },
+  "premcold": {
+   "lineup": "vortex@params/vortex-menu/premcold.json",
+   "seat": "--strategy auto --params params/vortex-menu/premcold.json",
+   "what": "vortex-sunday, expects cheap premium stores (priorPremShare 0.40, futureOverpay 0.95): waits for bargains"
+  }
+ }
+}

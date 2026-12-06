@@ -107,6 +107,7 @@ func main() {
 	out := flag.String("out", "", "write one JSON line per game to this file")
 	only := flag.Int("only", -1, "play only game i of the run (seed+i, its map and seating): replays one game of a report")
 	listStrategies := flag.Bool("list-strategies", false, "print every registered strategy name, one per line, and exit")
+	roomLineup := flag.Bool("room-lineup", false, "print the field of the trialfield --room as a lineup (a:2+b:1+..., seat order) and exit (card #176)")
 	tick0Window := flag.Bool("tick0-window", false, "model the race for tick 0: the first tick comes 50 ms..one tick interval after PLAYING "+
 		"starts, and tick-0 calls need REST round trips (sim.Options.Tick0Window); default: every house makes tick 0")
 	tick0Fast := flag.String("tick0-fast", "", "with --tick0-window, the houses whose driver uses the opening book (signs one round trip "+
@@ -163,6 +164,12 @@ func main() {
 	var suiteSels []string // suite selections rotated game by game (game i: selection i mod n)
 	if *suiteSel != "" {
 		suiteSels = []string{*suiteSel}
+	}
+	if r, ok := maps.TrialRoomByName(*room); ok && *roomLineup {
+		fmt.Println(r.Lineup())
+		return
+	} else if *roomLineup {
+		fatal(fmt.Errorf("--room-lineup needs a trialfield --room, got %q", *room))
 	}
 	if r, ok := maps.TrialRoomByName(*room); ok {
 		tf = &r
