@@ -140,6 +140,9 @@ func (sr *search) bellLookup(r float64) float64 {
 	if len(sr.bellV) < 2 {
 		return 0
 	}
+	if math.IsNaN(r) || !(sr.bellStep > 0) { // card #172 crash guard: a NaN rating would index bellV at MinInt
+		return sr.bellV[0]
+	}
 	if r <= core.DefMinRating {
 		return sr.bellV[0]
 	}
@@ -150,6 +153,9 @@ func (sr *search) bellLookup(r float64) float64 {
 	i := int(f)
 	if i >= len(sr.bellV)-1 {
 		return sr.bellV[len(sr.bellV)-1]
+	}
+	if i < 0 {
+		return sr.bellV[0]
 	}
 	t := f - float64(i)
 	return sr.bellV[i]*(1-t) + sr.bellV[i+1]*t
@@ -784,6 +790,14 @@ func (v *Vortex) finalSearch(o *core.Obs, ix *index, id int64, pl *plan) (*searc
 	// Anti-deadlock: if cash is critically low and we have stock on the shelf, NEVER shield (sell to generate cash!).
 	if v.p.LowCashNoShield > 0 && o.Balance < v.p.LowCashNoShield && avail > 0 {
 		sr.shield = false
+	}
+	// Card #175 cash-shield deadlock: shielding only pays while more stock is on its way. With low cash and no
+	// units coming for this store (no active, queued or just-signed contract), the shelf can never grow, so a shield
+	// would hold the stock (and the game) forever: sell it instead (x-s40g12 game 17: 60 units at the shield price
+	// and 245 cash from tick 6 to tick 110).
+	if v.p.StarveNoShield > 0 && avail > 0 && o.Balance < v.p.StarveNoShield && !v.incoming(o, id) {
+		sr.shield = false
+		v.rep["starve_unshield"]++
 	}
 	return sr, avail
 }

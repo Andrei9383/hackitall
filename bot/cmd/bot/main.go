@@ -34,7 +34,9 @@ func main() {
 	server := fs.String("server", "http://localhost:8080", "game server base URL")
 	apiKey := fs.String("api-key", "", "team API key (required)")
 	strategy := fs.String("strategy", defaultStrategy(), "strategy name: "+strings.Join(core.Names(), ", "))
-	paramsFile := fs.String("params", "", "JSON parameter file for the strategy")
+	paramsFile := fs.String("params", "", "JSON parameter file for the strategy (--strategy auto: vortex's)")
+	spiceParams := fs.String("spice-params", "", "--strategy auto: spice's parameter file, used if the zones are hidden "+
+		"before the auction (\"\" = the built-in copy of bot/params/rc2c-fix30.json)")
 	var sets setFlags
 	fs.Var(&sets, "set", "override one parameter: key=value (repeatable)")
 	ticks := fs.Int("ticks", 0, "game length hint in ticks (0 = unknown)")
@@ -100,6 +102,11 @@ func main() {
 		return
 	}
 	params, err := buildParams(*paramsFile, sets)
+	if err == nil && *strategy == "auto" {
+		params, err = autoParams(params, *spiceParams)
+	} else if err == nil && *spiceParams != "" {
+		err = fmt.Errorf("--spice-params needs --strategy auto")
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -217,4 +224,38 @@ func stepSafetyOpt(ms int64) int64 {
 		return -1
 	}
 	return ms
+}
+
+// autoParams wraps the vortex parameters (from --params / --set) and the --spice-params file into the
+// {"vortex": .., "spice": ..} object strategy auto reads. Parameters already in that form pass through.
+func autoParams(vortex json.RawMessage, spiceFile string) (json.RawMessage, error) {
+	obj := map[string]json.RawMessage{}
+	if len(vortex) > 0 {
+		var probe map[string]json.RawMessage
+		if err := json.Unmarshal(vortex, &probe); err != nil {
+			return nil, err
+		}
+		_, hv := probe["vortex"]
+		_, hs := probe["spice"]
+		_, hf := probe["force"]
+		if hv || hs || hf {
+			obj = probe
+		} else {
+			obj["vortex"] = vortex
+		}
+	}
+	if spiceFile != "" {
+		b, err := os.ReadFile(spiceFile)
+		if err != nil {
+			return nil, err
+		}
+		if !json.Valid(b) {
+			return nil, fmt.Errorf("%s: not valid JSON", spiceFile)
+		}
+		obj["spice"] = json.RawMessage(b)
+	}
+	if len(obj) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(obj)
 }

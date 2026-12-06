@@ -1,0 +1,221 @@
+{
+ "name": "g13",
+ "source": "admin export /private/tmp/claude-501/s/608836999693/scratchpad/g13-stores.txt",
+ "me": null,
+ "houses": 20,
+ "ticks": 500,
+ "ticksHow": "export",
+ "mapVisible": true,
+ "config": {
+  "startingBalance": 100000,
+  "auctionMaxStoresPerTeam": 2,
+  "auctionRoundDurationSeconds": 10,
+  "tickIntervalMs": 2000,
+  "auctionStrategy": "SEQUENTIAL",
+  "auctionMinBid": 1,
+  "auctionBidCooldownMs": 500
+ },
+ "rounds": [
+  {
+   "store": "Outpost 7",
+   "price": 59450,
+   "winner": null
+  },
+  {
+   "store": "Outpost 5",
+   "price": 81067,
+   "winner": null
+  },
+  {
+   "store": "Outpost 64",
+   "price": 534,
+   "winner": null
+  },
+  {
+   "store": "Outpost 59",
+   "price": 351,
+   "winner": null
+  },
+  {
+   "store": "Outpost 58",
+   "price": 36707,
+   "winner": null
+  },
+  {
+   "store": "Outpost 6",
+   "price": 249,
+   "winner": null
+  },
+  {
+   "store": "Outpost 47",
+   "price": 205,
+   "winner": null
+  },
+  {
+   "store": "Outpost 49",
+   "price": 1,
+   "winner": null
+  },
+  {
+   "store": "Outpost 57",
+   "price": 91358,
+   "winner": null
+  },
+  {
+   "store": "Outpost 56",
+   "price": 88039,
+   "winner": null
+  },
+  {
+   "store": "Outpost 53",
+   "price": 6775,
+   "winner": null
+  },
+  {
+   "store": "Outpost 42",
+   "price": 14310,
+   "winner": null
+  },
+  {
+   "store": "Outpost 55",
+   "price": 6826,
+   "winner": null
+  },
+  {
+   "store": "Outpost 3",
+   "price": 4374,
+   "winner": null
+  },
+  {
+   "store": "Outpost 61",
+   "price": 0,
+   "winner": null
+  },
+  {
+   "store": "Outpost 70",
+   "price": 77827,
+   "winner": null
+  },
+  {
+   "store": "Outpost 63",
+   "price": 14149,
+   "winner": null
+  },
+  {
+   "store": "Outpost 71",
+   "price": 35750,
+   "winner": null
+  },
+  {
+   "store": "Outpost 4",
+   "price": 0,
+   "winner": null
+  },
+  {
+   "store": "Outpost 46",
+   "price": 88088,
+   "winner": null
+  },
+  {
+   "store": "Outpost 52",
+   "price": 3752,
+   "winner": null
+  },
+  {
+   "store": "Outpost 2",
+   "price": 71613,
+   "winner": null
+  },
+  {
+   "store": "Outpost 67",
+   "price": 3777,
+   "winner": null
+  },
+  {
+   "store": "Outpost 50",
+   "price": 0,
+   "winner": null
+  },
+  {
+   "store": "Outpost 54",
+   "price": 76000,
+   "winner": null
+  },
+  {
+   "store": "Outpost 45",
+   "price": 2880,
+   "winner": null
+  },
+  {
+   "store": "Outpost 72",
+   "price": 25700,
+   "winner": null
+  },
+  {
+   "store": "Outpost 69",
+   "price": 88029,
+   "winner": null
+  },
+  {
+   "store": "Outpost 66",
+   "price": 14434,
+   "winner": null
+  },
+  {
+   "store": "Outpost 43",
+   "price": 2,
+   "winner": null
+  },
+  {
+   "store": "Outpost 65",
+   "price": 19081,
+   "winner": null
+  },
+  {
+   "store": "Outpost 8",
+   "price": 492,
+   "winner": null
+  },
+  {
+   "store": "Outpost 60",
+   "price": 70000,
+   "winner": null
+  },
+  {
+   "store": "Outpost 9",
+   "price": 69737,
+   "winner": null
+  },
+  {
+   "store": "Outpost 41",
+   "price": 0,
+   "winner": null
+  },
+  {
+   "store": "Outpost 48",
+   "price": 65000,
+   "winner": null
+  },
+  {
+   "store": "Outpost 51",
+   "price": 55000,
+   "winner": null
+  },
+  {
+   "store": "Outpost 44",
+   "price": 22500,
+   "winner": null
+  },
+  {
+   "store": "Outpost 62",
+   "price": 21542,
+   "winner": null
+  },
+  {
+   "store": "Outpost 68",
+   "price": 21542,
+   "winner": null
+  }
+ ],
+ "twoStoreHouses": null
+}
