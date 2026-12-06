@@ -135,7 +135,7 @@ func (s *Spice) concRoomState(o *core.Obs, ix *index, v *auctionView) *concRoom 
 		if price <= 0 && r.Winner != "" && r.Winner == r.Leader {
 			price = r.HighBid
 		}
-		if r.Winner != "" && r.Winner != o.Me && float64(price) >= s.p.ConcHeatFrac*sb {
+		if r.Winner != "" && r.Winner != o.Me && float64(price) >= s.p.ConcHeatFrac*sb && s.concSnipe(r.ID, price) {
 			c.hot++
 			hotP = append(hotP, float64(price))
 		}
@@ -332,6 +332,18 @@ func (s *Spice) concObserve(o *core.Obs) {
 		}
 		g.concLate = held > 0 || len(o.Closed) > 0
 	}
+	if s.p.ConcSnipeHeat { // card #169: what the room showed before each close
+		g := s.gd
+		if g.concSeen == nil {
+			g.concSeen = map[int64]int64{}
+		}
+		for i := range o.Open {
+			r := &o.Open[i]
+			if seen, ok := g.concSeen[r.ID]; !ok || r.HighBid > seen {
+				g.concSeen[r.ID] = r.HighBid
+			}
+		}
+	}
 	if len(s.gd.concBid) == 0 {
 		return
 	}
@@ -357,4 +369,18 @@ func (s *Spice) concObserve(o *core.Obs) {
 			s.rep["conc_lost_price"] += float64(price)
 		}
 	}
+}
+
+// concSnipe (card #169): with ConcSnipeHeat, a hot close counts only when it was a late sealed snipe: we saw the round
+// open and its highest bid then was < ConcSnipeSeen x the price paid. A round never seen open (a restart) does not
+// count. Without ConcSnipeHeat every hot close counts (#159).
+func (s *Spice) concSnipe(round, price int64) bool {
+	if !s.p.ConcSnipeHeat {
+		return true
+	}
+	if s.gd == nil || s.gd.concSeen == nil {
+		return false
+	}
+	seen, ok := s.gd.concSeen[round]
+	return ok && float64(seen) < s.p.ConcSnipeSeen*float64(price)
 }
