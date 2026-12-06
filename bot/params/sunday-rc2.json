@@ -16,6 +16,7 @@
  "slotEndRounds": 6,
  "supplyMargin": 0.0419,
  "tick0Premium": 4,
+ "tightSupply": true,
  "topLiftFrac": 0.131,
  "valueRealization": 0.6892,
  "winProbPrior": 0.4572,
