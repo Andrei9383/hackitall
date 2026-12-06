@@ -278,6 +278,9 @@ func (s *Spice) guardVeto(o *core.Obs, v *auctionView, r *core.Round, val float6
 	if s.cheapPartnerOK(o, v, r, val) || (s.p.Slot2Fill && s.slot2FillOK(o, newIndex(o), v, r)) { // card #135
 		return false
 	}
+	if s.p.ConcFrac > 0 && s.gd != nil && s.gd.concHeld {
+		return false // card #159 (e): after a store won through the rule, the better stores are out of reach
+	}
 	if s.guardWanted(o, v, val) {
 		if s.p.GuardLossLimit > 0 {
 			s.guardState().wanted[r.ID] = true
@@ -772,8 +775,10 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 	}
 	sb := o.Set.StartingBalance
 	var ce concEval // card #159 (zero value with ConcFrac 0)
+	altThr, altLvl := math.Inf(1), 0.0
 	if s.p.ConcFrac > 0 {
 		ce = s.concGate(o, ix, v, st, piNow)
+		altThr, altLvl = s.concAltLevel(o, ix, v, ce)
 	}
 	for i := range alts {
 		a := &alts[i]
@@ -814,8 +819,8 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 			}
 			a.price = math.Max(minBid, topBid)
 		}
-		if ce.on() && a.pi >= ce.thr {
-			a.price = math.Max(a.price, ce.level) // card #159: a premium alternative costs what the room pays
+		if a.pi >= altThr {
+			a.price = math.Max(a.price, altLvl) // card #159: a premium alternative costs what the room pays
 		}
 	}
 	k := maxStores(o) - v.holding
@@ -823,8 +828,12 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 		k = 1
 	}
 	surplus := make([]float64, len(alts))
+	reach := s.concReach(o, v, k) // card #159 (d): +Inf unless a store was won through the rule
 	for i, a := range alts {
 		surplus[i] = math.Max(0, H*a.pi-a.price)
+		if a.price > reach {
+			surplus[i] = 0 // out of our cash: not an alternative
+		}
 	}
 	sort.Sort(sort.Reverse(sort.Float64Slice(surplus)))
 	// Reference alternative: stay selective for top stores while scaling down gracefully as stores run out.

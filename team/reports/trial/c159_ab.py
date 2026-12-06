@@ -85,7 +85,7 @@ def rows_of(path: Path) -> dict[int, dict]:
         us = next(h for h in g["houses"] if h["name"] == "spice-1")
         rep = us.get("report") or {}
         z2 = [r for r in g.get("rounds", []) if r.get("winner") == "spice-1" and r.get("zones", 0) >= 2]
-        out[g["game"]] = {"m": g["map"], "s": us["score"], "st": us["stores"], "c": us["customers"],
+        out[g["game"]] = {"m": g["map"], "s": us["score"], "st": us["stores"], "c": us["customers"], "rk": us.get("rank", 0),
                           "rep": {k: round(v, 3) for k, v in rep.items() if "conc" in k},
                           "spend": (us.get("telemetry") or {}).get("auctionSpend", 0),
                           "z2": len(z2), "z2hi": sum(1 for r in z2 if r.get("price", 0) >= 60_000)}
@@ -98,7 +98,8 @@ def pair(label: str, base: dict[int, dict], var: dict[int, dict]) -> list[dict]:
         b, v = base[gi], var[gi]
         rows.append({"l": label, "g": gi, "m": b["m"], "b": b["s"], "v": v["s"], "bs": b["st"], "vs": v["st"],
                      "bc": b["c"], "vc": v["c"], "rep": v["rep"], "bsp": b["spend"], "vsp": v["spend"],
-                     "bz2": b["z2"], "vz2": v["z2"], "bz2hi": b["z2hi"], "vz2hi": v["z2hi"]})
+                     "bz2": b["z2"], "vz2": v["z2"], "bz2hi": b["z2hi"], "vz2hi": v["z2hi"],
+                     "brk": b["rk"], "vrk": v["rk"]})
     return rows
 
 
@@ -131,6 +132,7 @@ def summary(rows: list[dict]) -> str:
            f"  store spend {st.mean(r.get('bsp', 0) for r in rows):,.0f} -> {st.mean(r.get('vsp', 0) for r in rows):,.0f}; "
            f"2-zone stores won per game {st.mean(r.get('bz2', 0) for r in rows):.2f} -> {st.mean(r.get('vz2', 0) for r in rows):.2f}"
            f" (of them at >= 60k: {st.mean(r.get('bz2hi', 0) for r in rows):.2f} -> {st.mean(r.get('vz2hi', 0) for r in rows):.2f})",
+           rank_line(rows),
            "  gate (share of games, var arm): " + ", ".join(
                f"{k} {100 * sum(gate(r, k) for r in rows) / n:.1f} %" for k in GATE)]
     if fired:
@@ -144,6 +146,22 @@ def summary(rows: list[dict]) -> str:
     nz = sum(1 for r in quiet if r["v"] != r["b"])
     out.append(f"  sanity: {len(quiet)} games without the gate on, {nz} with a score difference (must be 0)")
     return "\n".join(out)
+
+
+def rank_line(rows: list[dict]) -> str:
+    """Rank mean and P(1st), base -> var, each paired difference with a 95 % interval (Student t)."""
+    rr = [r for r in rows if r.get("brk") and r.get("vrk")]
+    n = len(rr)
+    if n < 2:
+        return "  rank: n/a"
+    out = []
+    for name, f in (("rank", lambda r, k: r[k]), ("P(1st)", lambda r, k: 1.0 if r[k] == 1 else 0.0)):
+        b = [f(r, "brk") for r in rr]
+        v = [f(r, "vrk") for r in rr]
+        d = [y - x for x, y in zip(b, v)]
+        hw = tval(n) * st.stdev(d) / math.sqrt(n) if st.stdev(d) > 0 else 0.0
+        out.append(f"{name} {st.mean(b):.2f} -> {st.mean(v):.2f} ({st.mean(d):+.2f} [{st.mean(d) - hw:+.2f}, {st.mean(d) + hw:+.2f}])")
+    return "  " + "; ".join(out)
 
 
 def md_row(label: str, rows: list[dict]) -> str:

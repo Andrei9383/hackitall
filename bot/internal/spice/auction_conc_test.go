@@ -213,3 +213,33 @@ func TestConcAuctionBid(t *testing.T) {
 		t.Fatalf("decisive bid on %d, off %d", on, off)
 	}
 }
+
+// (d): after a store won through the rule (~85k paid, ~15k left), the next slot keeps ConcReserveWC x wc instead of
+// the base's 2 wc (which left it 0: one-store endings in 19 of 32 pb13 games); without a rule win, the base's.
+func TestConcSlot2(t *testing.T) {
+	setup := func(s *Spice) (*core.Obs, *index, auctionView) {
+		o := crowd(saleWorld(3))
+		sold(o, 2, "r1", 85_000)
+		sold(o, 1, "us", 85_000)
+		ix := newIndex(o)
+		return o, ix, s.auctionView(o, ix)
+	}
+	on := concNew(t, "")
+	o, ix, v := setup(on)
+	_, before := on.v2Worth(o, ix, &v, ix.store[3])
+	on.guardState().concHeld = true
+	_, after := on.v2Worth(o, ix, &v, ix.store[3])
+	free := float64(o.Balance)
+	if want := free - float64(v.wc); after < want-1e-9 || after <= before {
+		t.Fatalf("slot 2 after a rule win: avail %.0f -> %.0f, want free - wc = %.0f", before, after, want)
+	}
+	if before > free-2*float64(v.wc)+1e-9 {
+		t.Fatalf("without a rule win the base keeps 2 wc: %.0f", before)
+	}
+	off := mustNew(t, "{"+domOff+"}")
+	o, ix, v = setup(off)
+	off.guardState().concHeld = true // cannot happen with the rule off; the switch still guards it
+	if _, a := off.v2Worth(o, ix, &v, ix.store[3]); a != before {
+		t.Fatalf("concFrac 0: the base's avail %.0f, got %.0f", before, a)
+	}
+}
