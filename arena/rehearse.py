@@ -1105,6 +1105,7 @@ def main() -> int:
             # host clock then (same machine: local = true time). > 0 = estimate ahead (early bids); the drift
             # model runs --clock-drift-margin (50 ms) ahead on purpose.
             sent_err = collections.defaultdict(list)
+            bid_clock = {}  # card #149: the clock's state as the bid went out (src: where the estimate came from)
             for r in load_log(m.out / "bots" / m.us):
                 if r.get("kind") == "action" and r.get("name") == "bid":
                     d = r.get("data") or {}
@@ -1112,6 +1113,8 @@ def main() -> int:
                     if tm.get("sentMs") and tm.get("srvSentMs"):
                         rid = (d.get("Action") or {}).get("Round")
                         sent_err[rid].append(round(tm["srvSentMs"] - m.proxy.saw.h(tm["sentMs"])))
+                        if d.get("clock"):
+                            bid_clock[rid] = d["clock"]
             errs = [e for v in sent_err.values() for e in v]
             if errs:
                 metrics[f"saw_clock_err_p50_{tag}"] = sorted(errs)[len(errs) // 2]
@@ -1123,7 +1126,9 @@ def main() -> int:
                       f"{b['real_margin']}) {b.get('refused', 'ok')} {b.get('code', '')} clock_err {ce} | clock r{st.get('round')} "
                       f"model {st.get('model')} ppm {st.get('driftPpm')} pairs {st.get('pairs')} steps {st.get('steps')} "
                       f"jump {st.get('jump')} pending {st.get('pending')} anch {st.get('anch')} restarts {st.get('restarts')} "
-                      f"rtt {st.get('rtt')} off {st.get('offset')}")
+                      f"rtt {st.get('rtt')} off {st.get('offset')}"
+                      + (lambda k: f" | at send src {k.get('src')} anch {k.get('anch')} prov {k.get('prov')} sig {k.get('sig')} "
+                         f"model {k.get('model')}" if k else "")(bid_clock.get(b["round"])))
     if any(m.proxy.saw for m in matches):
         allb = [b for m in matches for b in m.proxy.saw_bids]
         metrics.update({f"saw_{k}": v for k, v in saw_stats(allb).items()})

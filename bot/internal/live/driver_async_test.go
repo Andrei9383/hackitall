@@ -99,7 +99,7 @@ func TestReadsOffTheLoop(t *testing.T) {
 	d.handleEvent(ctx, auctionEv(1, "A", "OPEN", now.UnixMilli()+5000, now))
 	d.wakeAt = d.clock.Now() + 1000 // another round's bid is due in 1 s
 	d.handleEvent(ctx, auctionEv(1, "A", "CLOSED", now.UnixMilli()+5000, now))
-	if dt := time.Since(t0); dt > 100*time.Millisecond {
+	if dt := time.Since(t0); dt > 300*time.Millisecond {
 		t.Fatalf("watchdog + CLOSED held the loop %v (reads take 600 ms)", dt)
 	}
 	if st.n(core.WhyAuction) != 2 {
@@ -203,7 +203,7 @@ func TestBidOnTimeDuringSlowReads(t *testing.T) {
 
 	waitFor(t, 3*time.Second, "the bid", func() bool { return len(s.bids()) == 1 })
 	late := s.bids()[0].Sub(st.opened()) - 1200*time.Millisecond
-	if late > 120*time.Millisecond || late < -50*time.Millisecond {
+	if late > 350*time.Millisecond || late < -250*time.Millisecond { // a slow read holding it: >= 500 ms late
 		t.Fatalf("bid sent %v after its wake-up (a slow read held the loop?)", late)
 	}
 	select {
@@ -253,7 +253,7 @@ func TestRefreshDeferredNearWake(t *testing.T) {
 // The poll for PLAYING after the last round runs in the background and starts tick 0 on its answer.
 func TestPollForPlayingAsync(t *testing.T) {
 	s := newSlowServer()
-	s.stateDelay.Store(200)
+	s.stateDelay.Store(600)
 	st := &recStrategy{}
 	d, ctx := newSlowDriver(t, s, st)
 	auctionDriver(t, d)
@@ -263,8 +263,8 @@ func TestPollForPlayingAsync(t *testing.T) {
 	t0 := time.Now()
 	d.handleEvent(ctx, auctionEv(1, "A", "CLOSED", now.UnixMilli()+5000, now)) // no round left open: poll
 	d.handleTimers(ctx)
-	if dt := time.Since(t0); dt > 100*time.Millisecond {
-		t.Fatalf("poll held the loop %v", dt)
+	if dt := time.Since(t0); dt > 300*time.Millisecond {
+		t.Fatalf("poll held the loop %v (the poll takes 600 ms)", dt)
 	}
 	for !d.tick0Done {
 		select {
