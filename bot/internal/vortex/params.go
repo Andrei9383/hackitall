@@ -108,6 +108,10 @@ type Params struct {
 	DespJitter      bool    `json:"despJitter"`      // neon: an all-in desperate bid is lowered by 1..19 so clones do not tie
 	ClaimFree0      int     `json:"claimFree0"`      // one-store fix: with 0 stores and <= this many other stores left, claim unbid rounds at the base
 	CashGuard       bool    `json:"cashGuard"`       // auction cash <= starting cash - our closed wins' prices (a stale balance cannot overspend)
+
+	// ---- Card #175 forensics fixes (all off by default) ----
+	LiveOwnProb    float64 `json:"liveOwnProb"`    // >0: a store still to come is owned with prob min(1, this x rivals' free slots / stores to come)
+	DeadBrokeRival float64 `json:"deadBrokeRival"` // >0: in the auction, a rival with cash < this x cheapest supplier price is dead: its stores are not rivals
 }
 
 // DefaultParams returns Vortex's mathematically derived baseline parameters.
@@ -247,6 +251,7 @@ func (p *Params) validate() error {
 		{"quietStdPartScale", p.QuietStdPartScale}, {"snipeRTTMult", p.SnipeRTTMult}, {"repWeight", p.RepWeight},
 		{"bufferTicks", p.BufferTicks}, {"avgSmooth", p.AvgSmooth}, {"priorAvgFrac", p.PriorAvgFrac},
 		{"roomDemandFrac", p.RoomDemandFrac}, {"anchorFloorFrac", p.AnchorFloorFrac}, {"firstLeadMs", float64(p.FirstLeadMs)},
+		{"liveOwnProb", p.LiveOwnProb}, {"deadBrokeRival", p.DeadBrokeRival},
 	}
 	for _, x := range nonneg {
 		if !(x.v >= 0) || math.IsInf(x.v, 0) {
