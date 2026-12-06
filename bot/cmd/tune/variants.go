@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"hackitall/bot/internal/core"
 )
 
 // Card #139: tune --variants. Play several spice parameter files as house "us" on the same held-out episodes (one
@@ -83,7 +85,7 @@ func runVariants(vs []variant, eps []*episode, ev *evaluator, info map[string]an
 	fmt.Printf("VARIANTS %s\n", b)
 	printVariants(labels, eps, outs)
 	for k, e := range eps {
-		ep := variantEp{Seed: e.seed, Room: e.room.Name, Map: e.m.Name, T: e.cfg.PlayingTicks}
+		ep := variantEp{Seed: e.seed, Room: e.room.Name, Map: e.m.Name, T: e.cfg.PlayingTicks, MedShare: medianShare(e.m)}
 		for i := range vs {
 			o := outs[i][k]
 			d := 0
@@ -94,6 +96,8 @@ func runVariants(vs []variant, eps []*episode, ev *evaluator, info map[string]an
 			ep.Rank = append(ep.Rank, o.rank)
 			ep.DNQ = append(ep.DNQ, d)
 			ep.Stores = append(ep.Stores, o.store)
+			ep.Shares = append(ep.Shares, o.shares)
+			ep.Paid = append(ep.Paid, o.paid)
 		}
 		b, _ := json.Marshal(ep)
 		fmt.Printf("VARIANT_EP %s\n", b)
@@ -111,6 +115,11 @@ type variantEp struct {
 	Rank   []int   `json:"rank"`
 	DNQ    []int   `json:"dnq"`
 	Stores []int   `json:"stores"` // stores held at the end
+	// Shares / Paid: per variant, the customer share and the auction price of each store held at the end;
+	// MedShare: the median customer share of the map's stores (a premium store: share well above it)
+	Shares   [][]int   `json:"shares"`
+	Paid     [][]int64 `json:"paid"`
+	MedShare int       `json:"medShare"`
 }
 
 // pairedTotal: the change of the total, (sum b - sum a) / sum a, and the half-width of its 95 % interval from the
@@ -293,4 +302,24 @@ func metricName(s string) string {
 		}
 		return '_'
 	}, s)
+}
+
+// medianShare: the median over the map's stores of population of its zones / stores of each zone (the sim's
+// StoreResult.Customers for every store, owned or not).
+func medianShare(m core.MapDef) int {
+	share := map[string]int{}
+	for _, z := range m.Zones {
+		for _, st := range z.Stores {
+			share[st] += z.Population / len(z.Stores)
+		}
+	}
+	v := make([]int, 0, len(m.Stores))
+	for _, st := range m.Stores {
+		v = append(v, share[st.Name])
+	}
+	if len(v) == 0 {
+		return 0
+	}
+	sort.Ints(v)
+	return v[len(v)/2]
 }

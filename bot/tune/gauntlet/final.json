@@ -1,0 +1,15 @@
+[
+{"name": "pb20/pb20", "trialfield": "trialfield-pb20", "ticks": [500], "weight": 1},
+{"name": "pb20/pb20-weak", "trialfield": "trialfield-pb20-weak", "ticks": [500], "weight": 1},
+{"name": "pb20/pb20-stress", "trialfield": "trialfield-pb20-stress", "ticks": [500], "weight": 1},
+{"name": "pb20/pb20-stress-weak", "trialfield": "trialfield-pb20-stress-weak", "ticks": [500], "weight": 1},
+{"name": "pb17/pb17", "trialfield": "trialfield-pb17", "ticks": [500], "weight": 1},
+{"name": "pb17/pb17-weak", "trialfield": "trialfield-pb17-weak", "ticks": [500], "weight": 1},
+{"name": "s40/g12", "trialfield": "trialfield-s40-g12", "ticks": [500], "weight": 1},
+{"name": "s40/g12-weak", "trialfield": "trialfield-s40-g12-weak", "ticks": [500], "weight": 1},
+{"name": "s40/g12-alive", "trialfield": "trialfield-s40-g12-alive", "ticks": [500], "weight": 1},
+{"name": "s40/g7", "trialfield": "trialfield-s40-g7", "ticks": [500], "weight": 1},
+{"name": "s40/g7-weak", "trialfield": "trialfield-s40-g7-weak", "ticks": [500], "weight": 1},
+{"name": "pb13/pb13", "trialfield": "trialfield-pb13", "ticks": [500], "weight": 1},
+{"name": "pb13/pb13-weak", "trialfield": "trialfield-pb13-weak", "ticks": [500], "weight": 1}
+]

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -143,7 +144,7 @@ func TestOneFinalsEpisodeAndAB(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range eps {
-		if outs[0][i] != outs[1][i] {
+		if !reflect.DeepEqual(outs[0][i], outs[1][i]) {
 			t.Fatalf("same parameters, same episode, different outcome: %+v %+v", outs[0][i], outs[1][i])
 		}
 	}
