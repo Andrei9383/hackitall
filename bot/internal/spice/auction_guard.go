@@ -47,6 +47,10 @@ type guard struct {
 
 	top1     map[int64]int64 // card #148: round -> our decisive bid while the top-1 gate was on (report only)
 	top1Last top1Eval        // card #148: the gate's last evaluation (report only)
+
+	conc     *concRoom       // card #159: the room's side of the concentrate gate (cache per auction call)
+	concBid  map[int64]int64 // card #159: round -> our decisive bid while the gate was on
+	concHeld bool            // card #159: we won a store through the rule (the next slot's reserve shrinks)
 }
 
 func (s *Spice) guardState() *guard {
@@ -767,6 +771,10 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 		}
 	}
 	sb := o.Set.StartingBalance
+	var ce concEval // card #159 (zero value with ConcFrac 0)
+	if s.p.ConcFrac > 0 {
+		ce = s.concGate(o, ix, v, st, piNow)
+	}
 	for i := range alts {
 		a := &alts[i]
 		a.price, a.w = minBid, 1
@@ -805,6 +813,9 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 				}
 			}
 			a.price = math.Max(minBid, topBid)
+		}
+		if ce.on() && a.pi >= ce.thr {
+			a.price = math.Max(a.price, ce.level) // card #159: a premium alternative costs what the room pays
 		}
 	}
 	k := maxStores(o) - v.holding
@@ -894,6 +905,20 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 		s.guardState().top1Last = e // report only (top1Amount)
 		if top1 = e.on(); top1 && applySlotCap && s.p.Top1Frac > frac {
 			frac = s.p.Top1Frac
+		}
+	}
+	avail = s.concSlot2(o, v, free, k, avail) // card #159 (d)
+	if s.p.ConcFrac > 0 && ce.prem {          // card #159
+		s.concMark(st, ce)
+		if ce.on() && k >= 2 && len(prices) > 0 {
+			eff := avail
+			if applySlotCap {
+				eff = math.Min(eff, frac*float64(free-int64(v.holding+k)*v.wc))
+			}
+			if a := s.concAvail(o, v, free, prices[0]); a > eff {
+				s.guardMark("conc_lift", st.ID)
+				avail, applySlotCap = a, false
+			}
 		}
 	}
 	if applySlotCap {

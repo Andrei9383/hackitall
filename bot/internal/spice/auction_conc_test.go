@@ -1,0 +1,215 @@
+package spice
+
+import (
+	"testing"
+
+	"hackitall/bot/internal/core"
+)
+
+// Card #159 (auction_conc.go): concentrate on a premium store, on hand-built sales. crowd(saleWorld(x)): us + six
+// rivals with 100k and two free slots, ten stores; stores 1 (A+B) and 2 (B+C) are the two-zone premium stores
+// (v2Pi >= 1.6 x the median), the others one-zone.
+
+func concNew(t *testing.T, extra string) *Spice {
+	t.Helper()
+	p := "{" + domOff + `, "concFrac": 0.92`
+	if extra != "" {
+		p += ", " + extra
+	}
+	return mustNew(t, p+"}")
+}
+
+func TestConcParams(t *testing.T) {
+	p := DefaultParams()
+	if p.ConcFrac != 0 {
+		t.Fatalf("card #159 ships off: concFrac %v", p.ConcFrac)
+	}
+	if p.ConcPremMult != 1.6 || p.ConcTopFrac != 0.75 || p.ConcRichFrac != 0.7 || p.ConcRichPer != 1 ||
+		p.ConcHeatFrac != 0.65 || p.ConcHeatN != 1 || p.ConcWindow != 3 || p.ConcFloorQ != 0.5 ||
+		p.ConcReserveWC != 1 || p.ConcLeftMax != 0.05 {
+		t.Fatalf("on-values: %+v", p)
+	}
+	if on := parseFile(t, "../../params/c159-on.json"); on.ConcFrac != 0.92 {
+		t.Fatalf("c159-on.json: concFrac %v", on.ConcFrac)
+	}
+	for _, bad := range []string{`{"concFrac": -0.1}`, `{"concFrac": 1.2}`, `{"concTopFrac": 2}`, `{"concRichFrac": -1}`,
+		`{"concHeatFrac": 1.5}`, `{"concHeatN": -1}`, `{"concWindow": 0}`, `{"concFloorQ": 2}`, `{"concReserveWC": -1}`,
+		`{"concLeftMax": 1.5}`, `{"concPremMult": -1}`, `{"concRichPer": -1}`} {
+		if _, err := ParseParams([]byte(bad)); err == nil {
+			t.Errorf("%s must be refused", bad)
+		}
+	}
+}
+
+func concEvalOf(s *Spice, o *core.Obs, store int64) concEval {
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	st := ix.store[store]
+	return s.concGate(o, ix, &v, st, s.v2Pi(ix, &v, st))
+}
+
+func TestConcGate(t *testing.T) {
+	s := concNew(t, "")
+	o := crowd(saleWorld(1))
+	e := concEvalOf(s, o, 1)
+	if !e.prem || e.k != 2 || e.rich != 6 || !e.scarce || e.heat || e.on() {
+		t.Fatalf("no premium store closed yet: premium, scarce (6 rich rivals, 2 premium stores), cold: %+v", e)
+	}
+	if e := concEvalOf(s, o, 3); e.prem {
+		t.Fatalf("a one-zone store is not premium: %+v", e)
+	}
+
+	// The other premium store went to r1 at 85k: hot, one premium store left against five rich rivals.
+	sold(o, 2, "r1", 85_000)
+	e = concEvalOf(s, o, 1)
+	if !e.on() || e.k != 1 || e.rich != 5 || e.hot != 1 || e.seen != 1 || e.level != 85_000 {
+		t.Fatalf("hot premium close, scarce: on, level 85k: %+v", e)
+	}
+	// Cheap closes of one-zone stores are not premium closes.
+	sold(o, 9, "r2", 1_000)
+	if e := concEvalOf(s, o, 1); !e.on() || e.seen != 1 {
+		t.Fatalf("one-zone closes are not in the window: %+v", e)
+	}
+
+	// The same premium close at 40k: cold.
+	o = crowd(saleWorld(1))
+	sold(o, 2, "r1", 40_000)
+	if e := concEvalOf(s, o, 1); e.heat || e.on() || e.seen != 1 || e.hot != 0 {
+		t.Fatalf("premium close at 0.40 x the starting cash: cold: %+v", e)
+	}
+	// Our own win is not heat.
+	o = crowd(saleWorld(1))
+	sold(o, 2, "us", 85_000)
+	if e := concEvalOf(s, o, 1); e.on() {
+		t.Fatalf("holding a store: the rule does not act: %+v", e)
+	}
+
+	// Rich rivals scarce: everyone but r1 under 0.7 x the starting cash.
+	o = crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	for _, n := range []string{"r2", "r3", "r4", "r5", "r6"} {
+		team(o, n).Balance = 69_000
+	}
+	if e := concEvalOf(s, o, 1); e.scarce || e.on() || e.rich != 0 {
+		t.Fatalf("no rich rival with a free slot: a split bid can win, off: %+v", e)
+	}
+	team(o, "r2").Balance = 70_000
+	if e := concEvalOf(s, o, 1); !e.scarce || !e.on() {
+		t.Fatalf("one rich rival, one premium store left: on: %+v", e)
+	}
+	team(o, "r2").Stores = 2
+	if e := concEvalOf(s, o, 1); e.scarce {
+		t.Fatalf("a full rival does not count: %+v", e)
+	}
+
+	// concHeatN 0: scarcity alone.
+	if e := concEvalOf(concNew(t, `"concHeatN": 0`), crowd(saleWorld(1)), 1); !e.on() || e.level != 0 {
+		t.Fatalf("concHeatN 0: on before any close, no level: %+v", e)
+	}
+	// Off: the zero value.
+	if e := concEvalOf(mustNew(t, "{"+domOff+"}"), o, 1); e.prem || e.on() {
+		t.Fatalf("concFrac 0: off: %+v", e)
+	}
+}
+
+// The window keeps the newest ConcWindow premium closes; concTopFrac keeps the rule off weak premium stores.
+func TestConcWindowAndTop(t *testing.T) {
+	// Every two-zone store and store 3 premium (premium multiple 1).
+	s := concNew(t, `"concPremMult": 1, "concWindow": 1`)
+	o := crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	sold(o, 3, "r2", 30_000) // newest premium close: cold
+	if e := concEvalOf(s, o, 1); e.heat || e.seen != 1 {
+		t.Fatalf("window 1: only the newest (cold) premium close: %+v", e)
+	}
+	if e := concEvalOf(concNew(t, `"concPremMult": 1, "concWindow": 2`), o, 1); !e.heat || e.seen != 2 || e.hot != 1 {
+		t.Fatalf("window 2: the hot close is in: %+v", e)
+	}
+	// concTopFrac 1: only the best unsold store qualifies.
+	s = concNew(t, `"concPremMult": 1, "concTopFrac": 1`)
+	o = crowd(saleWorld(4))
+	if e := concEvalOf(s, o, 4); e.prem {
+		t.Fatalf("store 4 is not the best unsold store: %+v", e)
+	}
+	if e := concEvalOf(s, o, 1); !e.prem {
+		t.Fatalf("store 1 is the best unsold store: %+v", e)
+	}
+}
+
+// With the gate on, v2Worth's cash for the premium store rises from the split cap to free - wc - min(cheapest
+// alternative, 5k), at most 0.92 x free; off, it is the base's.
+func TestConcLiftsAvail(t *testing.T) {
+	o := crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	base := mustNew(t, "{"+domOff+"}")
+	on := concNew(t, "")
+	ix := newIndex(o)
+	vb := base.auctionView(o, ix)
+	vo := on.auctionView(o, ix)
+	st := ix.store[1]
+	_, ab := base.v2Worth(o, ix, &vb, st)
+	wo, ao := on.v2Worth(o, ix, &vo, st)
+	free := float64(o.Balance)
+	if ao <= ab || ao > 0.92*free+1e-9 || ao > free-float64(vo.wc)+1e-9 {
+		t.Fatalf("avail base %.0f, on %.0f (wc %d, free %.0f)", ab, ao, vo.wc, free)
+	}
+	if ab > 0.5*(free-2*float64(vb.wc))+1e-9 {
+		t.Fatalf("base: the split cap binds: %.0f", ab)
+	}
+	if on.rep["aguard_conc_lift"] != 1 || on.rep["aguard_conc_on"] != 1 {
+		t.Fatalf("report: %v", on.rep)
+	}
+	if wo <= 0 {
+		t.Fatalf("worth %.0f", wo)
+	}
+	// A one-zone store: untouched.
+	_, a3b := base.v2Worth(o, ix, &vb, ix.store[3])
+	_, a3o := on.v2Worth(o, ix, &vo, ix.store[3])
+	if a3b != a3o {
+		t.Fatalf("store 3: avail %.0f vs %.0f", a3b, a3o)
+	}
+}
+
+func TestConcAmountFloor(t *testing.T) {
+	o := crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	s := concNew(t, "")
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	r := &o.Open[0]
+	if got := s.concAmount(o, ix, &v, r, 200_000, 10_000); got != 85_001 {
+		t.Fatalf("floor at the level + 1: %d", got)
+	}
+	if got := s.concAmount(o, ix, &v, r, 50_000, 10_000); got != 50_000 {
+		t.Fatalf("floor within the cap: %d", got)
+	}
+	if got := s.concAmount(o, ix, &v, r, 200_000, 90_000); got != 90_000 {
+		t.Fatalf("a higher amount stays: %d", got)
+	}
+	off := mustNew(t, "{"+domOff+"}")
+	vo := off.auctionView(o, ix)
+	if got := off.concAmount(o, ix, &vo, r, 200_000, 10_000); got != 10_000 {
+		t.Fatalf("off: %d", got)
+	}
+}
+
+// End to end: in the snipe window, the decisive bid on the premium store beats the room's clearing level with the
+// rule on and stays at the split cap without it.
+func TestConcAuctionBid(t *testing.T) {
+	bidOf := func(s *Spice) int64 {
+		o := crowd(saleWorld(1))
+		sold(o, 2, "r1", 85_000)
+		o.NowMs = o.Open[0].EndsAtMs - 150
+		acts, _ := s.auction(o, newIndex(o))
+		for _, a := range acts {
+			if a.Kind == core.Bid {
+				return a.Amount
+			}
+		}
+		return 0
+	}
+	on, off := bidOf(concNew(t, "")), bidOf(mustNew(t, "{"+domOff+"}"))
+	if on <= 85_000 || off >= 85_000 {
+		t.Fatalf("decisive bid on %d, off %d", on, off)
+	}
+}
