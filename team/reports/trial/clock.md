@@ -251,8 +251,54 @@ that now land at a Date upper bound, plus the Date floor in the first rounds.
 **DNQ path**: at a 1,100 ms lead no bid is late in any scenario except forward steps (6 of 360, as #137); an
 unobservable forward step of more than the lead after the last Date header is the only way left.
 
-**Real engine** (`rehearse.py --clock-saw`, old = main 4eebb64 vs new = ccfeacd, 0.045:30 and a 1.15 s-step
-variant 0.0383:30, seeds 1-3): sim#9350-9361, results on card #149.
+**Real engine** (`rehearse.py --clock-saw 0.045:30 --faults none`, 6 seeds x 2 matches; new = card/149 60f5115
+(bot code = the final commit's), main = b4f4467; sim#9415-9426):
+
+| | #149 | main |
+|---|---|---|
+| sealed bids late on the host clock | 0 / 36 | 0 / 41 |
+| ROUND_EXPIRED seen (all on time for the host: the real engine closed first, emulation artifacts) | 4 | 7 |
+| stores won / DNQ | 24 / 24, 0 DNQ | 24 / 24, 0 DNQ |
+| landing lead (ms before endsAt, host clock), median: rounds without a step | 482 (n 24) | 482 (n 25) |
+| ... step caught at the round's opening | 431 (n 11) | 462 (n 15) |
+| ... step inside the round (before the bid) | 1121 (n 1) | 518 (n 1) |
+| bids landing inside 250 ms (after the last broadcast poll) | 4 / 36 | 4 / 41 |
+| paired net worth, 2 matches per seed (t interval) | +15.1k [-1.1k, +31.2k] | |
+
+The landing in this rehearsal is ~480 ms, not ~230, in both arms: the proxy adds ~100 ms of round trip (the hidden
+snipe lead grows with it). No shift in rounds without a step: medians equal. Seed 2 has 4 bids in such rounds with a
+350-550 ms clock error (main: <= 166): checked with the clock's state logged at each bid (below). Steady control
+(`--clock-saw 0:30`, 3 seeds x 2 matches, sim#9427-9437): model off, 0 restarts, 0 late (0/15 vs 0/13), no
+ROUND_EXPIRED, 12/12 stores both, clock error -8 vs -6 ms, landing median 207 vs 205, inside 250 ms 13/15 vs 11/13;
+net worth -16.6k [-46.8k, +13.5k]. Neither net worth difference is a signal: the two matches of one bot in one run
+differ by 10.8k (median, max 27k), and on a steady clock the clock path is the old one (the 3137 ms watchdog
+changes the request timing, so the matches diverge). 1.15 s steps (0.0383:30, seed 1, sim#9351 vs 9353): 0 late in both.
+
+In simulation (`TestClockScenarios`, 12 seeds x 30 rounds, scrim clock) the shift is only where it should be:
+rounds without a step 237 vs 232 ms (97 % vs 100 % inside 250 ms), after a step caught at the opening 233 vs 226,
+step inside the round 782 vs 402 (the Date upper bound instead of line - known step: `--clock-revert step-known`
+gives back 402, and the late bids of rows 2-3), rounds 0-2 772 vs 624 (the Date floor while unsteady:
+`--clock-revert unsteady-floor`).
+
+DIAG149
+
+**Tests that could flake** (scout: internal/live failed once under load in #139's run, not reproduced): every
+internal/live test with a wall-clock limit now has >= 200 ms of slack (the simulated delays are larger, so the
+blocking each test guards against still fails it): TestSuppliersAsync (60 -> 200 ms, delay 150 -> 400),
+TestTwoPhaseDispatch (250 -> 400, writes 60 -> 100 ms), TestTick0Parallel / TestRefreshParallelStartup (4 round trips
+of 100 ms), TestBidOnTimeDuringSlowReads (-50..120 -> -250..350 ms; a held loop is >= 500 ms late),
+TestPollForPlayingAsync and the watchdog test (100 -> 300 ms, reads 600 ms), TestFastTick0SignsBeforeReads (100 ->
+250, 250 -> 350 ms). Not reproduced before or after: 30 runs under 12 busy loops on 8 cores, 3 runs at GOMAXPROCS=1,
+2 runs with -race, 4000 runs of the Date-phase tests: all pass. (The 10-minute timeout of one local -count=5 -cpu
+1,2,8 run was the run's length next to a busy-loop job: 3 runs at GOMAXPROCS=1 take 148 s; no test hangs.)
+
+**no_blind_queue** (the rehearsal's only failing gate, every run): not clock-related and not #149's. It fails the
+same with no clock proxy (sim#9066/9067, #137's bots), on a steady clock (9075), on main 4eebb64 (9352/9353) and
+b4f4467 (9416-9426), and on 43bcb49, which predates #104's tick-0 book (card #117: 6/6). The offending contracts are
+signed at tick 3-4, not at tick 0: e.g. sim#9415 "contract 96 (Juniper Supply Cooperative, submitted tick 3) still
+QUEUED at tick 5 after 1 strategy calls that saw it queued, no cancel tried"; the gate expects every contract the bot
+saw queued at a tick call to be cancelled or filled by then (rehearse.py line 24). Card #117 has it (spice keeps
+queued contracts on purpose).
 
 ## 7. Runbook paragraph for S8
 
