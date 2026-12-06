@@ -51,9 +51,15 @@ type guard struct {
 	conc     *concRoom       // card #159: the room's side of the concentrate gate (cache per auction call)
 	concBid  map[int64]int64 // card #159: round -> our decisive bid while the gate was on
 	concHeld bool            // card #159: we won a store through the rule (the next slot's reserve shrinks)
-	concInit bool            // card #159: concObserve has seen the auction once
-	concLate bool            // card #159: ... and it was already under way (a restart)
-	concJit  map[int64]int64 // card #159: the floor's random increment per round
+
+	partnerBid  map[int64]int64   // card #166: round -> our cheap-partner bid
+	partnerHeld bool              // card #166: we won a store through the cheap-partner rule
+	shadeDone   map[int64]bool    // card #166: closed rounds digested for the shading history
+	shadeQ      map[int64]float64 // card #166: store -> expected customers while its round was open
+	shadeHist   []shadeObs        // card #166: rivals' price per expected customer, oldest first
+	concInit    bool              // card #159: concObserve has seen the auction once
+	concLate    bool              // card #159: ... and it was already under way (a restart)
+	concJit     map[int64]int64   // card #159: the floor's random increment per round
 
 	harv *harvState // card #168 (auction_harvest.go)
 }
@@ -840,7 +846,14 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 	if omega < 0.35 {
 		omega = 0.35
 	}
-	refRank := int(math.Ceil(float64(k) * math.Max(1.0, 1.0/omega)))
+	kRef := k
+	if k == 1 && s.p.ConcFrac > 0 && ce.on() && s.partnerSlot2(o, ix, v) {
+		// card #166: slot 2 after the partner is the premium plan's slot 1: the reference alternative is the one of
+		// two slots at the lowest win rate (the partner's cheap win raised omega, and k = 1 halved the rank: worth
+		// 60-76k against premium stores clearing at 80k, pb20 game 16).
+		kRef, omega = 2, 0.35
+	}
+	refRank := int(math.Ceil(float64(kRef) * math.Max(1.0, 1.0/omega)))
 	if refRank < k {
 		refRank = k
 	}
@@ -926,6 +939,11 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 			if a := s.concAvail(o, v, free, prices[0]); a > eff {
 				s.guardMark("conc_lift", st.ID)
 				avail, applySlotCap = a, false
+			}
+		} else if ce.on() && k == 1 && s.partnerSlot2(o, ix, v) { // card #166: slot 2 after the cheap partner
+			if a := s.partnerAvail(v, free); a > avail {
+				s.guardMark("conc_lift2", st.ID)
+				avail = a
 			}
 		}
 	}
