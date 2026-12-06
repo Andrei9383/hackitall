@@ -184,7 +184,7 @@ var s40Lineups = map[string][]S40Seat{
 	"g7": {
 		{"Nutmeg House", "trial-andrei"}, {"Clove House", "trial-andrei"}, {"Ioan 1", "trial-teamd-r"},
 		{"Stefan 1", "trial-moto2-s2"}, {"Byte M3 Pro", "gta67-v4"}, {"Sumac House", "ra7van-scrim"},
-		{"Andreea", "trial-andrei"}, {"Fennel House", "ra7van-trial"}, {"Ioan 2", "trial-teamd-r"},
+		{"Andreea (Andrei era ocupat)", "trial-andrei"}, {"Fennel House", "ra7van-trial"}, {"Ioan 2", "trial-teamd-r"},
 		{"Anise House", "trial-andrei-s2"}, {"Octabot", "ra7van-scrim"}, {"Rival Leader", "faulty-timeout"},
 		{"Moto1", "trial-moto1"}, {"Cardamom House", "bargain"}, {"Mace House", "trial-andrei-s2"},
 		{"Sniper", "trial-ph-weak-r"}, {"Echipa 13", "trial-ph-weak-r"}, {"Q Jumper", "trial-ph-weak-r"},
