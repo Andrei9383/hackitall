@@ -592,10 +592,115 @@ rehearsal. With tonight's queue, plan about 3h15m from submit to the validation 
 - The search space has `domRatioLo` (1.1-2.0) and `ladderFitFloor`; not `domFirstLeadMs`, `domLeadRatio` or
   `ladderMinSph`.
 
-**Validation** (step 4) uses `base=tune/gauntlet/base-sunday-g.json` (the merge set), fresh seeds, all 35 rooms at
-T=400/500/600, the same acceptance rule.
+### 4.1 Results (tune#9079-9083; validated 03:25-03:45)
 
-PENDING_TUNE
+All five searches stopped at their 2h30m limit after 17-23 generations; each beat its base on its own 280
+held-out episodes (objective +0.036 / +0.107 / +0.070 / +0.054 / +0.064 for 9079-9083). `tuned/t<run>.json` holds
+only the 21 searched dimensions (an overlay on the defaults, so main's gates `domLeadRatio 3` and `ladderMinSph
+1.75` stay); `tmed.json` is their per-dimension median.
+
+| tuned dimension (box) | main | t9079 | t9080 | t9081 | t9082 | t9083 | tmed |
+|---|---|---|---|---|---|---|---|
+| `firstStoreBudgetFrac` (0.42-0.62) | 0.5 | 0.56 | 0.601 | 0.59 | 0.559 | 0.54 | 0.56 |
+| `auctionHorizon` (45-110) | 70 | 77 | 63 | 91 | 72 | 82 | 77 |
+| `sealedBidSigma` (0.18-0.45) | 0.3 | 0.217 | 0.442 | 0.252 | 0.292 | 0.302 | 0.292 |
+| `winProbPrior` (0.35-0.65) | 0.5 | 0.429 | 0.457 | 0.489 | 0.594 | 0.559 | 0.489 |
+| `valueRealization` (0.6-1) | 0.8 | 0.741 | 0.689 | 0.893 | 0.65 | 0.762 | 0.741 |
+| `workingCapitalTicks` (2-4) | 3 | 2 | 2 | 2 | 2 | 2 | 2 |
+| `guardWantTol` (0-0.2) | 0.1 | 0.179 | 0.195 | 0.152 | 0.0553 | 0.108 | 0.152 |
+| `slotEndRounds` (3-8) | 5 | 6 | 6 | 4 | 4 | 6 | 6 |
+| `ladderFitFloor` (0-0.25) | 0.1 | 0 | 0.101 | 0.0856 | 0.213 | 0.127 | 0.101 |
+| `topLiftFrac` (0-0.85) | 0 | 0.0692 | 0.131 | 0.0028 | 0.0896 | 0.0359 | 0.0692 |
+| `domLiftMax` (0.75-0.98) | 0.95 | 0.96 | 0.966 | 0.956 | 0.956 | 0.933 | 0.956 |
+| `domRatioLo` (1.1-2) | 1.25 | 1.15 | 1.22 | 1.14 | 1.24 | 1.16 | 1.16 |
+| `domKeepRatio` (2-5) | 3 | 3.77 | 3.78 | 2 | 2.28 | 3 | 3 |
+| `repWeight` (0.5-2) | 1 | 1.17 | 1.45 | 1.07 | 1.67 | 1.27 | 1.27 |
+| `repHorizonCap` (100-350) | 200 | 287 | 221 | 289 | 331 | 340 | 289 |
+| `repHorizonGame` (0.25-0.75) | 0.5 | 0.75 | 0.467 | 0.549 | 0.335 | 0.591 | 0.549 |
+| `maxUndercut` (0.05-0.3) | 0.15 | 0.148 | 0.228 | 0.24 | 0.102 | 0.15 | 0.15 |
+| `minMargin` (0-0.15) | 0.05 | 0.0245 | 0.0078 | 0.0484 | 0.0058 | 0.0826 | 0.0245 |
+| `bufferTicks` (0.5-2) | 1 | 0.504 | 0.505 | 1.14 | 0.661 | 0.964 | 0.661 |
+| `supplyMargin` (0-0.15) | 0.05 | 0.0111 | 0.0419 | 0.0198 | 0.13 | 0.0362 | 0.0362 |
+| `tick0Premium` (0-5) | 3 | 0 | 4 | 4 | 5 | 5 | 4 |
+
+Every search moved `firstStoreBudgetFrac` up (0.54-0.60), `workingCapitalTicks` to 2 (the box edge),
+`domRatioLo` down (1.14-1.24) and `repHorizonCap` up (221-340); `topLiftFrac` (0 = off in main) came back small
+and positive everywhere.
+
+**Validation** (tune#9583-9592): scratch @152ec14 = main 785036b's `bot/` + the harness, base = main's defaults
+(`params/default.json`), fresh seeds 1397xx, all 35 rooms, T=500 x 6 seeds, T=400 and T=600 x 2:
+
+
+| candidate | T=400 ALL (n=280) | T=500 ALL (n=840) | T=600 ALL (n=280) | T=500 ALL-x | T=500 room losses | verdict |
+|---|---|---|---|---|---|---|
+| t9079 | +2.35 [+0.32, +4.39] **win** | +2.61 [+1.46, +3.77] **win** | +2.79 [+0.94, +4.65] **win** | +2.97 [+1.70, +4.25] **win** | f40/rusher | reject |
+| t9080 | +1.74 [-0.36, +3.83] | +4.20 [+2.95, +5.44] **win** | +2.40 [+0.53, +4.26] **win** | +4.70 [+3.32, +6.07] **win** | - | ACCEPT |
+| t9081 | +1.93 [-0.16, +4.02] | +3.06 [+1.89, +4.24] **win** | +4.09 [+2.16, +6.02] **win** | +3.36 [+2.07, +4.66] **win** | v2/sunday-sniper | reject |
+| t9082 | +0.00 [-1.78, +1.78] | +1.60 [+0.50, +2.71] **win** | +1.48 [-0.41, +3.36] | +1.91 [+0.70, +3.13] **win** | tf/sunday-triallike | reject |
+| t9083 | +1.89 [+0.41, +3.38] **win** | +2.60 [+1.70, +3.49] **win** | +1.69 [-0.05, +3.42] | +2.85 [+1.86, +3.84] **win** | f40/adversarial, v2/sunday-sniper | reject |
+| tmed | +2.92 [+1.11, +4.72] **win** | +3.23 [+2.15, +4.32] **win** | +3.20 [+1.28, +5.12] **win** | +3.61 [+2.41, +4.81] **win** | v2/sunday-sniper | reject |
+
+**t9080 is the only candidate that passes**: +4.20 % [+2.95, +5.44] at T=500, ALL-x +4.70*, no room loss at any T,
+DNQ 0, mean rank 1.51 -> 1.31, games ending with one store 9 -> 10 of 840. The others gain +1.6 to +3.2 % but each
+loses one or two rooms (mostly `v2/sunday-sniper`). Picking the best of six on the same seeds favours luck, so t9080
+was **repeated on fresh seeds** (tune#9639-9644, 139741-6): +4.08 % [+2.75, +5.41], ALL-x +4.83*; T=200
+(regression check, tune#9645-9646): +2.85 %*, no room loss; network stress (skew 700 ms, jitter 30,
+tune#9647-9648): +5.96 %*, no room loss. Pooled (12 seeds, n=1680):
+
+| group (T=500, validation + repeat, 12 seeds) | n | t9080 | tmed |
+|---|---|---|---|
+| ALL | 1680 | +4.14 [+3.23, +5.05] **win** | +3.70 [+2.89, +4.51] **win** |
+| ALL-x | 1584 | +4.77 [+3.78, +5.75] **win** | +4.17 [+3.28, +5.06] **win** |
+| f40 | 384 | +0.72 [-1.02, +2.46] | +0.28 [-1.25, +1.81] |
+| mixed | 240 | +1.73 [-0.52, +3.98] | +2.58 [+0.64, +4.53] **win** |
+| strong | 240 | +2.85 [+1.39, +4.30] **win** | +2.38 [+0.98, +3.78] **win** |
+| shark | 48 | +6.12 [-0.76, +12.99] | +1.33 [-4.43, +7.08] |
+| covaliu | 96 | +2.89 [-0.34, +6.12] | -1.30 [-4.03, +1.43] |
+| adversarial | 48 | -4.31 [-7.53, -1.09] **LOSS** | -2.80 [-5.41, -0.19] **LOSS** |
+| gta67 | 48 | -2.95 [-6.97, +1.06] | -3.60 [-7.53, +0.33] |
+| rusher | 96 | -0.35 [-2.85, +2.14] | +0.13 [-2.69, +2.96] |
+| ra7van | 96 | +2.18 [-0.93, +5.28] | +2.98 [+0.36, +5.61] **win** |
+| lik | 240 | +1.47 [-0.06, +3.00] | +0.59 [-0.92, +2.10] |
+| div | 96 | +9.62 [+2.57, +16.67] **win** | +9.78 [+3.87, +15.69] **win** |
+| finals40 | 48 | +7.95 [-0.94, +16.83] | +9.80 [+0.55, +19.05] **win** |
+| likely | 48 | +10.91 [+0.30, +21.52] **win** | +9.77 [+1.89, +17.64] **win** |
+| tf | 336 | +5.78 [+4.07, +7.50] **win** | +6.76 [+5.29, +8.24] **win** |
+| g2 | 48 | +13.35 [+7.92, +18.79] **win** | +12.02 [+6.79, +17.25] **win** |
+| g2-bench | 48 | +10.02 [+5.74, +14.29] **win** | +9.96 [+5.66, +14.27] **win** |
+| g3 | 48 | +4.56 [+0.83, +8.29] **win** | +5.09 [+2.62, +7.56] **win** |
+| g3-bench | 48 | +10.70 [+6.45, +14.95] **win** | +11.50 [+8.09, +14.91] **win** |
+| sunday-trial | 48 | +3.49 [-1.04, +8.01] | +6.52 [+2.84, +10.20] **win** |
+| sunday-finals40 | 48 | -3.80 [-8.68, +1.09] | +0.41 [-3.15, +3.97] |
+| sunday-triallike | 48 | +1.81 [-1.45, +5.07] | +1.40 [-2.08, +4.88] |
+| trial | 96 | +10.08 [+5.98, +14.18] **win** | +8.92 [+4.23, +13.61] **win** |
+| tlike | 96 | +2.71 [-0.52, +5.94] | +2.63 [-0.06, +5.32] |
+| m3 | 96 | -1.58 [-3.63, +0.47] | -0.56 [-1.30, +0.19] |
+| s1 | 48 | +11.34 [+4.60, +18.08] **win** | +6.13 [+0.17, +12.09] **win** |
+| t24 | 48 | +11.34 [+4.60, +18.08] **win** | +6.13 [+0.17, +12.09] **win** |
+| s2 | 48 | +5.77 [+0.79, +10.76] **win** | +4.15 [-0.19, +8.50] |
+| t26 | 48 | +5.77 [+0.79, +10.76] **win** | +4.15 [-0.19, +8.50] |
+| v2 | 240 | +8.83 [+5.43, +12.23] **win** | +6.89 [+3.72, +10.05] **win** |
+| scrim-t24 | 48 | +17.03 [+7.35, +26.70] **win** | +16.92 [+7.26, +26.58] **win** |
+| scrim-t26 | 48 | +6.79 [-0.41, +13.98] | +2.04 [-2.72, +6.80] |
+| sunday | 48 | +6.60 [+1.05, +12.16] **win** | +5.46 [+0.04, +10.89] **win** |
+| sunday-sniper | 48 | +3.26 [-0.32, +6.84] | +1.05 [-3.65, +5.76] |
+| sunday-scrim | 48 | +7.97 [-0.33, +16.27] | +6.38 [-0.39, +13.16] |
+
+**The adversarial room.** The repeat flagged `f40/adversarial` (kamikaze, blitz, pebble, cornerer, unpriced):
+pooled -4.31 % [-7.53, -1.09] over 48 games, though we still rank first there (1.10 -> 1.06). An ablation on that
+room alone (tune#9650-9653, n=280) put it on the five pricing dimensions (`repWeight`, `repHorizonCap`,
+`repHorizonGame`, `maxUndercut`, `minMargin`): t9080 -2.82 %*, pricing reset to main -0.65 +- 1.63, auction
+reset -1.87 %*, rules reset -2.70 %*, supply reset -3.43 %*. A third sample did not repeat it (tune#9660-9663,
+n=280: t9080 -0.40 +- 1.91; tune#9654-9659 on the 35 rooms: adversarial +0.52), so it is real but smaller and
+map-dependent: about -1.5 % pooled. `t9080-mm` (t9080 with main's `minMargin` and `maxUndercut`) and
+`t9080-noprice` lose part of the gain (+2.97 % and +2.69 % vs t9080's +3.39 % on the same seeds, tune#9654-9659)
+and lose `lik/mixed` (-6.8 / -7.4 %*), so t9080 stays the candidate; the note stays.
+
+**Fields never in training** (#152's Sunday40 / pb13 trialfield rooms, tune#9593-9594, n=280): t9080 +2.57 %
+[+0.90, +4.24], no room loss; the merge set itself (main vs `premerge.json` = main before #131 and #147) is only
++1.5 % there, not significant.
+
+PENDING_FINAL
 
 ## 5. #137 (live clock drift/steps): what the sim can and cannot say
 
