@@ -28,6 +28,9 @@ Option (`top1CheapN` > 0, default 0; added after the first results, section 3): 
 that many closed rounds of an acceptable store (expected customers when last open >= `top1AccFrac` x those of the
 third-best unsold store) that went unsold or sold within what a top store won at the floor leaves for slot 2
 (free - 2 wc - 0.72 x the starting cash). The count is reported (`top1_on_cheap`) even when it does not gate.
+Option (`top1MinG` > 0, default 0; added after the first results): condition 2 also needs at least that many
+guaranteed leftovers (v2Worth's g = stores left - 1 - the rivals' free slots: stores that go unsold even if every
+rival fills both slots), i.e. a room too small to buy every second store.
 
 then v2Worth's slot-cap share for that store rises from `firstStoreBudgetFrac` 0.50 (or #131's lift, if larger)
 to `top1Frac` (0.835), and the decisive bid is at least min(cap, `top1FloorFrac` (0.72) x the starting cash).
@@ -43,7 +46,9 @@ Safety, by construction:
 - Never with a store held or a round led (`TestTop1NeverWithStoreHeld`), never with three or more slots, never in
   the desperate path; bidCap's endgame and cash limits (richest rival + 1, MaxBid, free cash) still apply.
 - Report keys (on only): `aguard_top1_{top,standout,afford,heat,on,floor}` (stores / rounds where each held),
-  `top1_cost2_ratio` (lowest slot-2 cost / budget seen), `top1_won/top1_paid/top1_lost/top1_lost_price/top1_bid`.
+  `top1_cost2_ratio` (lowest slot-2 cost / budget seen), `top1_won/top1_paid/top1_lost/top1_lost_price/top1_bid`,
+  and the sale's state when the rule bids: `top1_on_{left,g,nacc,closed,cheap}`. Simulation only: the live driver
+  does not log the strategy's report, so between rounds the switch is judged from the auction log (section 5).
 
 ## 2. Gate statistics per room
 
@@ -94,6 +99,7 @@ ladderFitScope 1`, card #147, merging next) on main with #131. Variants (`bot/pa
 | `c148-s100.json` | + top1Slot2Frac 1 | slot-2 test off in practice (standout + heat only): **the recommended switch** |
 | `c148-obs1.json` / `c148-obs2.json` | + top1Slot2Frac 1, top1CheapN 1 / 2 | slot-2 test by what the sale showed (>= 1 / 2 cheap acceptable stores) instead of the ladder's prediction |
 | `c148-soft.json` | top1Frac 0.65, top1Slot2Frac 1 | softer share (cap ~55.7k at 100k cash: ~30k left for slot 2; lab note #467) |
+| `c148-g1.json` / `c148-g2.json` | + top1Slot2Frac 1, top1MinG 1 / 2 | slot-2 test by the room's size (>= 1 / 2 guaranteed leftovers) |
 | `c148-nogate.json` | + top1Slot2Frac 1, top1HeatK 0, top1HeatCash 0 | standout only (no heat gate) |
 | `c148-on-noi18.json` | top1Frac 0.835, no I18 overlay | for a base without I18 |
 
