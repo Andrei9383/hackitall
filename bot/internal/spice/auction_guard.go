@@ -48,9 +48,10 @@ type guard struct {
 	top1     map[int64]int64 // card #148: round -> our decisive bid while the top-1 gate was on (report only)
 	top1Last top1Eval        // card #148: the gate's last evaluation (report only)
 
-	conc        *concRoom         // card #159: the room's side of the concentrate gate (cache per auction call)
-	concBid     map[int64]int64   // card #159: round -> our decisive bid while the gate was on
-	concHeld    bool              // card #159: we won a store through the rule (the next slot's reserve shrinks)
+	conc     *concRoom       // card #159: the room's side of the concentrate gate (cache per auction call)
+	concBid  map[int64]int64 // card #159: round -> our decisive bid while the gate was on
+	concHeld bool            // card #159: we won a store through the rule (the next slot's reserve shrinks)
+
 	partnerBid  map[int64]int64   // card #166: round -> our cheap-partner bid
 	partnerHeld bool              // card #166: we won a store through the cheap-partner rule
 	shadeDone   map[int64]bool    // card #166: closed rounds digested for the shading history

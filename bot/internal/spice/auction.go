@@ -779,8 +779,8 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			amount = s.domAmount(o, ix, &v, &r, base, c.cap, amount)   // card #131
 			amount = s.top1Amount(o, ix, &v, &r, c.cap, amount)        // card #148
 			amount = s.concAmount(o, ix, &v, &r, c.cap, amount)        // card #159
-			amount = s.harvAmount(o, ix, &v, &r, c.cap, amount)        // card #168
 			amount = s.shadeAmount(o, ix, &v, &r, base, amount)        // card #166 (a)
+			amount = s.harvAmount(o, ix, &v, &r, c.cap, amount)        // card #168
 		default:
 			amount = s.guardAmount(o, ix, &v, &r, c.cap, amount) // card #49 rule 3
 		}
