@@ -819,8 +819,113 @@ most 6 at a time).
   g12-alive -2.8 [-4.9, -0.8] and g12 -1.8 [-3.3, -0.4]. Far safer than c159-on (s40 -20 %), still a switch.
 
 **Candidate RC2 (to discuss with the team before the user decides): main + #163 merged + params = t9080 +
-`{"tightSupply": true, "tightFix": true}`.** Until #163 is on main, #164 (t9080 alone) stays the pin. T400 / T600
-for t9080 + c163: PENDING_46
+`{"tightSupply": true, "tightFix": true}`.** Until #163 is on main, #164 (t9080 alone) stays the pin. 
+T400 / T600 for t9080 + c163 (tune#10190-10193, 35 rooms, n = 280 each): +7.9 % / +6.75 % vs main, no room loss;
+balanced P(1st) +.083 [+.027, +.140] / +.046 [+.002, +.090]; t9080 alone's T600 loss on lik/covaliu disappears.
+**t9080 + c163 = card #167, `params/sunday-rc2b.json` (merged after review by partner166).**
+
+### 4.6 Placement (user's objective, #533 / #537): P(1st) and margin per room
+
+Selection now goes by placement: per room P(1st) (paired change vs main), margin = our score - the best qualified
+rival's (tune VARIANT_EP now carries `best`), DNQ; balanced rooms first (finals40, likely, s40, pb13, pb17, pb20,
+sunday-v2, trialfield), exploit (#91's barbell-gap rooms) and flip rooms as worst cases, total score only as a
+tie-break. Scratch card/142 @9ff6946 = main 5528217 + #159 @79fe855 (all off = main, 70 / 70); tune#10220-10246:
+27 balanced rooms of sunday-all (`sunday-bal.json`) + the 13 final-field rooms + `params/zoo/exploit-rooms.json`
++ `flip.json`, T=500, 6 seeds, arms base / t9080 (rc2a) / t9080-c163 (rc2b) / rc2b + c159-w5.
+
+- **rc2b: balanced P(1st) .675 -> .775 (+.100 [+.077, +.123]), margin +364k -> +584k, DNQ 0; lowest room change
+  -.04 (lik/mixed, v2/sunday-scrim); worst room div/finals40 .08 -> .21 (margin -759k -> -441k).**
+- w5 on top of rc2b: balanced +.006 [+.000, +.012]; pb20 .50 -> .60 (+.10 [+.01, +.19]); fires in 1-5 % of s40
+  games and cost 1st in 2 of 120 s40/g7 games: a switch by the placement rule.
+- Exploit rooms: rc2b .19 / .23 / .46 / .61 (pb20 / pb13 / s40-g12 / mixed) vs clean-room .50 / .78 / .87. Cause
+  (30 local games each with a per-round bid log): the barbell's 76,650 sealed bid ~100 ms before the deadline takes a
+  top-4-customer store in 22/30 (pb20) and 26/30 (pb13) games, across rounds 1-12+; on pb13 spice bid 33-54k at
+  150-250 ms on 18 of those rounds and lost all; on pb20 spice skips 115 of 120 top-4 rounds (the field clears them at
+  77-94k). Fix to test after the pin: #91 weakness 1 (decisive bid at the cap and later than 100 ms on premium
+  multi-zone stores, store-1 share up to ~0.78 when the worth supports it).
+
+## BALANCED  (P1 = P(1st); dP = paired change vs base [95 % CI]; margin = mean score - best rival; DNQ)
+| room | n | base | t9080 | t9080-c163 | t9080-c163-w5 |
+|---|---|---|---|---|---|
+| div/finals40 | 24 | 0.08 m-759k | 0.12 (+0.04 [-0.14,+0.23]) m-632k | 0.21 (+0.12 [-0.09,+0.34]) m-441k | 0.21 (+0.12 [-0.09,+0.34]) m-441k |
+| div/likely | 24 | 0.29 m-736k | 0.17 (-0.12 [-0.37,+0.12]) m-489k | 0.33 (+0.04 [-0.21,+0.29]) m-358k | 0.33 (+0.04 [-0.21,+0.29]) m-344k |
+| f40/adversarial | 24 | 0.83 m+833k | 0.83 (+0.00 [-0.17,+0.17]) m+612k | 0.92 (+0.08 [-0.08,+0.25]) m+794k | 0.92 (+0.08 [-0.08,+0.25]) m+794k |
+| f40/covaliu | 24 | 0.62 m+223k | 0.67 (+0.04 [-0.10,+0.19]) m+430k | 0.79 (+0.17 [-0.03,+0.36]) m+588k | 0.79 (+0.17 [-0.03,+0.36]) m+588k |
+| f40/gta67 | 24 | 0.75 m+668k | 0.88 (+0.12 [-0.12,+0.37]) m+915k | 0.88 (+0.12 [-0.12,+0.37]) m+1149k | 0.88 (+0.12 [-0.12,+0.37]) m+1149k |
+| f40/mixed | 24 | 0.92 m+1113k | 1.00 (+0.08 [-0.03,+0.20]) m+1160k | 1.00 (+0.08 [-0.03,+0.20]) m+1275k | 1.00 (+0.08 [-0.03,+0.20]) m+1275k |
+| f40/ra7van | 24 | 0.92 m+763k | 0.92 (+0.00 [-0.12,+0.12]) m+809k | 0.96 (+0.04 [-0.10,+0.19]) m+962k | 0.96 (+0.04 [-0.10,+0.19]) m+962k |
+| f40/rusher | 24 | 0.92 m+559k | 0.96 (+0.04 [-0.10,+0.19]) m+859k | 1.00 (+0.08 [-0.03,+0.20]) m+969k | 1.00 (+0.08 [-0.03,+0.20]) m+969k |
+| f40/shark | 24 | 0.83 m+1261k | 0.88 (+0.04 [-0.14,+0.23]) m+1355k | 0.88 (+0.04 [-0.14,+0.23]) m+1384k | 0.88 (+0.04 [-0.14,+0.23]) m+1384k |
+| f40/strong | 24 | 0.83 m+635k | 0.88 (+0.04 [-0.14,+0.23]) m+680k | 0.96 (+0.12 [-0.05,+0.30]) m+986k | 0.96 (+0.12 [-0.05,+0.30]) m+986k |
+| lik/covaliu | 24 | 0.79 m+325k | 0.88 (+0.08 [-0.12,+0.28]) m+316k | 0.92 (+0.12 [-0.05,+0.30]) m+422k | 0.92 (+0.12 [-0.05,+0.30]) m+422k |
+| lik/mixed | 24 | 0.79 m+386k | 0.67 (-0.12 [-0.30,+0.05]) m+253k | 0.75 (-0.04 [-0.26,+0.18]) m+388k | 0.75 (-0.04 [-0.26,+0.18]) m+388k |
+| lik/ra7van | 24 | 0.88 m+297k | 0.92 (+0.04 [-0.10,+0.19]) m+463k | 0.96 (+0.08 [-0.03,+0.20]) m+547k | 0.96 (+0.08 [-0.03,+0.20]) m+547k |
+| lik/rusher | 24 | 0.71 m+469k | 0.79 (+0.08 [-0.08,+0.25]) m+524k | 0.79 (+0.08 [-0.08,+0.25]) m+638k | 0.79 (+0.08 [-0.08,+0.25]) m+638k |
+| lik/strong | 24 | 0.67 m+156k | 0.62 (-0.04 [-0.23,+0.14]) m+203k | 0.67 (+0.00 [-0.17,+0.17]) m+263k | 0.67 (+0.00 [-0.17,+0.17]) m+263k |
+| pb13/pb13 | 60 | 0.78 m+815k | 0.77 (-0.02 [-0.13,+0.09]) m+920k | 0.78 (+0.00 [-0.11,+0.11]) m+1054k | 0.78 (+0.00 [-0.11,+0.11]) m+1054k |
+| pb13/pb13-weak | 60 | 0.70 m+704k | 0.80 (+0.10 [-0.02,+0.22]) m+1028k | 0.80 (+0.10 [-0.02,+0.22]) m+1151k | 0.80 (+0.10 [-0.02,+0.22]) m+1151k |
+| pb17/pb17 | 60 | 0.50 m-35k | 0.53 (+0.03 [-0.08,+0.15]) m+110k | 0.53 (+0.03 [-0.08,+0.15]) m+109k | 0.53 (+0.03 [-0.08,+0.15]) m+109k |
+| pb17/pb17-weak | 60 | 0.45 m+49k | 0.50 (+0.05 [-0.06,+0.16]) m+57k | 0.50 (+0.05 [-0.06,+0.16]) m+64k | 0.50 (+0.05 [-0.06,+0.16]) m+64k |
+| pb20/pb20 | 60 | 0.33 m-190k | 0.52 (+0.18 [+0.06,+0.31]) m+9k | 0.50 (+0.17 [+0.04,+0.29]) m+22k | 0.60 (+0.27 [+0.14,+0.39]) m+112k |
+| pb20/pb20-stress | 60 | 0.32 m-213k | 0.48 (+0.17 [+0.06,+0.27]) m-32k | 0.52 (+0.20 [+0.09,+0.31]) m+7k | 0.55 (+0.23 [+0.12,+0.35]) m+41k |
+| pb20/pb20-stress-weak | 60 | 0.32 m-127k | 0.52 (+0.20 [+0.05,+0.35]) m+25k | 0.55 (+0.23 [+0.08,+0.38]) m+50k | 0.55 (+0.23 [+0.08,+0.38]) m+85k |
+| pb20/pb20-weak | 60 | 0.38 m-41k | 0.53 (+0.15 [+0.03,+0.27]) m+104k | 0.55 (+0.17 [+0.04,+0.29]) m+114k | 0.60 (+0.22 [+0.08,+0.35]) m+151k |
+| s40/g12 | 60 | 0.83 m+586k | 0.78 (-0.05 [-0.16,+0.06]) m+646k | 0.87 (+0.03 [-0.06,+0.13]) m+693k | 0.87 (+0.03 [-0.06,+0.13]) m+686k |
+| s40/g12-alive | 60 | 0.83 m+590k | 0.85 (+0.02 [-0.08,+0.12]) m+587k | 0.92 (+0.08 [-0.01,+0.18]) m+660k | 0.92 (+0.08 [-0.01,+0.18]) m+659k |
+| s40/g12-weak | 60 | 0.87 m+490k | 0.85 (-0.02 [-0.10,+0.07]) m+569k | 0.88 (+0.02 [-0.06,+0.09]) m+629k | 0.88 (+0.02 [-0.06,+0.09]) m+632k |
+| s40/g7 | 60 | 0.77 m+376k | 0.88 (+0.12 [+0.01,+0.22]) m+447k | 0.87 (+0.10 [-0.01,+0.21]) m+470k | 0.85 (+0.08 [-0.03,+0.20]) m+438k |
+| s40/g7-weak | 60 | 0.82 m+516k | 0.90 (+0.08 [-0.00,+0.17]) m+550k | 0.90 (+0.08 [-0.00,+0.17]) m+599k | 0.88 (+0.07 [-0.02,+0.16]) m+574k |
+| tf/g2 | 24 | 0.71 m+334k | 0.96 (+0.25 [+0.07,+0.43]) m+991k | 0.92 (+0.21 [+0.00,+0.41]) m+986k | 0.92 (+0.21 [+0.00,+0.41]) m+986k |
+| tf/g2-bench | 24 | 0.88 m+561k | 0.92 (+0.04 [-0.14,+0.23]) m+919k | 0.92 (+0.04 [-0.14,+0.23]) m+904k | 0.92 (+0.04 [-0.14,+0.23]) m+904k |
+| tf/g3 | 24 | 0.67 m+334k | 0.83 (+0.17 [+0.01,+0.32]) m+659k | 0.83 (+0.17 [+0.01,+0.32]) m+675k | 0.83 (+0.17 [+0.01,+0.32]) m+675k |
+| tf/g3-bench | 24 | 0.75 m+521k | 0.96 (+0.21 [+0.04,+0.37]) m+1135k | 0.96 (+0.21 [+0.04,+0.37]) m+1135k | 0.96 (+0.21 [+0.04,+0.37]) m+1135k |
+| tf/sunday-finals40 | 24 | 0.83 m+677k | 0.92 (+0.08 [-0.08,+0.25]) m+671k | 0.96 (+0.12 [-0.05,+0.30]) m+1203k | 0.96 (+0.12 [-0.05,+0.30]) m+1203k |
+| tf/sunday-trial | 24 | 0.88 m+492k | 1.00 (+0.12 [-0.01,+0.26]) m+703k | 1.00 (+0.12 [-0.01,+0.26]) m+768k | 1.00 (+0.12 [-0.01,+0.26]) m+768k |
+| tf/sunday-triallike | 24 | 0.88 m+687k | 1.00 (+0.12 [-0.01,+0.26]) m+943k | 1.00 (+0.12 [-0.01,+0.26]) m+964k | 1.00 (+0.12 [-0.01,+0.26]) m+964k |
+| v2/scrim-t24 | 24 | 0.62 m+623k | 0.92 (+0.29 [+0.11,+0.48]) m+1193k | 0.92 (+0.29 [+0.11,+0.48]) m+1259k | 0.92 (+0.29 [+0.11,+0.48]) m+1259k |
+| v2/scrim-t26 | 24 | 0.58 m+322k | 0.96 (+0.38 [+0.14,+0.61]) m+770k | 0.88 (+0.29 [+0.07,+0.51]) m+777k | 0.88 (+0.29 [+0.07,+0.51]) m+777k |
+| v2/sunday | 24 | 0.96 m+614k | 1.00 (+0.04 [-0.04,+0.12]) m+743k | 1.00 (+0.04 [-0.04,+0.12]) m+839k | 1.00 (+0.04 [-0.04,+0.12]) m+839k |
+| v2/sunday-scrim | 24 | 0.96 m+736k | 0.88 (-0.08 [-0.25,+0.08]) m+625k | 0.92 (-0.04 [-0.19,+0.10]) m+758k | 0.92 (-0.04 [-0.19,+0.10]) m+758k |
+| v2/sunday-sniper | 24 | 0.88 m+736k | 0.79 (-0.08 [-0.20,+0.03]) m+587k | 0.92 (+0.04 [-0.10,+0.19]) m+844k | 0.92 (+0.04 [-0.10,+0.19]) m+844k |
+| **ALL BALANCED** | 1428 | 0.675 m+364k DNQ0 | 0.749 (+0.074 [+0.051,+0.097]) m+503k DNQ0 | 0.775 (+0.100 [+0.077,+0.123]) m+584k DNQ0 | 0.782 (+0.106 [+0.083,+0.129]) m+590k DNQ0 |
+| worst-room P1 | | 0.08 div/finals40 | 0.12 div/finals40 | 0.21 div/finals40 | 0.21 div/finals40 |
+| worst-room margin | | -759k div/finals40 | -632k div/finals40 | -441k div/finals40 | -441k div/finals40 |
+  t9080: lowest dP rooms div/likely -0.12; lik/mixed -0.12; v2/sunday-scrim -0.08
+  t9080-c163: lowest dP rooms lik/mixed -0.04; v2/sunday-scrim -0.04; lik/strong +0.00
+  t9080-c163-w5: lowest dP rooms lik/mixed -0.04; v2/sunday-scrim -0.04; lik/strong +0.00
+
+## EXPLOIT  (P1 = P(1st); dP = paired change vs base [95 % CI]; margin = mean score - best rival; DNQ)
+| room | n | base | t9080 | t9080-c163 | t9080-c163-w5 |
+|---|---|---|---|---|---|
+| exploit-mixed | 90 | 0.49 m-98k | 0.53 (+0.04 [-0.06,+0.15]) m-53k | 0.61 (+0.12 [+0.02,+0.22]) m+179k | 0.61 (+0.12 [+0.02,+0.22]) m+179k |
+| exploit-pb13 | 90 | 0.11 m-1064k | 0.21 (+0.10 [+0.01,+0.19]) m-714k | 0.23 (+0.12 [+0.03,+0.21]) m-618k | 0.24 (+0.13 [+0.04,+0.23]) m-595k |
+| exploit-pb20 | 90 | 0.08 m-589k | 0.16 (+0.08 [-0.01,+0.16]) m-447k | 0.19 (+0.11 [+0.02,+0.20]) m-424k | 0.22 (+0.14 [+0.05,+0.24]) m-385k |
+| exploit-s40-g12 | 90 | 0.31 m-376k | 0.44 (+0.13 [+0.03,+0.24]) m-150k | 0.46 (+0.14 [+0.04,+0.25]) m-112k | 0.43 (+0.12 [+0.02,+0.23]) m-116k |
+| **ALL EXPLOIT** | 360 | 0.247 m-532k DNQ0 | 0.336 (+0.089 [+0.041,+0.137]) m-341k DNQ0 | 0.372 (+0.125 [+0.076,+0.174]) m-244k DNQ0 | 0.378 (+0.131 [+0.082,+0.180]) m-229k DNQ0 |
+| worst-room P1 | | 0.08 exploit-pb20 | 0.16 exploit-pb20 | 0.19 exploit-pb20 | 0.22 exploit-pb20 |
+| worst-room margin | | -1064k exploit-pb13 | -714k exploit-pb13 | -618k exploit-pb13 | -595k exploit-pb13 |
+  t9080: lowest dP rooms exploit-mixed +0.04; exploit-pb20 +0.08; exploit-pb13 +0.10
+  t9080-c163: lowest dP rooms exploit-pb20 +0.11; exploit-mixed +0.12; exploit-pb13 +0.12
+  t9080-c163-w5: lowest dP rooms exploit-mixed +0.12; exploit-s40-g12 +0.12; exploit-pb13 +0.13
+
+## FLIP  (P1 = P(1st); dP = paired change vs base [95 % CI]; margin = mean score - best rival; DNQ)
+| room | n | base | t9080 | t9080-c163 | t9080-c163-w5 |
+|---|---|---|---|---|---|
+| flip/pb13-copy3 | 60 | 0.17 m-979k | 0.38 (+0.22 [+0.07,+0.36]) m-190k | 0.48 (+0.32 [+0.17,+0.46]) m-78k | 0.48 (+0.32 [+0.17,+0.46]) m-78k |
+| flip/pb20-cold | 60 | 0.82 m+389k | 0.92 (+0.10 [+0.02,+0.18]) m+496k | 0.90 (+0.08 [-0.00,+0.17]) m+500k | 0.90 (+0.08 [-0.00,+0.17]) m+500k |
+| flip/pb20-copy3 | 60 | 0.17 m-510k | 0.47 (+0.30 [+0.16,+0.44]) m-89k | 0.50 (+0.33 [+0.19,+0.48]) m-72k | 0.47 (+0.30 [+0.14,+0.46]) m-9k |
+| flip/pb20-m20 | 60 | 0.42 m-112k | 0.62 (+0.20 [+0.05,+0.35]) m+182k | 0.62 (+0.20 [+0.05,+0.35]) m+188k | 0.62 (+0.20 [+0.05,+0.35]) m+188k |
+| flip/pb20-p08 | 60 | 0.27 m-372k | 0.50 (+0.23 [+0.13,+0.34]) m-16k | 0.50 (+0.23 [+0.13,+0.34]) m-9k | 0.50 (+0.23 [+0.13,+0.34]) m-38k |
+| flip/pb20s-m20 | 60 | 0.40 m+9k | 0.65 (+0.25 [+0.11,+0.39]) m+159k | 0.65 (+0.25 [+0.11,+0.39]) m+206k | 0.65 (+0.25 [+0.11,+0.39]) m+206k |
+| flip/pb20s-p08 | 60 | 0.28 m-264k | 0.52 (+0.23 [+0.11,+0.36]) m-12k | 0.52 (+0.23 [+0.11,+0.36]) m+36k | 0.57 (+0.28 [+0.15,+0.42]) m+54k |
+| flip/s40-g12-copy3 | 60 | 0.25 m-502k | 0.50 (+0.25 [+0.08,+0.42]) m-36k | 0.52 (+0.27 [+0.10,+0.43]) m-8k | 0.53 (+0.28 [+0.11,+0.45]) m+38k |
+| **ALL FLIP** | 480 | 0.346 m-293k DNQ0 | 0.569 (+0.223 [+0.175,+0.270]) m+62k DNQ0 | 0.585 (+0.240 [+0.192,+0.288]) m+95k DNQ0 | 0.590 (+0.244 [+0.195,+0.293]) m+108k DNQ0 |
+| worst-room P1 | | 0.17 flip/pb13-copy3 | 0.38 flip/pb13-copy3 | 0.48 flip/pb13-copy3 | 0.47 flip/pb20-copy3 |
+| worst-room margin | | -979k flip/pb13-copy3 | -190k flip/pb13-copy3 | -78k flip/pb13-copy3 | -78k flip/pb13-copy3 |
+  t9080: lowest dP rooms flip/pb20-cold +0.10; flip/pb20-m20 +0.20; flip/pb13-copy3 +0.22
+  t9080-c163: lowest dP rooms flip/pb20-cold +0.08; flip/pb20-m20 +0.20; flip/pb20-p08 +0.23
+  t9080-c163-w5: lowest dP rooms flip/pb20-cold +0.08; flip/pb20-m20 +0.20; flip/pb20-p08 +0.23
+
 
 ## 5. #137 (live clock drift/steps): what the sim can and cannot say
 
