@@ -39,6 +39,16 @@ func parseVariants(spec string, base map[string]any) ([]variant, error) {
 			label = strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
 		}
 		p := map[string]any{}
+		if file != "base" {
+			if fm := readJSONMap(file); fm["_strategy"] != nil { // card #142: another strategy in our seat, its own params
+				if seen[label] {
+					return nil, fmt.Errorf("--variants: label %q twice", label)
+				}
+				seen[label] = true
+				out = append(out, variant{label: label, file: file, params: fm})
+				continue
+			}
+		}
 		for k, v := range base {
 			p[k] = v
 		}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -146,7 +147,19 @@ func (ev *evaluator) run(cands []json.RawMessage, eps []*episode) ([][]outcome, 
 }
 
 func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
-	us, err := core.New("spice", params, e.seeds[0])
+	strat := "spice"
+	if bytes.Contains(params, []byte(`"_strategy"`)) { // card #142: a variant file naming another strategy
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(params, &m); err != nil {
+			return outcome{}, err
+		}
+		if err := json.Unmarshal(m["_strategy"], &strat); err != nil {
+			return outcome{}, err
+		}
+		delete(m, "_strategy")
+		params, _ = json.Marshal(m)
+	}
+	us, err := core.New(strat, params, e.seeds[0])
 	if err != nil {
 		return outcome{}, err
 	}
