@@ -146,6 +146,9 @@ func (ev *evaluator) run(cands []json.RawMessage, eps []*episode) ([][]outcome, 
 	return outs, nil
 }
 
+// forceMapVisible (tune --map-visible, card #142): every episode plays with the map visible.
+var forceMapVisible bool
+
 func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 	strat := "spice"
 	if bytes.Contains(params, []byte(`"_strategy"`)) { // card #142: a variant file naming another strategy
@@ -190,7 +193,7 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 			usAt = to
 		}
 	}
-	res, err := sim.Run(e.m, e.cfg, seated, sim.Options{Seed: e.seed, MapVisible: e.room.Visible, HideTicks: e.hide,
+	res, err := sim.Run(e.m, e.cfg, seated, sim.Options{Seed: e.seed, MapVisible: e.room.Visible || forceMapVisible, HideTicks: e.hide,
 		JitterMs: netJitterMs})
 	if err != nil {
 		return outcome{}, fmt.Errorf("room %s, map %s: %w", e.room.Name, e.m.Name, err)

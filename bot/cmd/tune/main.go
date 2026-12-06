@@ -67,6 +67,8 @@ func main() {
 		"as us on the same held-out episodes and print each one's paired total-score change vs the first, per room, with 95% CIs")
 	ticks := flag.Int("ticks", 0, "set every room's game length to this (0 = the rooms' own)")
 	jitter := flag.Int64("jitter", 0, "message jitter of every house, ms (league's default is 10; 0 = none, as tune always had)")
+	flag.BoolVar(&forceMapVisible, "map-visible", false, "every room plays with the map visible (zones[].storeIds known from "+
+		"the start, as the live engine sends them; card #142): overrides the rooms' own setting")
 	skew := flag.Int64("clock-skew", 0, "each house's clock is off by up to this many ms, uniform ± (league's default is 10; 0 = none)")
 	gw := flag.Float64("group-weight", 0, "objective = (1-g) x (0.7 mean ratio + 0.3 CVaR10 - DNQ) + g x mean ratio of the worst quarter of room groups "+
 		"(first \"/\" part of the room names); 0 = the plain objective")
@@ -144,7 +146,7 @@ func main() {
 	if *variantsSpec != "" {
 		vs, err := parseVariants(*variantsSpec, base)
 		must(err)
-		must(runVariants(vs, test, ev, map[string]any{"seed": *seed, "heldout": *heldout, "ticks": *ticks,
+		must(runVariants(vs, test, ev, map[string]any{"seed": *seed, "heldout": *heldout, "ticks": *ticks, "mapVisible": forceMapVisible,
 			"jitter": *jitter, "clockSkew": *skew, "mapVariant": *mapVariant, "heldoutMaps": *heldMaps, "base": *baseFile,
 			"rooms": *roomFile + *roomSet}))
 		return
