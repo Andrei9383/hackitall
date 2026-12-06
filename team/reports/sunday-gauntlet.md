@@ -586,6 +586,8 @@ rehearsal. With tonight's queue, plan about 3h15m from submit to the validation 
 - tune#9154-9156: seeds 13906, 13907 (8 cores) and 13911 (6 cores), `--time-limit 2h20m`, base
   `base-sunday-g.json` at 00735f3+ = the merge set as one file (#131 gated: `domLeadRatio 3`; I18 gated:
   `ladderMinSph 1.75`).
+  Paused at gen 4-7 by the user's decision (02:22, to free cores for the war-room Sunday40 runs); their best-so-far
+  params are in the Library (`tune-paused/tune915{4,5,6}-best.json`), not judged on held-out episodes.
 - The search space has `domRatioLo` (1.1-2.0) and `ladderFitFloor`; not `domFirstLeadMs`, `domLeadRatio` or
   `ladderMinSph`.
 
