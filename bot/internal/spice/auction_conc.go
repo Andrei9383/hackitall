@@ -31,7 +31,9 @@ import (
 // prices) in v2Worth's opportunity cost, (b) the slot cap is replaced by: free - ConcReserveWC x wc - the cheapest
 // alternative's price (at most ConcLeftMax x the starting cash), at most ConcFrac x free; (c) the decisive bid
 // is at least min(cap, the clearing level + 1); and (d) once such a store is won, the next slot's cash keeps
-// ConcReserveWC x wc per free slot instead of the base's wc per store held + 1. Losing such a round costs nothing; winning one leaves a free slot
+// ConcReserveWC x wc per free slot instead of the base's wc per store held + 1, and (e) rule 2's veto (wait for a
+// better store) is off: with that cash the better stores are out of reach (pb13hot: after a rule win spice never
+// bid again while seven stores went unsold, 83 of 200 games ended with one store). Losing such a round costs nothing; winning one leaves a free slot
 // and the reserve for a leftover store. The desperate / endgame paths of bidCap still override it.
 
 // concEval is the gate for one store.
@@ -181,6 +183,16 @@ func (s *Spice) concSlot2(o *core.Obs, v *auctionView, free int64, k int, avail 
 		return a
 	}
 	return avail
+}
+
+// concReach (d): after a store won through the rule, the most we can pay for another store (alternatives above it
+// have no surplus for us: with ~10k left, the opportunity cost of the big stores made every store we could afford
+// worth < 0 and spice never bid again); +Inf otherwise.
+func (s *Spice) concReach(o *core.Obs, v *auctionView, k int) float64 {
+	if s.p.ConcFrac <= 0 || s.gd == nil || !s.gd.concHeld || v.holding < 1 || k < 1 || v.desperate {
+		return math.Inf(1)
+	}
+	return float64(o.Balance-v.committed) - s.p.ConcReserveWC*float64(v.wc)*float64(k)
 }
 
 // concAmount is (c), on the decisive bid (auction v2, after #148's top1Amount): at least min(cap, level + 1).

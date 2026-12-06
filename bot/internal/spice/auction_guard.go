@@ -275,6 +275,9 @@ func (s *Spice) guardVeto(o *core.Obs, v *auctionView, r *core.Round, val float6
 	if !s.p.GuardDiscipline || v.desperate {
 		return false
 	}
+	if s.p.ConcFrac > 0 && s.gd != nil && s.gd.concHeld {
+		return false // card #159 (e): after a store won through the rule, the better stores are out of reach
+	}
 	if s.guardWanted(o, v, val) {
 		if s.p.GuardLossLimit > 0 {
 			s.guardState().wanted[r.ID] = true
@@ -820,8 +823,12 @@ func (s *Spice) v2WorthGate(o *core.Obs, ix *index, v *auctionView, st *core.Sto
 		k = 1
 	}
 	surplus := make([]float64, len(alts))
+	reach := s.concReach(o, v, k) // card #159 (d): +Inf unless a store was won through the rule
 	for i, a := range alts {
 		surplus[i] = math.Max(0, H*a.pi-a.price)
+		if a.price > reach {
+			surplus[i] = 0 // out of our cash: not an alternative
+		}
 	}
 	sort.Sort(sort.Reverse(sort.Float64Slice(surplus)))
 	// Reference alternative: stay selective for top stores while scaling down gracefully as stores run out.
