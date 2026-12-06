@@ -20,25 +20,38 @@ import (
 // sawClock is a server clock: offset(t) = base + rate x t - step x (steps since phase), t local ms since t0.
 type sawClock struct {
 	t0     int64
-	base   float64 // server - local at t0, ms
-	rate   float64 // drift: 0.045 = gains 45 ms per second
-	step   float64 // ms stepped back every period (negative: stepped forward)
-	period float64 // local ms between steps (0 = never)
-	phase  float64 // local ms after t0 of the first step
-	vary   float64 // step k is step + vary x u_k, u_k a fixed pseudo-random number in [-1, 1]
+	base   float64   // server - local at t0, ms
+	rate   float64   // drift: 0.045 = gains 45 ms per second
+	step   float64   // ms stepped back every period (negative: stepped forward)
+	period float64   // local ms between steps (0 = never)
+	phase  float64   // local ms after t0 of the first step
+	vary   float64   // step k is step + vary x u_k, u_k a fixed pseudo-random number in [-1, 1]
+	sizes  []float64 // card #149: explicit sizes of the first len(sizes) steps (then step + vary)
+	stopAt float64   // card #149: local ms after t0 from which the clock stops drifting and stepping (0 = never)
+	reset  bool      // ... and is set back to base then (an NTP fix)
 }
 
 func (s sawClock) at(t int64) int64 {
 	x := float64(t - s.t0)
+	stopped := s.stopAt != 0 && x > s.stopAt
+	if stopped {
+		x = s.stopAt
+	}
 	off := s.base + s.rate*x
 	for k := range s.steps(x) {
 		off -= s.stepSize(k)
+	}
+	if n := s.steps(x); stopped && s.reset && n > 0 { // set back by the drift since the last step
+		off -= s.rate * (x - (s.phase + float64(n-1)*s.period))
 	}
 	return t + int64(math.Round(off))
 }
 
 // stepSize is the size of step k (0-based).
 func (s sawClock) stepSize(k int) float64 {
+	if k < len(s.sizes) {
+		return s.sizes[k]
+	}
 	if s.vary == 0 {
 		return s.step
 	}
@@ -48,6 +61,9 @@ func (s sawClock) stepSize(k int) float64 {
 
 // steps is the number of steps at or before x (local ms since t0).
 func (s sawClock) steps(x float64) int {
+	if s.stopAt != 0 && x > s.stopAt {
+		x = s.stopAt
+	}
 	if s.period <= 0 || x < s.phase {
 		return 0
 	}
@@ -59,8 +75,11 @@ func (s sawClock) stepsIn(a, b int64) int { return s.steps(float64(b-s.t0)) - s.
 
 // firstReach is the first local ms from `from` at which the server clock reads at least v.
 func (s sawClock) firstReach(from, v int64) int64 {
-	for t := from; t < from+120_000; t++ {
+	for t := from; t < from+120_000; t += 8 { // coarse, then back to the first ms (steps are seconds apart)
 		if s.at(t) >= v {
+			for t > from && s.at(t-1) >= v {
+				t--
+			}
 			return t
 		}
 	}
@@ -76,6 +95,10 @@ type simCfg struct {
 	target int64                  // the landing aimed at: lead = 1.5 x one-way + target (spice's hidden window)
 	seed   int64
 	lobby  int // lobby GETs (every 3 s) before the auction: 0 = 20 (a minute), < 0 = none (a restart mid-auction)
+	// lobbyEvery: the lobby GETs' period, ms (0 = 3,000 ms with 0-246 ms of jitter: before card #149's 3,137 ms
+	// watchdog period, which sweeps the Date headers' sub-second phase)
+	lobbyEvery int64
+	openBias   int64 // card #149: every OPEN event this much later than the clock assumes (a slower broadcast)
 }
 
 type roundOut struct {
@@ -113,7 +136,11 @@ func simulate(c *Clock, cfg simCfg) []roundOut {
 	}
 	if cfg.dates { // the lobby: the watchdog's GET /game/state every 3 s before the auction
 		for i := range max(lobby, 0) {
-			s, r, d := date(clk.t0 - int64(lobby)*3000 + int64(i)*3000 + int64(i%7)*41)
+			at := clk.t0 - int64(lobby)*3000 + int64(i)*3000 + int64(i%7)*41
+			if cfg.lobbyEvery > 0 {
+				at = clk.t0 - int64(lobby)*cfg.lobbyEvery + int64(i)*cfg.lobbyEvery
+			}
+			s, r, d := date(at)
 			now = r
 			c.Observe(s, r, d)
 		}
@@ -126,7 +153,7 @@ func simulate(c *Clock, cfg simCfg) []roundOut {
 	for k := range cfg.rounds {
 		endsAt := start + 10_000
 		oj := jit()
-		arrive := tOpen + openBroadcastLagMs + cfg.ow + oj
+		arrive := tOpen + openBroadcastLagMs + cfg.ow + oj + cfg.openBias
 		if k > 0 && cfg.dates { // the CLOSED event (same auctionTick): the driver reads the leaderboard first
 			s, r, d := date(arrive + 1)
 			now = r

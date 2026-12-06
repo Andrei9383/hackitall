@@ -1,8 +1,10 @@
 package live
 
 import (
+	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -30,16 +32,78 @@ type Clock struct {
 	NoDrift       bool  // never switch to the drift model (the estimate above, as before card #137)
 	DriftMarginMs int64 // with the drift model on, the estimate runs this much ahead (bids land earlier)
 	NoDateSteps   bool  // with the drift model on, Date headers never move the estimate later (only earlier)
-	StepSafetyMs  int64 // a step back found by a Date header is applied this much short: 0 = default 100 ms, < 0 = none
+	StepSafetyMs  int64 // with StepKnown, a step back found by a Date header is applied this much short: 0 = 100 ms, < 0 = none
+	// Card #149: fail early on Date-header corrections (every residual error makes bids early, never late). A step
+	// back found by a Date header moves the line to that header's upper bound (the truth is at most there);
+	// StepKnown = before #149: the old line minus the known step size (+ StepSafetyMs). A Date header above the
+	// line raises it to its upper bound; DateRaiseLo = before #149: to its lower bound.
+	StepKnown   bool
+	DateRaiseLo bool
+	// NoUnsteadyFloor: while the Date bounds restart (the server clock moves against ours) and the drift model is
+	// off, the estimate is never below the newest Date header's upper bound (card #137 did this for the first
+	// rounds only; card #149 for as long as the clock is unsteady). true = first rounds only.
 	// UnsteadyMarginMs: before the drift model can decide (fewer than unsteadyOpens fresh openings), while the
 	// Date-header bounds keep restarting (the server clock moves against ours), the estimate runs this much
 	// ahead, and never below the newest Date header's upper bound: the first rounds' bids land early instead of
 	// ~300 ms late on the drifting host.
 	UnsteadyMarginMs int64
-	dm               driftModel
-	restarts         []int64      // local ms of the last Date-bound restarts (inconsistent intervals)
-	lastHi           int64        // the newest Date header's own upper bound on the offset
-	nowFn            func() int64 // local epoch ms (tests); nil = time.Now
+	NoUnsteadyFloor  bool
+	// NoOpenRestart: a round opening above the Date-header intersection (an event cannot arrive before it was
+	// sent: the intersection is stale, the server clock moved up) restarts the intersection and counts as a
+	// restart (card #149). true = before #149 (the opening is clamped down into the stale bounds).
+	NoOpenRestart bool
+	// NoStepFloor: card #149's floor under a single-opening segment after a step (the line before it less the
+	// known step); true = off.
+	NoStepFloor bool
+	// NoRestartTol: every Date-bound restart counts as unsteady, however small (before card #149).
+	NoRestartTol bool
+	src          int64 // where the last estimate came from (srcSteady, ...)
+	// Rate137: the drift rate search as card #137 left it (median or steepest pair; no adjacency rule).
+	Rate137        bool
+	dm             driftModel
+	restarts       []int64      // local ms of the last Date-bound restarts (inconsistent intervals)
+	lastLo, lastHi int64        // the newest Date header's own bounds on the offset
+	since          int64        // local ms the Date intersection [lo, hi] (re)started
+	weak           []int64      // local ms of restarts within the slew tolerance (card #149)
+	nowFn          func() int64 // local epoch ms (tests); nil = time.Now
+}
+
+// newClock149 sets card #149's switches: on = fail early (the defaults); off = the clock as card #137 left it, but
+// for three fixes that only act where #137 was wrong (parallel openings, a rate beyond 25 %/s, two unconfirmed
+// jumps in a row). revert: a comma list of single switches to put back as #137 had them (--clock-revert).
+func newClock149(c *Clock, on bool, revert string) (*Clock, error) {
+	if !on {
+		revert = "step-known,raise-lo,unsteady-floor,open-restart,step-floor,restart-tol,rate"
+	}
+	for _, k := range strings.Split(revert, ",") {
+		switch strings.TrimSpace(k) {
+		case "":
+		case "step-known":
+			c.StepKnown = true
+		case "raise-lo":
+			c.DateRaiseLo = true
+		case "unsteady-floor":
+			c.NoUnsteadyFloor = true
+		case "open-restart":
+			c.NoOpenRestart = true
+		case "step-floor":
+			c.NoStepFloor = true
+		case "restart-tol":
+			c.NoRestartTol = true
+		case "rate":
+			c.Rate137 = true
+		default:
+			return nil, fmt.Errorf("--clock-revert: unknown switch %q (step-known, raise-lo, unsteady-floor, "+
+				"open-restart, step-floor, restart-tol, rate)", k)
+		}
+	}
+	return c, nil
+}
+
+// CheckClockRevert reports whether --clock-revert names only known switches.
+func CheckClockRevert(revert string) error {
+	_, err := newClock149(&Clock{}, true, revert)
+	return err
 }
 
 // now is the local clock in epoch ms.
@@ -59,6 +123,18 @@ const (
 	// maxOpenDisagreeMs: a round-open sample this far from the Date-header estimate is not a fresh opening
 	// (or the local process stalled): drop it. Date headers alone are right to within 1 s.
 	maxOpenDisagreeMs = 1500
+	// openAboveTolMs: a round opening this far above the Date intersection (at least the RTT) shows the
+	// intersection is stale (card #149); below that it is the one-way estimate's own error.
+	openAboveTolMs   = 50
+	openAboveCountMs = 250
+	// restartTolMs: a Date-bound restart counts (the server clock is not steady) only when the bounds contradict
+	// by more than this plus 0.5 ms per second of the intersection's age (card #149): our own clock's NTP slew
+	// (<= 0.5 ms/s) lets them narrow to a few ms in a long lobby and then contradicts them by up to that much;
+	// the drifting host restarts them every few seconds, by ~0-150 ms per watchdog GET and ~1.4 s at a step.
+	restartTolMs = 10
+	// weakRestarts: this many restarts within the slew tolerance in unsteadyWindowMs count too (our slew restarts
+	// the bounds every ~40 s or more; a drifting server clock every few seconds).
+	weakRestarts = 4
 )
 
 func (c *Clock) Observe(sentMs, recvMs int64, date time.Time) {
@@ -73,22 +149,42 @@ func (c *Clock) Observe(sentMs, recvMs int64, date time.Time) {
 		c.rttMs = (c.rttMs*7 + rtt) / 8
 	}
 	c.samples++
-	c.lastHi = hi
+	c.lastLo, c.lastHi = lo, hi
 	c.observeDrift(sentMs, recvMs, lo, hi) // card #137 (no-op while the drift model is off)
 	if !c.have {
-		c.lo, c.hi, c.have = lo, hi, true
+		c.lo, c.hi, c.have, c.since = lo, hi, true, recvMs
 		return
 	}
 	nlo, nhi := max64(c.lo, lo), min64(c.hi, hi)
 	if nlo > nhi {
-		c.lo, c.hi = lo, hi // inconsistent: the clocks moved, start over
-		c.restarts = append(c.restarts, recvMs)
-		if len(c.restarts) > maxRestarts {
-			c.restarts = c.restarts[len(c.restarts)-maxRestarts:]
+		// Card #149: our own clock's NTP slew (<= 0.5 ms/s) contradicts bounds this old by up to that much.
+		tol := restartTolMs + (recvMs-c.since)/2000
+		if nlo-nhi > tol || c.NoRestartTol {
+			c.addRestart(recvMs)
+		} else {
+			c.addWeak(recvMs)
 		}
+		c.lo, c.hi, c.since = lo, hi, recvMs // inconsistent: the clocks moved, start over
 		return
 	}
 	c.lo, c.hi = nlo, nhi
+}
+
+// addRestart records a restart of the Date-header bounds at local ms t. Caller holds mu.
+func (c *Clock) addRestart(t int64) {
+	c.restarts = append(c.restarts, t)
+	if len(c.restarts) > maxRestarts {
+		c.restarts = c.restarts[len(c.restarts)-maxRestarts:]
+	}
+}
+
+// addWeak records a restart within the slew tolerance (it counts once weakRestarts fall in the window). Caller
+// holds mu.
+func (c *Clock) addWeak(t int64) {
+	c.weak = append(c.weak, t)
+	if len(c.weak) > maxRestarts {
+		c.weak = c.weak[len(c.weak)-maxRestarts:]
+	}
 }
 
 // ObserveRoundOpen calibrates the clock on an auction round that has just opened. The server set
@@ -113,8 +209,21 @@ func (c *Clock) ObserveRoundOpen(endsAtMs int64, roundSeconds int, localRecv tim
 	start := endsAtMs - int64(roundSeconds)*1000
 	oneWay := c.oneWay()
 	off := start + openBroadcastLagMs + oneWay - localRecv.UnixMilli()
+	t := localRecv.UnixMilli()
+	if above := off - c.hi; !c.NoDrift && !c.NoOpenRestart && c.have && above > max(openAboveTolMs, c.rttMs) {
+		// Card #149: above the Date intersection (beyond the one-way estimate's error): the intersection is stale
+		// (a server clock that gains, sampled at the same sub-second phase, can keep it consistent but low; our own
+		// clock's NTP slew too, by a few tens of ms in a long lobby). Start it over from the newest Date header;
+		// by more than openAboveCountMs, count a restart (the server clock is not steady).
+		c.lo, c.hi, c.since = c.lastLo, c.lastHi, t
+		if above > openAboveCountMs {
+			c.addRestart(t)
+		} else {
+			c.addWeak(t)
+		}
+	}
 	if !c.NoDrift { // card #137: every fresh opening, before the filters below
-		t := localRecv.UnixMilli()
+		c.dm.noStepFloor, c.dm.rate137 = c.NoStepFloor, c.Rate137
 		c.dm.open(t, off-oneWay, c.samples == 0 || c.restartsSince(t-unsteadyWindowMs) > 0)
 	}
 	c.lastClamp = 0
@@ -147,13 +256,44 @@ func (c *Clock) Offset() int64 {
 // offsetAt is Offset at local time nowMs (the time only matters with the drift model on). Caller holds mu.
 func (c *Clock) offsetAt(nowMs int64) int64 {
 	if c.dm.on {
-		return c.dm.levelAt(nowMs) + c.oneWay() + c.DriftMarginMs
+		off := c.dm.levelAt(nowMs) + c.oneWay() + c.DriftMarginMs
+		c.src = srcLine + c.dm.anchKind // 1 line, 2 raised by a Date header, 3 lowered (a step inside the round)
+		if c.dm.provisional() && !c.NoUnsteadyFloor {
+			// Card #149: on provisionally (one rising pair, or a confirmed step while the rate is unknown: a flat
+			// line under a clock that gains): never later than the estimate without the model.
+			if f := c.offsetOff(nowMs); f > off {
+				off, c.src = f, srcProvFloor
+			}
+		}
+		return off
 	}
+	off := c.offsetOff(nowMs)
+	c.src = srcSteady
+	if off != c.steadyOffset() {
+		c.src = srcOffFloor
+	}
+	return off
+}
+
+// Where the last estimate came from (DriftInfo "src", logged with each bid; card #149).
+const (
+	srcSteady    = 0 // model off: the Date bounds / openings
+	srcLine      = 1 // the drift line (2, 3: anchored by a Date header, raised / lowered)
+	srcProvFloor = 4 // a provisional model floored at the model-off estimate
+	srcOffFloor  = 5 // model off, the unsteady margin or the newest Date header's upper bound
+)
+
+// offsetOff is the estimate with the drift model off (card #137's first-rounds margin and floor). Caller holds mu.
+func (c *Clock) offsetOff(nowMs int64) int64 {
 	off := c.steadyOffset()
 	if m := c.unsteadyMargin(nowMs); m > 0 {
 		// The Date intersection lags a clock that gains (its upper bound is the oldest sample's): never below the
 		// newest Date header's own upper bound, so the first rounds' bids land early, not late.
 		off = max(off+m, c.lastHi)
+	} else if !c.NoDrift && !c.NoUnsteadyFloor && c.have && c.restartsSince(nowMs-unsteadyWindowMs) > 0 {
+		// Card #149: the same floor for as long as the clock is unsteady and the model is off (a step period the
+		// openings cannot see, a drift that stopped, a model not yet sure): early, never late.
+		off = max(off, c.lastHi)
 	}
 	return off
 }
