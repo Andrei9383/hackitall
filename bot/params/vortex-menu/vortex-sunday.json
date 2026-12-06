@@ -6,5 +6,6 @@
  "fixAnyCash": true,
  "anchorFloorFrac": 0.03,
  "despJitter": true,
- "claimFree0": 12
+ "claimFree0": 12,
+ "starveNoShield": 2000
 }

@@ -4,7 +4,7 @@
   "sunday": {
    "lineup": "vortex@params/vortex-menu/vortex-sunday.json",
    "seat": "--strategy auto --params params/vortex-menu/vortex-sunday.json",
-   "what": "vortex-sunday (#172): the shipped seat"
+   "what": "vortex-sunday (#172 + #175 starveNoShield): the shipped seat"
   },
   "vortex": {
    "lineup": "vortex",
