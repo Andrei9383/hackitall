@@ -80,6 +80,9 @@ type Params struct {
 	BidPerPop    float64 `json:"BidPerPop"`    // ladder: first bid = BidPerPop x pop share (capped by Alpha x (balance - Reserve))
 	SecondFracLo float64 `json:"SecondFracLo"` // second-store cap, uniform per round
 	SecondFracHi float64 `json:"SecondFracHi"`
+	// FracShift (card #139, regime-flip rooms): added to the first-store caps (FirstFracLo/Hi, CapHi, Alpha), clamped
+	// to [0.01, 1]: the field bids that much more (or less) of its cash on the stores it wants. 0 = as fitted.
+	FracShift    float64 `json:"FracShift"`
 	SecondProg   float64 `json:"SecondProg"`   // second store: no bid before this share of the rounds
 	SecondLate   int     `json:"SecondLate"`   // bench: second store only when rounds left (this one included) <= this
 	SecondRank   int     `json:"SecondRank"`   // second store: pop rank <= this (0 = any)

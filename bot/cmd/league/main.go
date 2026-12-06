@@ -187,7 +187,12 @@ func main() {
 				fatal(err)
 			}
 		}
-		*hideTicks, *mapVisible = tf.HideTicks, tf.MapVisible
+		mvSet := false // card #171: an explicit --map-visible (e.g. =false) overrides the room's setting
+		flag.Visit(func(f *flag.Flag) { mvSet = mvSet || f.Name == "map-visible" })
+		*hideTicks = tf.HideTicks
+		if !mvSet {
+			*mapVisible = tf.MapVisible
+		}
 		if *suiteSel == "" {
 			suiteSels = tf.Suites
 		}
