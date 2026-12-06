@@ -1,0 +1,9 @@
+[
+{"name": "s40/g12", "trialfield": "trialfield-s40-g12", "ticks": [500], "weight": 1},
+{"name": "s40/g12-weak", "trialfield": "trialfield-s40-g12-weak", "ticks": [500], "weight": 1},
+{"name": "s40/g12-alive", "trialfield": "trialfield-s40-g12-alive", "ticks": [500], "weight": 1},
+{"name": "s40/g7", "trialfield": "trialfield-s40-g7", "ticks": [500], "weight": 1},
+{"name": "s40/g7-weak", "trialfield": "trialfield-s40-g7-weak", "ticks": [500], "weight": 1},
+{"name": "s40/pb13", "trialfield": "trialfield-pb13", "ticks": [500], "weight": 1},
+{"name": "s40/pb13-weak", "trialfield": "trialfield-pb13-weak", "ticks": [500], "weight": 1}
+]
