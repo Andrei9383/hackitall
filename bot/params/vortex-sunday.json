@@ -3,8 +3,8 @@
  "fixInitLatch": true,
  "cashGuard": true,
  "firstLeadMs": 700,
- "fixDeadEarly": true,
  "fixAnyCash": true,
  "anchorFloorFrac": 0.03,
- "despJitter": true
+ "despJitter": true,
+ "claimFree0": 12
 }
