@@ -1,0 +1,667 @@
+{
+ "_about": "Per-family behaviour measured on two practice exports of map 'Sunday40' (14 zones, 40 stores, 7 drills 18/18/21/21/21/21/24, R = 3 x average list = 61.71, cheapest 18), 20 houses, 500 ticks x 2 s, 10 s rounds, max 2 stores, start 100,000: G7 = game 7 and G12 = game 12 ('practice fixed'). Our bot is in neither. Source: arena/trial/scout3.py (per-house tables, hypotheses, fingerprints, diff), arena/trial/profile.py --check OK on both, arena/trial/crossgame.py + scout3_families.py (cross-game match against the five earlier exports in scout2-crossgame.json). Same schema as profiles-scout2.json. 'ms before end' = round END_TIME - bid TIMESTAMP (same server clock; contended bids can be stamped up to ~1 s early, see trialdata.py). In G12 five houses (Q Jumper, Echipa 13, Echipa 14, Rival Leader, Sniper) stopped all requests at ticks 222-231 (killed mid-game): their zone-mates' results in G12 are inflated (see neighbour_adjusted in team/reports/trial/scout3.md). Fields marked 'guess' are inferences. Late addition: G13 = game 13 'practice base' on a new map (12 zones, drills 18/19/22/22/22/23/24, R = 64.29, T = 500); Bot 7 stopped at t60, Erikobot-1/2 at t479/488.",
+ "engine": {
+  "share": "customers of store i in zone z = round(pop_z * rating_i / sum of ratings of the OWNED stores of z): unsold stores take no share, a killed house's store decays to rating 0.5 and leaks its share to its zone-mates (SimulationEngine.simulateShopping)",
+  "contracts": "submitted at S, activated at S+1 (startTick = S+1), deliveries S+2..endTick (= S + duration): duration-1 deliveries for duration paid. Cancel refund = 80 % x price x qty x (duration - (cancelTick - startTick)); at EndTick-1 that is 1.6 ticks of cost for 1 delivery given up (ContractRefundCalculator). Cost per delivered unit x list: 50-tick 1.0204, 50-tick + cancel at EndTick-1 1.0083, 5-tick 1.25 (1.133 with the cancel)",
+  "drills": "the two 18-drills (1,490 + 1,589 = 3,079/tick) are 95-100 % used all game in both games; the field sells ~4,200 units/tick, so ~1,100/tick come from 21-drills; the 24-drill is never used. The queue sorts by offered price: +1 on an 18-drill outranks every +0 contract",
+  "auction": {
+   "rounds": 40,
+   "unsold": {
+    "G7": [
+     "Outpost 10 (r23, fair 93)",
+     "Outpost 28 (r25, fair 126)"
+    ],
+    "G12": [
+     "Outpost 07 (r40, fair 200, only Echipa 14 had a slot)"
+    ]
+   }
+  },
+  "killed_in_G12": {
+   "Echipa 13": 231,
+   "Echipa 14": 231,
+   "Sniper": 231,
+   "Q Jumper": 231,
+   "Rival Leader": 228
+  }
+ },
+ "families": {
+  "teamA-v3": {
+   "identity": "'Diana 1', 'Diana 2', 'Diana 3' (G12 only). Same code markers as teamA-v2 / Regular (tick-0 price ceil(3R)+1 = 187, contracts trimmed to end at T, cancel at EndTick-1, ~240-260 ms submit latency). New since S2: every seat now single-shots (S2's Diana 2 laddered), caps up from 0.63-0.71 to 0.79-0.85 x cash, cheapest drill at +1 instead of the third drill at 0, a deep 27 undercut then a time/rating ramp. G13: 'Diana 1', 'Diana 2', 'Diana 3' again, 1st / 2nd / 4th.",
+   "results": {
+    "G12": {
+     "Diana 2": [
+      1,
+      2771469
+     ],
+     "Diana 3": [
+      12,
+      1270715
+     ],
+     "Diana 1": [
+      13,
+      1202082
+     ]
+    },
+    "G12_neighbour_adjusted": {
+     "Diana 2": 1826883,
+     "Diana 3": 1018924,
+     "Diana 1": 1151769
+    },
+    "G13": {
+     "Diana 1": [
+      1,
+      2532588
+     ],
+     "Diana 2": [
+      2,
+      2322022
+     ],
+     "Diana 3": [
+      4,
+      1942699
+     ]
+    },
+    "G13_neighbour_adjusted": {
+     "Diana 1": 1958651,
+     "Diana 2": 1895038,
+     "Diana 3": 1745570
+    }
+   },
+   "auction": {
+    "style": "one sealed bid per round, 118-660 ms before the end (median 265 / 320 / 495 ms), never answers an outbid",
+    "first_round": {
+     "Diana 2": 5,
+     "Diana 1": 22,
+     "Diana 3": 22
+    },
+    "amount": "visible high x 1.38 when that fits under the cap (Diana 1 r22: 57,218 -> 78,962; Diana 3 r23: 57,375 -> 79,179), else the cap (Diana 2 r12: 84,863 = 0.849 x cash on Outpost 12, fair share 273)",
+    "cap_store1_frac_cash": [
+     0.79,
+     0.92
+    ],
+    "store2": "0.07-0.70 x what is left (5,298 / 1,439 / 14,571)",
+    "overpay": "Diana 1 / 3 paid 673 / 854 per fair-share customer (field median 190-237) for 1-zone stores of fair 117 / 93, pushed by Q Jumper's visible 57k bids",
+    "G13": "one sealed bid on a top-3 fair-share 2-zone store (351 / 348 / 346): 88,039 (0.88, 217 ms), 88,088 (0.88, 138 ms), 91,358 (0.92, 496 ms), each over Andrei's finished ladder (81-83k); second store uncontested at 3,752 / 3,777 / 534; probe bids 0.07-0.31 x cash 0.5-1 s out on other stores"
+   },
+   "supply": {
+    "tick0": "3-30-tick contracts on the cheapest drill at +1, 156-244 ms after PLAYING",
+    "steady": "50-tick for 55-63 %, the rest 5-15 ticks, qty 10-14 (0.022-0.024 x shelf), premium +1 on drill rank 1 (18), cancel at EndTick-1 0.96-0.99, last contracts end exactly at T",
+    "paid_per_delivered_unit": 19.3,
+    "waste": 0.002,
+    "G13": "50-tick 54-58 %, drill rank 1 (the only 18) at premium 0 (64 %) or +1 (35 %), cancel at EndTick-1 80-83 %"
+   },
+   "pricing": {
+    "tick0": "ceil(3R)+1 = 187",
+    "warmup": "t1 53-57, falls to 27 by t10-50",
+    "trough": "27 = 0.437 R (0.89-0.92 x zone sales-weighted average) from t~25 to t~125",
+    "ramp": "+1 every ~12-25 ticks from t125: 30 (t200), 35 (t300), 38 (t400), 40-41 (t490); seat that reached rating 5 first ramped first (Diana 1 40 at t350, Diana 2 36-37)",
+    "after_t200_vs_zone": 1.0,
+    "endgame": "Diana 2 raised Outpost 12 from 41 to 49 for the last 2 ticks",
+    "fit_G12_G13": "not identical per store (all 6 equal on 29 % / 6 % of ticks, spread 1-4) but the same levels on two maps: opening ~0.9-0.95 R for 10-30 ticks, trough 27 = 1.5 x cheapest drill (18 on both maps) from t~50 to t~175, linear ramp to (R + cheapest)/2 = 39.9 / 41.1 at ~0.95 T, +1..+9 on 1-2 stores in the last 1-2 ticks. OLS t125-490: time alone R2 0.942 / 0.920 (+4.02 / +4.15 per 100 ticks); own rating adds +1.96 / +0.58 per point (R2 +0.006 / +0.002); zone average at t-1 adds R2 +0.011 / +0.015 (partly circular)"
+   },
+   "api": {
+    "submit_latency_ms_after_tick": [
+     238,
+     258
+    ]
+   },
+   "imitation": {
+    "auction": {
+     "one_bid_per_round": true,
+     "ms_before_end": [
+      120,
+      500
+     ],
+     "first_round_frac": [
+      0.12,
+      0.55
+     ],
+     "amount": "min(visible_high * 1.38, cap)",
+     "cap_frac_cash": [
+      0.85,
+      0.92
+     ],
+     "store2_cap_frac_cash": [
+      0.35,
+      0.7
+     ],
+     "answers_outbid": 0.0
+    },
+    "pricing": {
+     "tick0": "ceil(3R)+1",
+     "opening_x_R": 0.92,
+     "opening_ticks": [
+      10,
+      30
+     ],
+     "trough": "1.5 x cheapest drill",
+     "trough_until_tick_frac": 0.35,
+     "ramp_to": "(R + cheapest)/2",
+     "ramp_end_tick_frac": 0.95,
+     "rating_term_per_point": [
+      0.6,
+      2.0
+     ],
+     "last_ticks_raise": [
+      1,
+      9
+     ]
+    },
+    "supply": {
+     "drill": "cheapest",
+     "premium": 1,
+     "duration": "cap for ~60 %, 5-15 otherwise",
+     "qty_frac_shelf": 0.023,
+     "cancel": "EndTick-1",
+     "trim_to_T": true
+    }
+   },
+   "exploits": [
+    "Its shot is visible high x 1.38 up to 0.79-0.85 x cash: a visible bid placed before ~500 ms on a store we do not want makes Diana pay 1.38x it (Diana 1/3 paid 79k for small stores). Risky: we may win it.",
+    "Bids land 120-500 ms out: a sealed bid after ~120 ms (server time) above 0.85 x its cash beats it.",
+    "Its rating build undercuts to 27 for ~100 ticks: zone-mates of a Diana store lose share early; the ramp after t125 is predictable."
+   ]
+  },
+  "andrei": {
+   "identity": "Four G12 seats 'Andrei 70%', 'Andrei 30%', 'Andrei 20%', 'Andrei 5%' and four G7 seats 'Nutmeg House', 'Clove House', 'Anise House', 'Andreea': identical markers (tick-0 price ceil(1.1R) = 68, tick-0 burst of 4-12 five/six-tick contracts at +0 on drill rank 2 within 50-122 ms of PLAYING, then 50-tick + cancel at EndTick-1, last contracts end at T+1, price timetable ceil(R/2) + floor(t/100), ~27-62 ms latency). Two auction modes: ladder (70/30/20 %, Nutmeg, Clove, Andreea) and sealed (5 %, Anise). The 'spice-named' G7 seats are therefore NOT one unknown owner: Nutmeg / Clove / Anise run Andrei's code; Sumac / Cardamom / Fennel / Mace are other bots (spicehouse below). G13: one seat 'Andrei' (ladder; trait match 16/16 with Clove, Nutmeg and Andrei 30%), 3rd 1,967,968; ladder finished ~7.6 s before the end in every round, runner-up to Diana's sealed shots on the three top stores (82,719 / 82,415 / 81,024), won Outpost 69 (fair 274) at 88,029 in r28.",
+   "results": {
+    "G7": {
+     "Nutmeg House": [
+      1,
+      2530504
+     ],
+     "Clove House": [
+      2,
+      2201259
+     ],
+     "Andreea": [
+      7,
+      1652610
+     ],
+     "Anise House": [
+      10,
+      1408158
+     ]
+    },
+    "G12": {
+     "Andrei 70%": [
+      2,
+      2347888
+     ],
+     "Andrei 30%": [
+      4,
+      2161774
+     ],
+     "Andrei 5%": [
+      5,
+      2019823
+     ],
+     "Andrei 20%": [
+      8,
+      1797938
+     ]
+    },
+    "S1_S2": "Andrei 1-3: 1st / 7th / 10th (S1), 2nd / 5th / 10th (S2)",
+    "G13": {
+     "Andrei": [
+      3,
+      1967968
+     ]
+    }
+   },
+   "auction": {
+    "ladder": "small opening bid at round open (0.01-0.05 x cash, ~9.98 s before end), a x1.5 jump over the visible high at ~9.45 s, then answers every outbid in ~170-350 ms (bids ~530 ms apart) with x1.1-1.5 until its cap; in some rounds one final snipe 240-500 ms before the end at x1.12-1.25 over the high (70 % in r19/24/25/27, 30 % in r20/29/38). Caps 0.2-0.83 x cash and store-dependent (30 %: <31.7k on Outpost 29 at r8 but >=83.3k on Outpost 15 at r15).",
+    "sealed": "one bid per round 338-345 ms before the end, the SAME amount repeated until it wins: Andrei 5 % 62,513 (0.625) x2 then 29,232 (0.78) x2; Anise 75,422 (0.754) x3",
+    "siblings": "no coordination: 30 % vs 70 % on Outpost 15 (r15) to 83,282; 20 % vs 70 % on Outpost 04 / 32 (r17-18) from 4k to 69,209 and 22,022",
+    "percent_label": "not a cash fraction, not a bid-shading factor (70 % stopped at 58.7k on Outpost 12 while 30 % went to 62.6k and 20 % to 73.9k: a (1-p) shading would give ratios 0.43 / 0.38, observed >= 0.79). Monotone only in: store spend 91.7k / 91.2k / 87.8k / 48.3k and first winning round r8 / r17 / r15 / r27 for 5 / 20 / 30 / 70 %, and only 70 % priced above the timetable late (36-40 from t400). Best guess: an auction patience / aggressiveness knob plus a late-price option (guess)."
+   },
+   "supply": {
+    "tick0": "4-12 contracts of 5-6 ticks, qty 12-37, drill rank 2, +0, 50-122 ms after PLAYING",
+    "steady": "50-tick (47-68 %), qty 5-16 (0.010-0.036 x shelf), premium 0, drill rank 2 then ranks 3-6 when the 18s are full, cancel at EndTick-1 (0.82-1.00; 20 % and 5 % also cancel ~4 ticks before end on 13-15 %), ends at T+1",
+    "paid_per_delivered_unit": [
+     18.9,
+     19.8
+    ],
+    "waste": "0.1-0.4 % (Andreea 16 %)"
+   },
+   "pricing": {
+    "tick0": "ceil(1.1R) = 68 (S2: 75 = ceil(1.1 x 67.71))",
+    "warmup": "t1-25 between 30 and 58, descending",
+    "steady": "ceil(R/2) + floor(t/100) = 31, 32, 33, 34, 35 (identical across seats whatever their rating: a timetable)",
+    "late_70pct": "36 (t400), 39 (t450), 40 (t490)",
+    "vs_zone": [
+     0.91,
+     1.03
+    ]
+   },
+   "api": {
+    "submit_latency_ms_after_tick": [
+     27,
+     62
+    ]
+   },
+   "imitation": {
+    "auction": {
+     "ladder": {
+      "open_frac_cash": [
+       0.01,
+       0.05
+      ],
+      "jump": 1.5,
+      "raise_ratio": [
+       1.1,
+       1.5
+      ],
+      "react_ms": [
+       170,
+       350
+      ],
+      "snipe_ms": [
+       240,
+       500
+      ],
+      "snipe_ratio": [
+       1.12,
+       1.25
+      ],
+      "cap_frac_cash": [
+       0.2,
+       0.83
+      ]
+     },
+     "sealed": {
+      "ms_before_end": [
+       338,
+       345
+      ],
+      "frac_cash": [
+       0.62,
+       0.78
+      ],
+      "repeat_until_win": true
+     }
+    },
+    "pricing": {
+     "tick0": "ceil(1.1R)",
+     "curve": "ceil(R/2) + floor(t/100)",
+     "late_option": "70 %: +1 per ~25 ticks from 0.8 T up to 0.65 R"
+    },
+    "supply": {
+     "tick0_burst": "4-12 x 5-tick, qty ~0.03 x shelf",
+     "duration": "cap",
+     "drill": "rank 2 at +0, then the next cheapest",
+     "cancel": "EndTick-1",
+     "end": "T+1"
+    }
+   },
+   "exploits": [
+    "Its ladder is finished ~7-9 s before the end; only an occasional snipe at 240-500 ms: a sealed bid after ~240 ms above its last visible bid wins whenever its snipe does not fire.",
+    "Seats bid each other up: a store with two Andrei seats interested is expensive; the tail after they have spent is cheap (G12 r37 Outpost 34 at 15,515).",
+    "Premium 0 on the 18-drills: any +1 contract jumps its queue."
+   ]
+  },
+  "teamD-ioan": {
+   "identity": "'Ioan 1', 'Ioan 2' (G7, G12); same code as S1 'ioan 1' and the trial Team D: price 1,000,000 at tick 0 (and up to t5-10 on some stores), first contracts at tick 1, 50-tick + cancel at EndTick-1, trimmed to T, latency 385-472 ms.",
+   "results": {
+    "G7": {
+     "Ioan 1": [
+      3,
+      2169679
+     ],
+     "Ioan 2": [
+      9,
+      1573647
+     ]
+    },
+    "G12": {
+     "Ioan 1": [
+      3,
+      2236690
+     ],
+     "Ioan 2": [
+      14,
+      1119853
+     ]
+    }
+   },
+   "auction": {
+    "style": "one bid per round 245-417 ms before the end, never answers",
+    "first_round": {
+     "G7": [
+      30,
+      21
+     ],
+     "G12": [
+      9,
+      35
+     ]
+    },
+    "frac_cash": [
+     0.45,
+     0.65
+    ],
+    "store2": "0.08-0.49",
+    "change_since_S1": "S1 bid ~0.07 x cash 4-6 s out on 13 rounds; now 0.45-0.65 at ~250-400 ms on 2-5 rounds: a new auction module"
+   },
+   "supply": {
+    "steady": "50-tick (69-81 %), qty 6-19, premium 0-2, drill 1-2 (G7) / 4-6 = the 21-drills (G12 Ioan 1)",
+    "stock": "holds 0-3 % of shelf yet fill 0.99 (just in time)",
+    "paid_per_delivered_unit": [
+     20.0,
+     21.4
+    ]
+   },
+   "pricing": {
+    "tick0": "1000000",
+    "steady": "0.93-1.08 x zone average, 24-55 changes per 100 ticks per store (the most active pricer)",
+    "late": "37-44"
+   },
+   "imitation": {
+    "auction": {
+     "one_bid_per_round": true,
+     "ms_before_end": [
+      245,
+      420
+     ],
+     "first_round_frac": [
+      0.22,
+      0.85
+     ],
+     "frac_cash": [
+      0.45,
+      0.65
+     ]
+    },
+    "pricing": {
+     "tick0": "1000000 for 1-5 ticks",
+     "rule": "track the zone average x 0.95-1.05, many small moves"
+    },
+    "supply": {
+     "duration": "cap",
+     "cancel": "EndTick-1",
+     "trim_to_T": true,
+     "stock_target_frac_shelf": 0.02
+    }
+   },
+   "exploits": [
+    "First tick(s) at 1,000,000: no sales, its zone-mates get its customers' demand at tick 1-5 (small).",
+    "Late snipe 245-420 ms: beatable by a bid after ~240 ms."
+   ]
+  },
+  "stefan": {
+   "identity": "'Stefan 1', 'Stefan 2' (G7, G12): tick-0 price ceil(R)+1 = 63, tick-0 5-6-tick contract at +2 on drill rank 1, 50-tick + cancel at EndTick-1, ends T+1, keeps bidding after it holds 2 stores (11-23 STORE_LIMIT_REACHED per game).",
+   "results": {
+    "G7": {
+     "Stefan 1": [
+      4,
+      1997842
+     ],
+     "Stefan 2": [
+      20,
+      743536
+     ]
+    },
+    "G12": {
+     "Stefan 1": [
+      6,
+      1950846
+     ],
+     "Stefan 2": [
+      11,
+      1429089
+     ]
+    },
+    "G13": {
+     "Stefan 1": [
+      5,
+      1529364
+     ],
+     "Stefan 2": [
+      7,
+      1395370
+     ]
+    }
+   },
+   "auction": {
+    "style": "single sealed bid 1-112 ms before the end (G12 Stefan 1: 23-24 ms; Stefan 2: 98-109 ms; G7 1-114 ms), early rounds r2-r6",
+    "frac_cash": [
+     0.69,
+     0.95
+    ],
+    "store2": "0.78-0.89 x what is left",
+    "G13": "one store each: Stefan 2 r2 81,067 (0.81) at 89 ms, Stefan 1 r16 77,827 (0.78) at 26 ms"
+   },
+   "supply": {
+    "steady": "50-tick 66-69 %, qty 10-15, premium +1, drill rank 1",
+    "paid_per_delivered_unit": [
+     19.7,
+     21.4
+    ]
+   },
+   "pricing": {
+    "steady": "0.93-1.0 x zone, ramp to 39-40 in the last 100 ticks",
+    "bug": "G7 Stefan 2 held 63 (> R = 61.71 -> zero willing demand) on both stores until t~250: rank 20"
+   },
+   "imitation": {
+    "auction": {
+     "one_bid_per_round": true,
+     "ms_before_end": [
+      10,
+      110
+     ],
+     "rounds": "first 2-6 rounds with a 2-zone store",
+     "frac_cash": [
+      0.69,
+      0.95
+     ]
+    },
+    "pricing": {
+     "tick0": "ceil(R)+1",
+     "rule": "0.95 x zone until 0.7 T, then +1 per ~20 ticks to 0.65 R"
+    },
+    "supply": {
+     "duration": "cap",
+     "premium": 1,
+     "drill": "cheapest",
+     "cancel": "EndTick-1"
+    }
+   },
+   "exploits": [
+    "Unbeatable on timing (23 ms); beat it on amount (it shoots 0.69-0.95 x cash in the first rounds) or let it have those rounds."
+   ]
+  },
+  "byte": {
+   "identity": "'Byte M3 Pro' (G7, G12), 'Byte M3 Pro 2' (G12): tick-0 price 124 (2.01 R), single sealed bids 145-330 ms, first store dirt cheap in r1-r4 (905-26,596), second 0.56-0.83 x cash; G7 3-tick contracts, G12 50-tick; premium +1; 18-21 % of ticks with a full shelf (waste 0.6-1.1 %). G13: 24 / 36-tick contracts at premium +2 / +3, cancels 0.5 / 0.0; Byte M3 Pro 2 laddered (4.8 bids per round, ~4.1 s out).",
+   "results": {
+    "G7": {
+     "Byte M3 Pro": [
+      5,
+      1743864
+     ]
+    },
+    "G12": {
+     "Byte M3 Pro": [
+      7,
+      1839688
+     ],
+     "Byte M3 Pro 2": [
+      15,
+      1062186
+     ]
+    },
+    "G13": {
+     "Byte M3 Pro": [
+      11,
+      1024010
+     ],
+     "Byte M3 Pro 2": [
+      13,
+      1001544
+     ]
+    }
+   },
+   "pricing": {
+    "steady": "1.0-1.08 x zone, ramp to 40-42"
+   },
+   "imitation": {
+    "auction": {
+     "store1": "first rounds, any store, 0.01-0.27 x cash",
+     "store2": "0.56-0.83 x cash, 230-330 ms"
+    },
+    "pricing": {
+     "tick0": "2R",
+     "rule": "1.05 x zone, ramp to 0.67 R"
+    },
+    "supply": {
+     "duration": "cap (G12) or 3 (G7)",
+     "premium": 1
+    }
+   }
+  },
+  "octabot": {
+   "identity": "'Octabot' (G7), 'Octabot 3', 'Octabot 4' (G12): tick-0 price 0.53-0.60 R, 30-tick contracts with no cancels on drill rank 5 (21) at +0, first store ~1k in r1-r3, second 0.46-0.93 x cash with x1.06 raises and a 119-213 ms snipe; price flat 36 then 40 in the last 40 ticks.",
+   "results": {
+    "G7": {
+     "Octabot": [
+      11,
+      1374081
+     ]
+    },
+    "G12": {
+     "Octabot 4": [
+      9,
+      1683295
+     ],
+     "Octabot 3": [
+      10,
+      1644139
+     ]
+    }
+   },
+   "imitation": {
+    "auction": {
+     "raise_ratio": 1.06,
+     "snipe_ms": [
+      119,
+      213
+     ],
+     "store2_frac_cash": [
+      0.46,
+      0.93
+     ]
+    },
+    "pricing": {
+     "tick0": "0.6 R",
+     "rule": "flat 0.583 R, 0.65 R in the last 0.08 T"
+    },
+    "supply": {
+     "duration": 30,
+     "cancel": "never",
+     "drill": "rank 5"
+    }
+   }
+  },
+  "filler": {
+   "identity": "'Echipa 13', 'Echipa 14', 'Q Jumper', 'Rival Leader', 'Sniper' (G7, G12): tick-0 price ceil(R) = 62, contracts from tick 1, repeated bid amounts (Rival Leader 11,578 / 17,399 / 1,500), probably one operator's archetype bots (guess). G7: ladders x1.03-1.2 answering 73-78 % in 450-1,000 ms, prices 39-42 (1.05-1.2 x zone) so ratings fall to 0.5-2.4. G12: all five stopped every request at ticks 222-231 (killed) and decayed to rating 0.5.",
+   "results": {
+    "G7": {
+     "Rival Leader": [
+      12,
+      1320739
+     ],
+     "Sniper": [
+      16,
+      915529
+     ],
+     "Echipa 13": [
+      17,
+      875667
+     ],
+     "Q Jumper": [
+      18,
+      773972
+     ],
+     "Echipa 14": [
+      19,
+      748456
+     ]
+    },
+    "G12": "16th-20th (24k-592k)"
+   },
+   "imitation": {
+    "note": "for zoo rooms: a G7-like seat = ladder x1.1, price 0.66 R flat, 50-tick contracts on drills 4-6 at +1, cancel EndTick-1; a G12-like seat = the same, killed at 0.45 T"
+   }
+  },
+  "moto1-g7": {
+   "identity": "'Moto1' (G7): tick-0 price 37 (0.60 R), 15-tick contracts never cancelled, fixed +800 raises, prices 36-41 with one store at 1.1-1.2 x zone (rating 1.7 at the end).",
+   "results": {
+    "G7": {
+     "Moto1": [
+      13,
+      1299779
+     ]
+    }
+   }
+  },
+  "housebot": {
+   "identity": "Organizer-style house bots (guess): G7 'Sumac House', 'Cardamom House', 'Fennel House', 'Mace House' reappear in G13 as 'Bot 8', 'Bot 1', 'Bot 2', 'Bot 3' (Bot 2 = Fennel: identical store spend 61,450 and bid fractions 0.357 / 0.400; Bot 3 = Mace: sealed 70,000 = 0.70 x cash at ~320-345 ms). Bots 4-7 (G13) are new. G7 only: 'Sumac House', 'Cardamom House', 'Fennel House', 'Mace House' (and Andreea) share low latency (21-33 ms) and a STREAM_RECONNECT_LIMIT storm in server.log (4-12 rate-limited errors each, taking turns every ~5-10 s), so one machine; their code differs per seat. Sumac / Cardamom: price 1,000,000 at tick 0 (like Ioan, but 21-30 ms latency); Fennel / Mace: tick-0 price 0.52-0.53 R; Mace bids one sealed 70,000 (0.70) x6 at 341-348 ms (Anise's timing); Cardamom bid 1 credit and won Outpost 20 for 1 (r22, no other bidder); Sumac raised its last-tick prices to 53 / 63.",
+   "results": {
+    "G7": {
+     "Sumac House": [
+      6,
+      1707251
+     ],
+     "Fennel House": [
+      8,
+      1576010
+     ],
+     "Cardamom House": [
+      14,
+      1296789
+     ],
+     "Mace House": [
+      15,
+      973488
+     ]
+    },
+    "G13": {
+     "Bot 2": [
+      6,
+      1401414
+     ],
+     "Bot 1": [
+      9,
+      1229364
+     ],
+     "Bot 5": [
+      12,
+      1006007
+     ],
+     "Bot 4": [
+      14,
+      967758
+     ],
+     "Bot 8": [
+      15,
+      960007
+     ],
+     "Bot 3": [
+      18,
+      773512
+     ],
+     "Bot 6": [
+      19,
+      72262
+     ],
+     "Bot 7": [
+      20,
+      19463
+     ]
+    }
+   },
+   "imitation": {
+    "note": "too heterogeneous for one zoo bot; Fennel = flat 0.535 R then +1 per 50 ticks from t250, 50-tick, no cancels, +1 on drill 1; Mace = flat 32, 24-tick qty 0.157 x shelf, 16 % waste"
+   }
+  }
+ }
+}
