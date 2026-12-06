@@ -499,6 +499,21 @@ type Params struct {
 	ConcSnipeSeen     float64 `json:"concSnipeSeen"`
 	ConcSnipeAnswerMs float64 `json:"concSnipeAnswerMs"`
 
+	// ---- card #168: anti-anchor floor and cheap premium harvest (auction_harvest.go); all off by default ----
+
+	// HarvFloorLo > 0 (1a): on a premium store the sealed bid is at least min(cap, F + jitter), F =
+	// clamp(max(HarvFloorLo x start, HarvFloorMul x the dearest cheap rival win on a premium store), HarvFloorLo,
+	// HarvFloorHi x start). HarvSweep (1b): rule 2's veto is lifted on a good premium store (v2Pi >= HarvGoodFrac x
+	// the median of the premium stores for sale) whose standing bid is <= HarvFloorHi x start, with the cap at F.
+	// HarvPatience (1c): holding one of two, skip a non-premium store while better premium stores to come outnumber
+	// the rivals with a free slot who hold our spendable cash.
+	HarvFloorLo  float64 `json:"harvFloorLo"`
+	HarvFloorHi  float64 `json:"harvFloorHi"`
+	HarvFloorMul float64 `json:"harvFloorMul"`
+	HarvGoodFrac float64 `json:"harvGoodFrac"`
+	HarvSweep    bool    `json:"harvSweep"`
+	HarvPatience bool    `json:"harvPatience"`
+
 	// ---- premium only where priority pays (card #101) ----
 
 	// PremSwitch: a map-level switch read at the first supply call: on a map where supply is the binding
@@ -780,6 +795,11 @@ func DefaultParams() Params {
 		ConcSnipeSeen:     0.5,
 		ConcSnipeAnswerMs: 400,
 
+		HarvFloorLo:  0, // card #168: off by default (params/c168-*.json turn it on)
+		HarvFloorHi:  0.05,
+		HarvFloorMul: 1.15,
+		HarvGoodFrac: 0.8,
+
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
 		DumpShieldMaxRun: 4,
@@ -853,6 +873,8 @@ func (p Params) validate() error {
 		!(p.ConcRichFrac >= 0 && p.ConcRichFrac <= 1), !(p.ConcRichPer >= 0), !(p.ConcHeatFrac >= 0 && p.ConcHeatFrac <= 1),
 		p.ConcHeatN < 0, p.ConcWindow < 1, !(p.ConcFloorQ >= 0 && p.ConcFloorQ <= 1), !(p.ConcReserveWC >= 0),
 		!(p.ConcLeftMax >= 0 && p.ConcLeftMax <= 1), !(p.ConcJitterFrac >= 0 && p.ConcJitterFrac <= 0.1), p.ConcHeatTopK < 0,
+		!(p.HarvFloorLo >= 0 && p.HarvFloorLo <= 0.5), !(p.HarvFloorHi >= 0 && p.HarvFloorHi <= 0.5), !(p.HarvFloorMul >= 0),
+		!(p.HarvGoodFrac >= 0),
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1,
 		p.TightUtil < 0, p.TightUtil > 1, math.IsNaN(p.TightUtil), p.TightMissTicks < 0, p.TightTrancheQty < 1,

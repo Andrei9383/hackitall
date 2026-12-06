@@ -661,7 +661,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			break
 		}
 		c.cap = s.bidCap(o, ix, &plan, &c.r)
-		if c.cap < effectiveBase(o, &c.r, s.bids[c.r.ID]) || s.guardVeto(o, &plan, &c.r, c.val) || // card #49 rule 2
+		if c.cap < effectiveBase(o, &c.r, s.bids[c.r.ID]) || s.harvVeto(o, ix, &plan, &c.r, c.val, &c.cap) || // card #49 rule 2, card #168
 			s.domKeep(o, ix, &plan, &c.r) { // card #131
 			continue
 		}
@@ -763,6 +763,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 			amount = s.domAmount(o, ix, &v, &r, base, c.cap, amount)   // card #131
 			amount = s.top1Amount(o, ix, &v, &r, c.cap, amount)        // card #148
 			amount = s.concAmount(o, ix, &v, &r, c.cap, amount)        // card #159
+			amount = s.harvAmount(o, ix, &v, &r, c.cap, amount)        // card #168
 		default:
 			amount = s.guardAmount(o, ix, &v, &r, c.cap, amount) // card #49 rule 3
 		}
