@@ -189,19 +189,79 @@ step spread seen on the host. The flag stays (`--clock-step-safety`).
   warm-up GET 600 ms before each bid) those rounds land ~+100-180 ms early, and only a step between the warm-up and
   the bid (~3 % of rounds in simulation) still costs ~1.3 s.
 
+## 6b. Card #149: fail early (review of #137 by another model, every claim tested)
+
+Rule for Sunday: a residual clock error may make a bid early (up to ~1 s in about 1 round in 3), never late. One flag
+undoes all of it: `--clock-fail-early=false` = the clock as #137 left it.
+
+**Step sizes, re-measured** (server.log tick gaps, untrusted data, `python3 -I`): game 1 1.01-1.20 s (median 1.13),
+game 4 1.13-1.21 (1.16; one 1.70 outlier), game 5 1.20-1.30 (1.23), game 12 1.43-1.54 (1.47), game 15 1.49-1.61
+(1.55); period 30-32 s. The step is the drift accumulated over a period (the host is pulled back to true time;
+3.6-5.0 %/s by game). Within a game consecutive steps differ by sd 26-39 ms (game 1: 99, 1 s ticks are noisier).
+
+**Scenario suite** (`TestClockScenarios`: 30 rounds, 12 seeds, a minute of lobby with steps in it; late = the
+clock's own part of the landing <= 0; sealed bids aim 175 ms + 1.5 x one-way, DNQ-safety bids 1,100 ms):
+
+| scenario | #137 late (of 360) | #149 late | DNQ bids late #137 / #149 |
+|---|---|---|---|
+| scrim 4.5 %/s 1.45 s / 31 s; trial 3.7 %/s 1.15 s; steps +-150 ms | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 |
+| steps 1.45 then 1.10 s; alternating 1.45 / 1.05; 1.45 then 1.80 | 10 / 10 / 16 | 0 / 0 / 0 | 0 / 0 |
+| drift stops at 150 s (frozen / set back) | 17 / 17 | 0 / 0 | 0 / 0 |
+| step every round (0.45 s / 10 s); every 2 rounds (0.9 s / 20 s, from round 2) | 6 / 109 | 0 / 3 | 0 / 0 |
+| 1.5 %/s (from round 3); 7 %/s (from round 1) | 5 / 0 | 0 / 0 | 0 / 0 |
+| scrim + 5 % of events 250-300 ms late | 9 | 1 | 0 / 0 |
+| steady (+-250-300 ms jitter) | 0 | 0 | 0 / 0 |
+| slow clock -4.5 %/s stepped forward (residual) | 114 | 116 | 6 / 6 |
+
+**Claims, verdicts, fixes** (failing test first; each fix has a switch in `live.Clock`, all off with the flag):
+1. *Date-caught step back = old line - known step*: late when the step is smaller than the known one or the drift
+   stopped (the line was high, not stepped). Confirmed (rows 2-3). Now the line goes to that header's upper bound
+   (the truth is at most there) and every later upper bound below tightens it (`StepKnown` = before). Cost: rounds
+   whose step a Date header caught land mean 441-479 ms before the deadline (min 255-318) instead of 340; visible
+   to rivals either way (the last broadcast poll is at -250 ms).
+2. *Forward jump anchored at the lower bound*: confirmed; now the upper bound (`DateRaiseLo` = before). A forward
+   step after the last Date header stays invisible (last row): no export shows a forward step.
+3. *Step every round / every 2 rounds*: confirmed. Rate search over every pair: of the lines carrying >= 40 % of
+   the pairs, the steepest (a falling rate also needs two adjacent agreeing pairs); a Date floor (never below the
+   newest header's upper bound) for as long as the clock is unsteady and the model off; watchdog every 3,137 ms
+   instead of 3 s (sweeps the Date phase; at 3 s every header sampled one phase and missed a drift inside a second).
+   The 3 left: one seed whose 20 s step period aliases with the Date samples (rounds 3-7).
+4. *Two late OPENs (300, then 600 ms)*: confirmed (only one unconfirmed jump was walked back): all are now
+   (`TestClockTwoWorseningLateOpens`). A single opening after a step is floored at the line before the step less
+   the known step (the 250-300 ms jitter row; the 1 left: the game's first step measured from a 251 ms late OPEN).
+5. *Steady-clock gate*: our NTP slew in a long lobby did make the bounds restart; restarts now count only beyond
+   10 ms + 0.5 ms per second of the bounds' age (smaller ones when 4 fall in 2 min): `TestClockSteadySlewBitIdentical`
+   (+-200 / 500 ppm, 5 min lobby: model off, 0 counted restarts, bids never later than before #137). Correlated
+   jitter can still switch the model on with 4 significant pairs: only with a rising line (earlier bids), not
+   changed. ZONE_PARALLEL exists in the engine: openings < 500 ms apart are one sample (`TestClockParallelOpenings`).
+   Rate clamped to +-25 %/s (`LocalAt` divides by 1 + rate).
+6. *Found while testing*: an opening above the Date intersection (impossible on a steady clock beyond the one-way
+   error) shows the intersection is stale: started over (counted as unsteady when > 250 ms). A model on for a
+   confirmed step at rate 0 (rate not yet significant) put a flat line under a gaining clock: such a provisional
+   model is now never later than the model-off estimate.
+7. *Failsafe*: a snipe refused with BID_TOO_LOW arrived on time (the engine checks the deadline first): now counted
+   as on time. A late non-snipe bid still counts as a miss (kept: it only widens the lead). Window 6 kept: the host's
+   1-in-3 late rounds keep 2 misses in every window of 6; a window of 4 would switch the failsafe on and off.
+
+**DNQ path**: at a 1,100 ms lead no bid is late in any scenario except forward steps (6 of 360, as #137); an
+unobservable forward step of more than the lead after the last Date header is the only way left.
+
+**Real engine** (`rehearse.py --clock-saw`, old = main 4eebb64 vs new = ccfeacd, 0.045:30 and a 1.15 s-step
+variant 0.0383:30, seeds 1-3): sim#9350-9361, results on card #149.
+
 ## 7. Runbook paragraph for S8
 
-CLOCK DRIFT (#137): the organizers' server (trial + both scrims) gains ~4.7 %/s and steps back ~1.5 s every ~30 s:
-assume it on Sunday. Start the bot >= 60 s before the auction opens (the lobby's Date headers protect round 1;
-starting later puts the round-1 bid at risk). By round 4 bot.out shows `WARN server clock driftModel=true
-driftPpm=45000-50000 stepMs=1400-1600 dateRestarts>0` and `driver/clock-open` lines model=1: nothing to do.
-No WARN, restarts=0 in clock-open: steady clock, model off (= pre-#137), nothing to do. WARN with dateRestarts=0,
-or bids >1 s early on most rounds: restart with `--clock-drift=false`. Late ROUND_EXPIRED with model=1:
-`--clock-drift-margin 150`; only after steps: `--clock-step-safety 200`. Old failsafe: `--set snipeMissWindow=0`.
+CLOCK DRIFT (#137/#149): the organizers' server (trial + both scrims) gains 3.6-5 %/s and steps back 1.1-1.6 s every
+~31 s: assume it on Sunday. Start the bot >= 60 s before the auction opens (the lobby's Date headers protect round 1).
+By round 4 bot.out shows `WARN server clock driftModel=true driftPpm=36000-50000 stepMs=1100-1600 dateRestarts>0`,
+clock-open lines model=1: nothing to do (~1 round in 3 bids ~0.5 s early: by design). No WARN and restarts=0: steady
+clock, model off, nothing to do. WARN with dateRestarts=0 (model on a steady clock): `--clock-drift=false`. Bids
+>1 s early in most rounds with model=1: `--clock-fail-early=false` (#137's clock: later in step rounds, can be late).
+Late ROUND_EXPIRED with model=1: `--clock-drift-margin 150`. Old failsafe: `--set snipeMissWindow=0`.
 
 ## Recommended defaults
 
-`--clock-drift=true --clock-drift-margin=50 --clock-date-steps=true --clock-step-safety=100
---clock-unsteady-margin=500`, spice `snipeMissWindow: 6` (all already the defaults). The spice change is 6 lines in
+`--clock-drift=true --clock-fail-early=true --clock-drift-margin=50 --clock-date-steps=true
+--clock-unsteady-margin=500` (`--clock-step-safety` only matters with `--clock-fail-early=false`), spice `snipeMissWindow: 6` (all already the defaults). The spice change is 6 lines in
 auction.go, 2 in spice.go, 4 in params.go plus snipemiss.go, in its own commit (e84eb49), so it can be dropped
 alone if it collides with #131/#135.
