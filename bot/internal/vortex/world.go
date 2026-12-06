@@ -126,16 +126,34 @@ type track struct {
 	capProbeTick  int64 // tick we last launched a cap probe
 	capProbePrice int64 // price chosen by cap probe for current tick
 	capProbeStep  int64 // current step size (+1, +2, ...)
+	capProbeFast  bool  // card #174 FastCapProbe: last probe stayed pinned at 5.0 -> probe again next tick
+	shieldRun     int   // card #174 DeadlockBreak: consecutive ticks shielded with stock on shelf
+	dumpTicks     int   // card #174 MaxDumpTicks: cumulative below-cost crush ticks on this store
+	dumpStartRivR float64
+	dumpAborted   bool
+	effDrain      float64 // card #174: online-calibrated rival-drain effectiveness in [0, 1]
+	effDrainInit  bool
+	prevRivR      float64
+	prevPredDrRiv float64
+	prevUndercut  bool
 	lastSellPrice int64
 
 	// Cached Bellman value table for this store
-	bellTick    int64
-	bellRival   float64
-	bellCost    float64
-	bellRev     float64
-	bellLeft    int
-	bellV       []float64 // V(r) on grid [MinRating .. MaxRating]
-	bellNextV   []float64 // V_{t+1}(r) used for current step evaluation
+	bellTick       int64
+	bellRival      float64
+	bellCost       float64
+	bellRev        float64
+	bellLeft       int
+	bellV          []float64 // V(r) on grid [MinRating .. MaxRating]
+	bellNextV      []float64 // V_{t+1}(r) used for current step evaluation
+	bell2DNextV    []float64 // card #174 Bellman2D: V_{t+1}(r_us, r_riv) flat [nR * nRv]
+	bell2DNR       int
+	bell2DNRv      int
+	bell2DStepR    float64
+	bell2DStepRv   float64
+	bell2DRivR     float64
+	bell2DLo       int64
+	bell2DEffDrain float64
 }
 
 const (
@@ -168,11 +186,13 @@ func (t *track) recordSales(sold int, pred float64, cust int) {
 type publicTracker struct {
 	prevTick   int64
 	prevRating map[int64]float64
+	shopRating map[int64]float64 // card #174 FastCapProbe: pre-shopping ratings from the tick that just settled
 	prevRev    map[string]int64
 
-	zeroRevRun map[string]int  // rival team -> consecutive ticks with dRev == 0
-	storeIdle  map[int64]int   // rival store -> consecutive ticks soldNothing from rating delta
-	marketOn   bool            // card #172 FixDeadEarly: some house had revenue at the previous tick
+	zeroRevRun  map[string]int  // rival team -> consecutive ticks with dRev == 0
+	deadByScore map[string]bool // card #174 SmartDeadRival: Score == Balance (0 stock, 0 live contracts)
+	storeIdle   map[int64]int   // rival store -> consecutive ticks soldNothing from rating delta
+	marketOn    bool            // card #172 FixDeadEarly: some house had revenue at the previous tick
 
 	penSamples    []float64
 	rewardSamples []float64
@@ -180,11 +200,13 @@ type publicTracker struct {
 
 func newPublicTracker() *publicTracker {
 	return &publicTracker{
-		prevTick:   -1,
-		prevRating: map[int64]float64{},
-		prevRev:    map[string]int64{},
-		zeroRevRun: map[string]int{},
-		storeIdle:  map[int64]int{},
+		prevTick:    -1,
+		prevRating:  map[int64]float64{},
+		shopRating:  map[int64]float64{},
+		prevRev:     map[string]int64{},
+		zeroRevRun:  map[string]int{},
+		deadByScore: map[string]bool{},
+		storeIdle:   map[int64]int{},
 	}
 }
 
@@ -565,6 +587,9 @@ func (m *model) isRivalStoreInactive(st *core.Store) bool {
 	if !m.p.DeadRivalEnabled || m.pub == nil || st == nil || st.Owner == "" {
 		return false
 	}
+	if m.p.SmartDeadRival && m.pub.deadByScore[st.Owner] {
+		return true
+	}
 	if m.pub.zeroRevRun[st.Owner] >= m.p.DeadRivalTicks {
 		return true
 	}
@@ -613,6 +638,8 @@ func (m *model) observePublic(ix *index) {
 			if st.Owner != o.Me && counting {
 				if m.soldNothing(st, prev) {
 					ps.storeIdle[st.ID]++
+				} else if m.p.SmartDeadRival && prev <= core.DefMinRating+1e-6 && st.Rating <= core.DefMinRating+1e-6 && ps.storeIdle[st.ID] > 0 {
+					ps.storeIdle[st.ID]++
 				} else {
 					ps.storeIdle[st.ID] = 0
 				}
@@ -640,6 +667,14 @@ func (m *model) observePublic(ix *index) {
 		}
 	}
 	ps.prevTick = o.Tick
+	if m.p.FastCapProbe || (m.p.Bellman2D && m.p.MaxDumpTicks > 0) {
+		for k := range ps.shopRating {
+			delete(ps.shopRating, k)
+		}
+		for k, v := range ps.prevRating {
+			ps.shopRating[k] = v
+		}
+	}
 	for k := range ps.prevRating {
 		delete(ps.prevRating, k)
 	}
@@ -651,10 +686,22 @@ func (m *model) observePublic(ix *index) {
 	for k := range ps.prevRev {
 		delete(ps.prevRev, k)
 	}
+	if m.p.SmartDeadRival {
+		for k := range ps.deadByScore {
+			delete(ps.deadByScore, k)
+		}
+	}
 	for _, tm := range o.Teams {
 		ps.prevRev[tm.Name] = tm.Revenue
 		if tm.Revenue > 0 && o.Phase == core.Playing {
 			ps.marketOn = true
+		}
+	}
+	if m.p.SmartDeadRival && o.Phase == core.Playing && ps.marketOn {
+		for _, tm := range o.Teams {
+			if tm.Name != o.Me && tm.Score <= tm.Balance {
+				ps.deadByScore[tm.Name] = true
+			}
 		}
 	}
 }
@@ -903,9 +950,42 @@ func (m *model) observe(ix *index, id int64, stock, shelf int, rating float64, s
 	}
 	if price < 0 || price >= shieldFrom {
 		t.capTicks = 0
+		if avail > 0 && price >= shieldFrom {
+			t.shieldRun++
+		} else {
+			t.shieldRun = 0
+		}
 		return sold, destroyed, false
 	}
+	t.shieldRun = 0
 	t.lastSellPrice = price
+	if m.p.MaxDumpTicks > 0 && float64(price) < m.unitCost(ix) {
+		t.dumpTicks++
+	}
+	// Online rival-drain calibration: compare observed rating change of CRUSHABLE rivals (>0.65) against predicted drRiv
+	// (Never count rivals already pinned at the 0.50 floor as "failed drain"!)
+	if m.p.Bellman2D && m.p.MaxDumpTicks > 0 {
+		if !t.effDrainInit {
+			t.effDrain = 1.0
+			t.effDrainInit = true
+		}
+		if t.prevUndercut && t.prevRivR > core.DefMinRating+0.20 && t.prevPredDrRiv < -0.004 {
+			curR := m.storeCrushableRivR(ix, id)
+			if curR > 0 {
+				actualDrop := t.prevRivR - curR
+				predDrop := -t.prevPredDrRiv
+				obsRatio := 0.0
+				if actualDrop > 0 && predDrop > 1e-6 {
+					obsRatio = math.Min(1.0, actualDrop/predDrop)
+				}
+				t.effDrain = 0.85*t.effDrain + 0.15*obsRatio
+				if t.effDrain < 0.25 {
+					t.dumpAborted = true
+				}
+			}
+		}
+		t.prevUndercut = false
+	}
 	limited := stock == 0
 	willingEst := m.willing(ix, t.custNext, price)
 	stockedOut = limited && willingEst > sold
@@ -948,12 +1028,23 @@ func (m *model) observe(ix *index, id int64, stock, shelf int, rating float64, s
 		t.capTicks++
 		if wasCapProbe {
 			// Probe stayed pinned at 5.0! Rival avg is even higher than we thought: nudge upward aggressively!
-			if t.capProbeStep < 3 {
+			if m.p.FastCapProbe {
+				t.capProbeFast = true
+				if t.capProbeStep < 1 {
+					t.capProbeStep = 2
+				} else if t.capProbeStep < 6 {
+					t.capProbeStep *= 2
+					if t.capProbeStep > 6 {
+						t.capProbeStep = 6
+					}
+				}
+			} else if t.capProbeStep < 3 {
 				t.capProbeStep++
 			}
 		}
 	} else {
 		t.capTicks = 0
+		t.capProbeFast = false
 		if wasCapProbe {
 			t.capProbeStep = 1
 		}
@@ -1061,6 +1152,47 @@ func (m *model) zoneHasActiveRival(ix *index, z *core.Zone, id int64) bool {
 	return false
 }
 
+func (m *model) storeCrushableRivR(ix *index, id int64) float64 {
+	st := ix.store[id]
+	if st == nil || len(st.Zones) == 0 {
+		return 0
+	}
+	num, den := 0.0, 0.0
+	for _, zid := range st.Zones {
+		zn := ix.zone[zid]
+		if zn == nil {
+			continue
+		}
+		sumR, cnt := 0.0, 0.0
+		for _, sid := range zn.Stores {
+			x := ix.store[sid]
+			if sid == id || x == nil || x.Owner == "" || x.Owner == ix.o.Me || ix.isMine(sid) || m.isRivalStoreInactive(x) {
+				continue
+			}
+			// Check pre-shopping rating if available; skip rivals already floored at 0.50!
+			prevR := x.Rating
+			if m.pub != nil {
+				if pr, ok := m.pub.shopRating[sid]; ok && pr > 0 {
+					prevR = pr
+				}
+			}
+			if prevR <= core.DefMinRating+0.15 {
+				continue
+			}
+			sumR += x.Rating
+			cnt++
+		}
+		if cnt > 0 {
+			num += float64(zn.Population) * (sumR / cnt)
+			den += float64(zn.Population)
+		}
+	}
+	if den <= 0 {
+		return 0
+	}
+	return num / den
+}
+
 func (m *model) noSaleTick(t *track) {
 	t.noSale++
 	if n := m.p.NoSaleRescue; n > 0 && t.noSale%n == 0 {
@@ -1102,9 +1234,15 @@ func (m *model) rivalAverage(ix *index, id int64, t *track, price int64, sold in
 				if st == nil || st.Owner == "" {
 					continue
 				}
-				sumR += st.Rating
+				rr := st.Rating
+				if m.p.FastCapProbe && m.pub != nil {
+					if pr, ok := m.pub.shopRating[sid]; ok && pr > 0 {
+						rr = pr
+					}
+				}
+				sumR += rr
 				if sid != id && st.Owner != ix.o.Me && !ix.isMine(sid) && !m.isRivalStoreInactive(st) {
-					activeRivR += st.Rating
+					activeRivR += rr
 				}
 			}
 			for _, o2 := range ix.owned {
