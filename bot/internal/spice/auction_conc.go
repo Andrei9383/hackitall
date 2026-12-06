@@ -145,7 +145,7 @@ func (s *Spice) concRoomState(o *core.Obs, ix *index, v *auctionView) *concRoom 
 		}
 	}
 	c.heat = c.hot >= s.p.ConcHeatN
-	if s.p.PartnerCapFrac > 0 { // card #166: the partner rule's own window
+	if s.p.PartnerCapFrac > 0 || s.p.Slot2HeatN > 0 { // card #166: the partner / slot-2 rules' own window
 		for i := len(o.Closed) - 1; i >= 0 && len(c.hist) < 16; i-- {
 			r := &o.Closed[i]
 			if pi[r.StoreID] < c.thr {
@@ -175,7 +175,7 @@ func (s *Spice) concGate(o *core.Obs, ix *index, v *auctionView, st *core.Store,
 	e = concEval{heat: c.heat, scarce: c.scar, pi: piNow, thr: c.thr, best: c.best, k: c.k, rich: c.rich,
 		hot: c.hot, seen: c.seen, level: c.level}
 	e.prem = c.thr > 0 && piNow >= c.thr && piNow >= s.p.ConcTopFrac*c.best
-	if !e.heat && s.partnerSlot2(o, ix, v) && s.partnerHeat(c) {
+	if !e.heat && s.partnerSlot2(o, ix, v) && s.slot2Heat(c) {
 		e.heat = true // card #166: the partner was bought on this evidence; slot 2 is for the premium store
 	}
 	return e

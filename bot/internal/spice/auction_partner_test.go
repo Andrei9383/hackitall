@@ -205,3 +205,30 @@ func TestShade(t *testing.T) {
 		t.Fatalf("off: %d", got)
 	}
 }
+
+// Slot2HeatN (neon's slot-2 sniper-breaker): holding any non-premium store, #159's gate acts on slot 2 once
+// enough premium closes were hot; never holding a premium store; off at 0.
+func TestSlot2Breaker(t *testing.T) {
+	gate := func(s *Spice, own int64) bool {
+		o := crowd(saleWorld(1))
+		sold(o, 2, "r1", 85_000)
+		sold(o, own, "us", 10_000)
+		ix := newIndex(o)
+		v := s.auctionView(o, ix)
+		st := ix.store[1]
+		return s.concGate(o, ix, &v, st, s.v2Pi(ix, &v, st)).on()
+	}
+	on := mustNew(t, "{"+domOff+`, "concFrac": 0.92, "slot2HeatN": 1}`)
+	if !gate(on, 3) {
+		t.Fatal("one-zone store held, one hot premium close: on")
+	}
+	if gate(mustNew(t, "{"+domOff+`, "concFrac": 0.92, "concHeatN": 5, "slot2HeatN": 2}`), 3) {
+		t.Fatal("two hot closes needed, one seen: off")
+	}
+	if gate(mustNew(t, "{"+domOff+`, "concFrac": 0.92, "concHeatN": 5}`), 3) {
+		t.Fatal("slot2HeatN 0: off")
+	}
+	if gate(mustNew(t, "{"+domOff+`, "concFrac": 0.92, "slot2HeatN": 1, "partnerFreeFrac": 0.95}`), 3) {
+		t.Fatal("free cash 90k < 0.95 x start: off")
+	}
+}

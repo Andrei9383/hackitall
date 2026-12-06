@@ -506,6 +506,13 @@ type Params struct {
 	PartnerFloorFrac float64 `json:"partnerFloorFrac"`
 	PartnerFreeFrac  float64 `json:"partnerFreeFrac"`
 	PartnerReserveWC float64 `json:"partnerReserveWC"`
+	// PartnerRichPer > 0: the partner rule also needs rivals with a free slot and >= ConcRichFrac x start >=
+	// PartnerRichPer x the premium stores left (in Sunday40 the rich rivals run out and late premium stores go cheap).
+	PartnerRichPer float64 `json:"partnerRichPer"`
+	// Slot2HeatN > 0 (neon's slot-2 sniper-breaker): holding one non-premium store (however bought) with free cash >=
+	// PartnerFreeFrac x start, #159's gate acts on slot 2 once >= Slot2HeatN of the last PartnerWindow premium closes
+	// were hot (cash free - PartnerReserveWC x wc, the two-slot reference alternative).
+	Slot2HeatN int `json:"slot2HeatN"`
 	// ShadeMult > 0: on a non-premium store with >= free slots + ShadeSpare comparable stores left, the decisive bid
 	// is at most ShadeMult x the ShadeQ quantile of the rivals' price per expected customer on the last ShadeK closes
 	// of stores within ShadeBand of its expected customers (>= ShadeMinN of them), times its expected customers.
@@ -789,6 +796,8 @@ func DefaultParams() Params {
 		PartnerFloorFrac: 0.03,
 		PartnerFreeFrac:  0.82,
 		PartnerReserveWC: 1,
+		PartnerRichPer:   0,
+		Slot2HeatN:       0,
 		ShadeMult:        0, // card #166: off by default
 		ShadeQ:           0.75,
 		ShadeK:           4,
@@ -870,7 +879,7 @@ func (p Params) validate() error {
 		!(p.ConcLeftMax >= 0 && p.ConcLeftMax <= 1), !(p.ConcJitterFrac >= 0 && p.ConcJitterFrac <= 0.1), p.ConcHeatTopK < 0,
 		!(p.PartnerCapFrac >= 0 && p.PartnerCapFrac <= 1), !(p.PartnerShare >= 0), p.PartnerHeatN < 0, p.PartnerWindow < 1,
 		!(p.PartnerFloorFrac >= 0 && p.PartnerFloorFrac <= 1), !(p.PartnerFreeFrac >= 0 && p.PartnerFreeFrac <= 1),
-		!(p.PartnerReserveWC >= 0), !(p.ShadeMult >= 0), !(p.ShadeQ >= 0 && p.ShadeQ <= 1), p.ShadeK < 1,
+		!(p.PartnerReserveWC >= 0), !(p.PartnerRichPer >= 0), p.Slot2HeatN < 0, !(p.ShadeMult >= 0), !(p.ShadeQ >= 0 && p.ShadeQ <= 1), p.ShadeK < 1,
 		!(p.ShadeBand >= 0), p.ShadeMinN < 1, p.ShadeSpare < 0,
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1,

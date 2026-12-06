@@ -174,6 +174,8 @@
   "partnerFloorFrac": 0.03,
   "partnerFreeFrac": 0.82,
   "partnerReserveWC": 1,
+  "partnerRichPer": 0,
+  "slot2HeatN": 0,
   "shadeMult": 0,
   "shadeQ": 0.75,
   "shadeK": 4,

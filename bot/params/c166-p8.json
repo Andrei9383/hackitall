@@ -1,1 +1,7 @@
-{"concFrac": 0.92, "concHeatN": 5, "concWindow": 5, "partnerCapFrac": 0.08}
+{
+ "concFrac": 0.92,
+ "concHeatN": 5,
+ "concWindow": 5,
+ "partnerCapFrac": 0.08,
+ "concJitterFrac": 0.015
+}

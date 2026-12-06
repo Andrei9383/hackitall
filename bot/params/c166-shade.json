@@ -1,1 +1,7 @@
-{"concFrac": 0.92, "concHeatN": 5, "concWindow": 5, "shadeMult": 1.2}
+{
+ "concFrac": 0.92,
+ "concHeatN": 5,
+ "concWindow": 5,
+ "shadeMult": 1.2,
+ "concJitterFrac": 0.015
+}

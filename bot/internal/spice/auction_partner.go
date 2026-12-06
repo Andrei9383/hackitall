@@ -62,6 +62,9 @@ func (s *Spice) partnerCap(o *core.Obs, ix *index, v *auctionView, r *core.Round
 	if c.thr <= 0 || c.med <= 0 || c.k < 1 || !s.partnerHeat(c) {
 		return 0, false
 	}
+	if float64(c.rich) < s.p.PartnerRichPer*float64(c.k) {
+		return 0, false // the rich rivals will not outlast the premium stores: later ones get cheap (Sunday40)
+	}
 	pi := s.v2Pi(ix, v, st)
 	if pi >= c.thr || pi < s.p.PartnerShare*c.med {
 		return 0, false
@@ -98,10 +101,39 @@ func (s *Spice) partnerAmount(o *core.Obs, r *core.Round, base, cap int64) int64
 	return x
 }
 
-// partnerSlot2: card #159's gate may act on the second slot after a partner won through the rule.
+// partnerSlot2: card #159's gate may act on the second slot: after a partner won through the rule, or (Slot2HeatN
+// > 0, neon's slot-2 sniper-breaker) holding any non-premium store, with free cash >= PartnerFreeFrac x start.
 func (s *Spice) partnerSlot2(o *core.Obs, ix *index, v *auctionView) bool {
-	return s.p.PartnerCapFrac > 0 && s.gd != nil && s.gd.partnerHeld && v.holding == 1 && len(ix.owned) == 1 &&
-		float64(o.Balance-v.committed) >= s.p.PartnerFreeFrac*float64(o.Set.StartingBalance)
+	if v.holding != 1 || len(ix.owned) != 1 || s.p.ConcFrac <= 0 ||
+		float64(o.Balance-v.committed) < s.p.PartnerFreeFrac*float64(o.Set.StartingBalance) {
+		return false
+	}
+	if s.p.PartnerCapFrac > 0 && s.gd != nil && s.gd.partnerHeld {
+		return true
+	}
+	if s.p.Slot2HeatN <= 0 || (s.gd != nil && s.gd.concHeld) {
+		return false
+	}
+	c := s.concRoomState(o, ix, v)
+	st := ix.store[ix.owned[0]]
+	return st != nil && c.thr > 0 && s.v2Pi(ix, v, st) < c.thr // the store held is not premium
+}
+
+// slot2Heat: the heat the slot-2 gate needs (the partner's evidence after a partner, else Slot2HeatN).
+func (s *Spice) slot2Heat(c *concRoom) bool {
+	if s.p.PartnerCapFrac > 0 && s.gd != nil && s.gd.partnerHeld {
+		return s.partnerHeat(c)
+	}
+	hot := 0
+	for i, h := range c.hist {
+		if i >= s.p.PartnerWindow {
+			break
+		}
+		if h {
+			hot++
+		}
+	}
+	return s.p.Slot2HeatN > 0 && hot >= s.p.Slot2HeatN
 }
 
 // partnerAvail: v2Worth's cash for the premium store on slot 2 after the partner (gate on).
