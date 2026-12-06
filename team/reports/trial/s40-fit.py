@@ -258,7 +258,7 @@ def us(a):
     fps = fp_houses(a.fp) if a.fp else {}
     zmap, share = zones_of(REPO / "bot" / "maps" / "trial" / "s40.json")
     top_share = sorted(share.values())[-3]
-    sc, ranks, vsb, dnq, win = [], [], [], 0, 0
+    sc, ranks, vsb, dnq, win, dbest = [], [], [], 0, 0, []
     paid, rnds, zs, sh, sold, uc, dp, qt, exq, ovf = [], [], [], [], [], [], [], [], [], []
     winners_when_lost = defaultdict(int)
     late_top = [0, 0, 0]  # top-3-share stores sold in rounds >= 30: count, won by us, unsold
@@ -273,6 +273,7 @@ def us(a):
         ranks.append(u["rank"])
         best = max(h["score"] for h in g["houses"] if h is not u)
         vsb.append(u["score"] / best if best else 0)
+        dbest.append(u["score"] - best)
         if u["stores"] == 0:
             dnq += 1
         if u["rank"] == 1:
@@ -316,7 +317,7 @@ def us(a):
             diffs.append(u["score"] - us_house(base[g["seed"]])["score"])
     n = len(games)
     print(f"games {n}: score {st.mean(sc):,.0f} ± {ci(sc):,.0f}; rank mean {st.mean(ranks):.2f}, median {st.median(ranks)}; "
-          f"P(1st) {win/n:.1%}; top-3 {sum(r <= 3 for r in ranks)/n:.1%}; DNQ {dnq}; vs best rival {st.mean(vsb):.3f} ± {ci(vsb):.3f}")
+          f"P(1st) {win/n:.1%}; top-3 {sum(r <= 3 for r in ranks)/n:.1%}; DNQ {dnq}; vs best rival {st.mean(vsb):.3f} ± {ci(vsb):.3f}, us - best rival {st.mean(dbest):+,.0f} ± {ci(dbest):,.0f}")
     hist = defaultdict(int)
     for r in ranks:
         hist[r] += 1

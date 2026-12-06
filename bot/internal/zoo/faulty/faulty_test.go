@@ -147,6 +147,9 @@ func TestKillStopsAtTheTick(t *testing.T) {
 			t.Fatalf("killed-%s: %+v", in, p)
 		}
 	}
+	if s, err := core.New("onestore-trial-moto2-s2", nil, 1); err != nil || s.(*Bot).mode != OneStore || s.(*Bot).p.Inner != "trial-moto2-s2" {
+		t.Fatalf("onestore-trial-moto2-s2: %v", err)
+	}
 	if s, _ := core.New("killed-filler", nil, 1); s.(*Bot).p.KillTick != 230 {
 		t.Fatal("default kill tick")
 	}

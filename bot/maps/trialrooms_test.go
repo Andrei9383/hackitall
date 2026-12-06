@@ -37,6 +37,8 @@ func TestTrialRooms(t *testing.T) {
 		"trialfield-s40-g12-alive": {2000, 10, "trial-s40", 0, 0, 0, 0},
 		"trialfield-s40-g7":        {2000, 10, "trial-s40", 0, 0, 0, 0},
 		"trialfield-s40-g7-weak":   {2000, 10, "trial-s40", 0, 0, 0, 0},
+		"trialfield-pb13":          {2000, 10, "trial-pb13", 0, 0, 0, 0},
+		"trialfield-pb13-weak":     {2000, 10, "trial-pb13", 0, 0, 0, 0},
 	}
 	size := map[string]int{"trialfield-scrim-t24": 11, "trialfield-scrim-t26": 12} // + us = the real 12 / 13 houses
 	rooms := TrialRooms()
@@ -76,7 +78,7 @@ func TestTrialRooms(t *testing.T) {
 		if count["trial-apex"] != w.apex || count["trial-ph-bench"] != w.bench || count["absent"] != w.idle || count["trial-ph-ladder43"] != w.ladder3 {
 			t.Errorf("%s: field %s", r.Name, r.Lineup())
 		}
-		if (r.Set == "s40") != strings.Contains(r.Name, "-s40-") {
+		if (r.Set == "s40") != (strings.Contains(r.Name, "-s40-") || strings.Contains(r.Name, "-pb13")) {
 			t.Errorf("%s: set %q", r.Name, r.Set)
 		}
 		if r.Set == "s40" {
@@ -124,7 +126,8 @@ func TestS40Rooms(t *testing.T) {
 	seat := map[string]struct{ game, real string }{
 		"trialfield-s40-g12": {"g12", "Diana 2"}, "trialfield-s40-g12-weak": {"g12", "Echipa 14"},
 		"trialfield-s40-g12-alive": {"g12-alive", "Diana 2"},
-		"trialfield-s40-g7":        {"g7", "Nutmeg House"}, "trialfield-s40-g7-weak": {"g7", "Stefan 2"},
+		"trialfield-pb13":          {"pb13", "Diana 1"}, "trialfield-pb13-weak": {"pb13", "Bot 7"},
+		"trialfield-s40-g7": {"g7", "Nutmeg House"}, "trialfield-s40-g7-weak": {"g7", "Stefan 2"},
 	}
 	for name, w := range seat {
 		r, ok := TrialRoomByName(name)

@@ -10,7 +10,8 @@
 //	                 [skipMin, skipMax]
 //	faulty-kill      plays normally until PLAYING tick killTick (default 230), then never acts again: the house
 //	                 whose process was stopped mid-game (card #152: Sunday40 game 12's five weakest houses all went
-//	                 silent at ticks 222-231). killed-<inner> = faulty-kill around that inner strategy (KilledInners).
+//	                 silent at ticks 222-231). killed-<inner> = faulty-kill around that inner strategy (KilledInners);
+//	                 onestore-<inner> = faulty-onestore around it (OneStoreInners).
 //
 // Every variant wraps vanilla-gemini-v3 unless params say otherwise: {"inner": "vanilla-opus-v2"}. What a
 // crashed bot left on the server keeps working (prices, live contracts), as on the real engine.
@@ -37,6 +38,10 @@ const (
 // KilledInners: the strategies registered as killed-<inner> (faulty-kill with that inner at the default tick), so a
 // fixed room (bot/maps/trialrooms.go, which names strategies without params) can seat them.
 var KilledInners = []string{"trial-ph-weak-r", "filler", "faulty-noserve"}
+
+// OneStoreInners: the strategies registered as onestore-<inner> (faulty-onestore around that inner; card #152:
+// practice game 13's Stefan 1 / 2 each bought one 2-zone store and nothing else).
+var OneStoreInners = []string{"trial-moto2-s2"}
 
 // DefaultInner is the strategy every variant wraps by default.
 const DefaultInner = "vanilla-gemini-v3"
@@ -66,20 +71,31 @@ func init() {
 			return New(mode, raw, seed)
 		})
 	}
+	for _, in := range OneStoreInners {
+		inner := in
+		core.Register("onestore-"+inner, func(raw json.RawMessage, seed int64) (core.Strategy, error) {
+			return wrapped(OneStore, inner, raw, seed)
+		})
+	}
 	for _, in := range KilledInners {
 		inner := in
 		core.Register("killed-"+inner, func(raw json.RawMessage, seed int64) (core.Strategy, error) {
-			p := map[string]any{}
-			if len(raw) > 0 {
-				if err := json.Unmarshal(raw, &p); err != nil {
-					return nil, fmt.Errorf("killed-%s: %w", inner, err)
-				}
-			}
-			p["inner"] = inner
-			b, _ := json.Marshal(p)
-			return New(Kill, b, seed)
+			return wrapped(Kill, inner, raw, seed)
 		})
 	}
+}
+
+// wrapped builds the faulty variant `mode` around `inner` with the params in raw (inner forced).
+func wrapped(mode, inner string, raw json.RawMessage, seed int64) (core.Strategy, error) {
+	p := map[string]any{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, fmt.Errorf("%s-%s: %w", mode, inner, err)
+		}
+	}
+	p["inner"] = inner
+	b, _ := json.Marshal(p)
+	return New(mode, b, seed)
 }
 
 // Bot is one faulty house.
