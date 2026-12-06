@@ -499,21 +499,6 @@ type Params struct {
 	ConcSnipeSeen     float64 `json:"concSnipeSeen"`
 	ConcSnipeAnswerMs float64 `json:"concSnipeAnswerMs"`
 
-	// ---- card #168: anti-anchor floor and cheap premium harvest (auction_harvest.go); all off by default ----
-
-	// HarvFloorLo > 0 (1a): on a premium store the sealed bid is at least min(cap, F + jitter), F =
-	// clamp(max(HarvFloorLo x start, HarvFloorMul x the dearest cheap rival win on a premium store), HarvFloorLo,
-	// HarvFloorHi x start). HarvSweep (1b): rule 2's veto is lifted on a good premium store (v2Pi >= HarvGoodFrac x
-	// the median of the premium stores for sale) whose standing bid is <= HarvFloorHi x start, with the cap at F.
-	// HarvPatience (1c): holding one of two, skip a non-premium store while better premium stores to come outnumber
-	// the rivals with a free slot who hold our spendable cash.
-	HarvFloorLo  float64 `json:"harvFloorLo"`
-	HarvFloorHi  float64 `json:"harvFloorHi"`
-	HarvFloorMul float64 `json:"harvFloorMul"`
-	HarvGoodFrac float64 `json:"harvGoodFrac"`
-	HarvSweep    bool    `json:"harvSweep"`
-	HarvPatience bool    `json:"harvPatience"`
-
 	// ---- card #166: the cheap partner and shading on non-premium stores (auction_partner.go); 0 = off ----
 
 	// PartnerCapFrac > 0: holding no store (two slots, sequential rounds), on a non-premium store with v2Pi >=
@@ -544,6 +529,28 @@ type Params struct {
 	ShadeBand  float64 `json:"shadeBand"`
 	ShadeMinN  int     `json:"shadeMinN"`
 	ShadeSpare int     `json:"shadeSpare"`
+
+	// ---- card #168: anti-anchor floor and cheap premium harvest (auction_harvest.go); all off by default ----
+
+	// HarvFloorLo > 0 (1a): on a premium store the sealed bid is at least min(cap, F + jitter), F =
+	// clamp(max(HarvFloorLo x start, HarvFloorMul x the dearest cheap rival win on a premium store), HarvFloorLo,
+	// HarvFloorHi x start). HarvSweep (1b): rule 2's veto is lifted on a good premium store (v2Pi >= HarvGoodFrac x
+	// the median of the premium stores for sale) whose standing bid is <= HarvFloorHi x start, with the cap at F.
+	// HarvPatience (1c): holding one of two, skip a non-premium store while better premium stores to come outnumber
+	// the rivals with a free slot who hold our spendable cash.
+	HarvFloorLo  float64 `json:"harvFloorLo"`
+	HarvFloorHi  float64 `json:"harvFloorHi"`
+	HarvFloorMul float64 `json:"harvFloorMul"`
+	HarvGoodFrac float64 `json:"harvGoodFrac"`
+	HarvSweep    bool    `json:"harvSweep"`
+	HarvPatience bool    `json:"harvPatience"`
+
+	// ---- card #170: fixes of the #166 x #168 interactions (neon turn 8), a bit mask; 0 = off ----
+	// 1: the cheap-partner rule never takes a two-zone store (#168's premium); 2: the partner bid gets #168's jitter
+	// (1 + rand(max(19, 0.002 x start)), once per round); 4: 1c's patience counts the rivals' free slots they can
+	// fill at our spendable cash, not rival teams; 8: a 1b sweep round is not #159's (no early lead, no concBid);
+	// 16: no partner cap in the no-store endgame (bidCap's safety decides) and the cap is clamped to MaxBid.
+	Fix170 int `json:"fix170"`
 
 	// ---- premium only where priority pays (card #101) ----
 
@@ -920,12 +927,12 @@ func (p Params) validate() error {
 		!(p.ConcRichFrac >= 0 && p.ConcRichFrac <= 1), !(p.ConcRichPer >= 0), !(p.ConcHeatFrac >= 0 && p.ConcHeatFrac <= 1),
 		p.ConcHeatN < 0, p.ConcWindow < 1, !(p.ConcFloorQ >= 0 && p.ConcFloorQ <= 1), !(p.ConcReserveWC >= 0),
 		!(p.ConcLeftMax >= 0 && p.ConcLeftMax <= 1), !(p.ConcJitterFrac >= 0 && p.ConcJitterFrac <= 0.1), p.ConcHeatTopK < 0,
-		!(p.HarvFloorLo >= 0 && p.HarvFloorLo <= 0.5), !(p.HarvFloorHi >= 0 && p.HarvFloorHi <= 0.5), !(p.HarvFloorMul >= 0),
-		!(p.HarvGoodFrac >= 0),
 		!(p.PartnerCapFrac >= 0 && p.PartnerCapFrac <= 1), !(p.PartnerShare >= 0), p.PartnerHeatN < 0, p.PartnerWindow < 1,
 		!(p.PartnerFloorFrac >= 0 && p.PartnerFloorFrac <= 1), !(p.PartnerFreeFrac >= 0 && p.PartnerFreeFrac <= 1),
 		!(p.PartnerReserveWC >= 0), !(p.PartnerRichPer >= 0), p.Slot2HeatN < 0, !(p.ShadeMult >= 0), !(p.ShadeQ >= 0 && p.ShadeQ <= 1), p.ShadeK < 1,
 		!(p.ShadeBand >= 0), p.ShadeMinN < 1, p.ShadeSpare < 0,
+		!(p.HarvFloorLo >= 0 && p.HarvFloorLo <= 0.5), !(p.HarvFloorHi >= 0 && p.HarvFloorHi <= 0.5), !(p.HarvFloorMul >= 0),
+		!(p.HarvGoodFrac >= 0), p.Fix170 < 0 || p.Fix170 > 31,
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1,
 		p.TightUtil < 0, p.TightUtil > 1, math.IsNaN(p.TightUtil), p.TightMissTicks < 0, p.TightTrancheQty < 1,

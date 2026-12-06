@@ -250,7 +250,7 @@ func (s *Spice) concReach(o *core.Obs, v *auctionView, k int) float64 {
 
 // concAmount is (c), on the decisive bid (auction v2, after #148's top1Amount): at least min(cap, level + 1).
 func (s *Spice) concAmount(o *core.Obs, ix *index, v *auctionView, r *core.Round, cap, amount int64) int64 {
-	if !s.concApplies(o, ix, v) {
+	if s.harvSwept(r) || !s.concApplies(o, ix, v) {
 		return amount
 	}
 	st := ix.store[r.StoreID]
@@ -260,6 +260,9 @@ func (s *Spice) concAmount(o *core.Obs, ix *index, v *auctionView, r *core.Round
 	e := s.concGate(o, ix, v, st, s.v2Pi(ix, v, st))
 	if !e.on() {
 		return amount
+	}
+	if s.gd != nil && s.gd.harv != nil && s.gd.harv.swept[r.ID] {
+		s.guardMark("c170_swept_conc", r.ID) // card #170 (fix 8 off): #159 acts on a 1b sweep round
 	}
 	floor := int64(math.Ceil(e.level)) + 1 + s.concJitter(o, r.ID)
 	if e.level <= 0 || floor > cap {
@@ -305,7 +308,7 @@ func (s *Spice) concHeldNow(o *core.Obs, v *auctionView) bool {
 // concLead (card #159, neon A5): the decisive ~85k bid with no RTT measured yet (the rule's bid can be spice's first
 // bid of the auction) fires DomFirstLeadMs before the deadline, as #131's dominant-store bid does.
 func (s *Spice) concLead(o *core.Obs, ix *index, v *auctionView, r *core.Round, lead int64) int64 {
-	if s.rttMs > 0 || s.p.DomFirstLeadMs <= lead || !s.concApplies(o, ix, v) {
+	if s.rttMs > 0 || s.p.DomFirstLeadMs <= lead || s.harvSwept(r) || !s.concApplies(o, ix, v) {
 		return lead
 	}
 	st := ix.store[r.StoreID]

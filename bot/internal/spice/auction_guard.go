@@ -53,6 +53,7 @@ type guard struct {
 	concHeld bool            // card #159: we won a store through the rule (the next slot's reserve shrinks)
 
 	partnerBid  map[int64]int64   // card #166: round -> our cheap-partner bid
+	partnerJit  map[int64]int64   // card #170 (fix 2): round -> the partner bid's random increment
 	partnerHeld bool              // card #166: we won a store through the cheap-partner rule
 	shadeDone   map[int64]bool    // card #166: closed rounds digested for the shading history
 	shadeQ      map[int64]float64 // card #166: store -> expected customers while its round was open

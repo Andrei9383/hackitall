@@ -199,6 +199,7 @@
   "harvGoodFrac": 0.8,
   "harvSweep": false,
   "harvPatience": false,
+  "fix170": 0,
   "dumpShield": false,
   "dumpShieldFrac": 1,
   "dumpShieldMaxRun": 4,
