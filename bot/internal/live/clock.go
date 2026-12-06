@@ -1,8 +1,10 @@
 package live
 
 import (
+	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -55,6 +57,7 @@ type Clock struct {
 	NoStepFloor bool
 	// NoRestartTol: every Date-bound restart counts as unsteady, however small (before card #149).
 	NoRestartTol bool
+	src          int64 // where the last estimate came from (srcSteady, ...)
 	// Rate137: the drift rate search as card #137 left it (median or steepest pair; no adjacency rule).
 	Rate137        bool
 	dm             driftModel
@@ -67,14 +70,40 @@ type Clock struct {
 
 // newClock149 sets card #149's switches: on = fail early (the defaults); off = the clock as card #137 left it, but
 // for three fixes that only act where #137 was wrong (parallel openings, a rate beyond 25 %/s, two unconfirmed
-// jumps in a row).
-func newClock149(c *Clock, on bool) *Clock {
+// jumps in a row). revert: a comma list of single switches to put back as #137 had them (--clock-revert).
+func newClock149(c *Clock, on bool, revert string) (*Clock, error) {
 	if !on {
-		c.StepKnown, c.DateRaiseLo, c.NoUnsteadyFloor, c.NoOpenRestart, c.NoStepFloor, c.NoRestartTol = true, true, true,
-			true, true, true
-		c.Rate137 = true
+		revert = "step-known,raise-lo,unsteady-floor,open-restart,step-floor,restart-tol,rate"
 	}
-	return c
+	for _, k := range strings.Split(revert, ",") {
+		switch strings.TrimSpace(k) {
+		case "":
+		case "step-known":
+			c.StepKnown = true
+		case "raise-lo":
+			c.DateRaiseLo = true
+		case "unsteady-floor":
+			c.NoUnsteadyFloor = true
+		case "open-restart":
+			c.NoOpenRestart = true
+		case "step-floor":
+			c.NoStepFloor = true
+		case "restart-tol":
+			c.NoRestartTol = true
+		case "rate":
+			c.Rate137 = true
+		default:
+			return nil, fmt.Errorf("--clock-revert: unknown switch %q (step-known, raise-lo, unsteady-floor, "+
+				"open-restart, step-floor, restart-tol, rate)", k)
+		}
+	}
+	return c, nil
+}
+
+// CheckClockRevert reports whether --clock-revert names only known switches.
+func CheckClockRevert(revert string) error {
+	_, err := newClock149(&Clock{}, true, revert)
+	return err
 }
 
 // now is the local clock in epoch ms.
@@ -228,15 +257,31 @@ func (c *Clock) Offset() int64 {
 func (c *Clock) offsetAt(nowMs int64) int64 {
 	if c.dm.on {
 		off := c.dm.levelAt(nowMs) + c.oneWay() + c.DriftMarginMs
+		c.src = srcLine + c.dm.anchKind // 1 line, 2 raised by a Date header, 3 lowered (a step inside the round)
 		if c.dm.provisional() && !c.NoUnsteadyFloor {
 			// Card #149: on provisionally (one rising pair, or a confirmed step while the rate is unknown: a flat
 			// line under a clock that gains): never later than the estimate without the model.
-			off = max(off, c.offsetOff(nowMs))
+			if f := c.offsetOff(nowMs); f > off {
+				off, c.src = f, srcProvFloor
+			}
 		}
 		return off
 	}
-	return c.offsetOff(nowMs)
+	off := c.offsetOff(nowMs)
+	c.src = srcSteady
+	if off != c.steadyOffset() {
+		c.src = srcOffFloor
+	}
+	return off
 }
+
+// Where the last estimate came from (DriftInfo "src", logged with each bid; card #149).
+const (
+	srcSteady    = 0 // model off: the Date bounds / openings
+	srcLine      = 1 // the drift line (2, 3: anchored by a Date header, raised / lowered)
+	srcProvFloor = 4 // a provisional model floored at the model-off estimate
+	srcOffFloor  = 5 // model off, the unsteady margin or the newest Date header's upper bound
+)
 
 // offsetOff is the estimate with the drift model off (card #137's first-rounds margin and floor). Caller holds mu.
 func (c *Clock) offsetOff(nowMs int64) int64 {

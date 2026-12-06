@@ -329,7 +329,8 @@ func (c *Clock) DriftInfo() map[string]int64 {
 	}
 	return map[string]int64{"driftPpm": int64(math.Round(m.rawRate * 1e6)), "model": b(m.on), "pairs": int64(m.pairs),
 		"steps": int64(m.stepCount), "step": m.lastStep, "jump": m.lastJump, "pending": b(m.pending),
-		"anch": m.anchKind, "restarts": int64(len(c.restarts))}
+		"anch": m.anchKind, "restarts": int64(len(c.restarts)), "sig": b(m.sig),
+		"prov": b(m.on && m.provisional() && !c.NoUnsteadyFloor), "src": c.src} // card #149
 }
 
 // DriftOn reports whether the drift model drives the estimate.

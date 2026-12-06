@@ -127,7 +127,10 @@ var scenarioLobbyEvery int64 = 3137
 func newClock() *Clock { return &Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500} }
 
 // clock137 is the clock as card #137 left it: every card #149 switch off (the rate search too).
-func clock137() *Clock { return newClock149(&Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500}, false) }
+func clock137() *Clock {
+	c, _ := newClock149(&Clock{DriftMarginMs: 50, UnsteadyMarginMs: 500}, false, "")
+	return c
+}
 
 func TestClockScenarios(t *testing.T) {
 	var rows []string
