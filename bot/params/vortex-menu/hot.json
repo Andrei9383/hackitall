@@ -7,6 +7,5 @@
  "anchorFloorFrac": 0.03,
  "despJitter": true,
  "claimFree0": 12,
- "valueRealization": 1.05,
- "starveNoShield": 2000
+ "valueRealization": 1.05
 }

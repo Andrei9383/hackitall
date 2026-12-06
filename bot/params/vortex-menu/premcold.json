@@ -8,6 +8,5 @@
  "despJitter": true,
  "claimFree0": 12,
  "priorPremShare": 0.4,
- "futureOverpay": 0.95,
- "starveNoShield": 2000
+ "futureOverpay": 0.95
 }
