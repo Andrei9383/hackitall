@@ -195,8 +195,8 @@ var s40Lineups = map[string][]S40Seat{
 	// Bot 2 bid ra7van-trial's exact 35,750 / 25,700; Bots 3-5 one round-number sealed bid (65-76k) on a 2-zone store.
 	"pb13": {
 		{"Diana 1", "trial-regular-pb"}, {"Diana 2", "trial-regular-pb"}, {"Andrei", "trial-andrei"},
-		{"Diana 3", "trial-regular-pb"}, {"Stefan 1", "onestore-trial-moto2-s2"}, {"Bot 2", "ra7van-trial"},
-		{"Stefan 2", "onestore-trial-moto2-s2"}, {"Erikobot-2", "ra7van-scrim"}, {"Bot 1", "bargain"},
+		{"Diana 3", "trial-regular-pb"}, {"Stefan 1", "onestore-trial-andrei-s2"}, {"Bot 2", "ra7van-trial"},
+		{"Stefan 2", "onestore-trial-andrei-s2"}, {"Erikobot-2", "ra7van-scrim"}, {"Bot 1", "bargain"},
 		{"Echipa 14", "trial-ph-weak-r"}, {"Byte M3 Pro", "gta67-v4"}, {"Bot 5", "trial-andrei-s2"},
 		{"Byte M3 Pro 2", "gta67-v4"}, {"Bot 4", "trial-andrei-s2"}, {"Bot 8", "trial-teamd-r"},
 		{"Erikobot-1", "ra7van-scrim"}, {"Echipa 13", "trial-ph-weak-r"}, {"Bot 3", "trial-andrei-s2"},

@@ -41,7 +41,7 @@ var KilledInners = []string{"trial-ph-weak-r", "filler", "faulty-noserve"}
 
 // OneStoreInners: the strategies registered as onestore-<inner> (faulty-onestore around that inner; card #152:
 // practice game 13's Stefan 1 / 2 each bought one 2-zone store and nothing else).
-var OneStoreInners = []string{"trial-moto2-s2"}
+var OneStoreInners = []string{"trial-moto2-s2", "trial-andrei-s2"}
 
 // DefaultInner is the strategy every variant wraps by default.
 const DefaultInner = "vanilla-gemini-v3"
