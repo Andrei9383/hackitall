@@ -35,6 +35,7 @@ type top1Eval struct {
 	top, standout, afford, heat bool
 	ratio, cost2, budget2       float64
 	nacc                        int // report: acceptable alternatives predicted at <= 0.17 x (free - 2 wc)
+	cheap                       int // closed rounds of an acceptable store sold within the post-top budget, or unsold
 	left, g                     int // report: stores left (on sale or to come), guaranteed leftovers
 }
 
@@ -73,6 +74,41 @@ func (s *Spice) top1Gate(o *core.Obs, v *auctionView, piNow float64, altPi, altP
 	}
 	e.afford = e.budget2 > 0 && e.cost2 <= e.budget2
 	e.heat = s.top1Heat(o, v)
+	return e
+}
+
+// top1CheapGate is the observed side of condition 2 (Top1CheapN > 0): the sale so far must show at least
+// Top1CheapN closed rounds of an acceptable store (expected customers when last open >= Top1AccFrac x those of
+// the third-best unsold store, third) that went unsold or sold within what a top store won at the floor leaves
+// for slot 2 (free - 2 wc - Top1FloorFrac x the starting cash). The ladder's predicted prices alone did not tell
+// a room that leaves cheap second stores (the trial field) from one that buys them all at 15-30k (the vanilla
+// bots of trialfield-sunday-v2). The count is always reported; it gates only with Top1CheapN > 0.
+func (s *Spice) top1CheapGate(o *core.Obs, ix *index, v *auctionView, e top1Eval, third *core.Store, free int64) top1Eval {
+	if s.gd == nil || s.gd.v2 == nil || third == nil {
+		if s.p.Top1CheapN > 0 {
+			e.afford = false
+		}
+		return e
+	}
+	w := s.gd.v2
+	q3 := s.m.expectedCustomers(ix, third, v.closed)
+	budget := float64(free-2*v.wc) - s.p.Top1FloorFrac*float64(o.Set.StartingBalance)
+	for i := range o.Closed {
+		r := &o.Closed[i]
+		if q := w.q[r.StoreID]; q <= 0 || q < s.p.Top1AccFrac*q3 {
+			continue
+		}
+		price := r.PricePaid
+		if price <= 0 && r.Winner != "" && r.Winner == r.Leader {
+			price = r.HighBid
+		}
+		if r.Winner == "" || (price > 0 && float64(price) <= budget) {
+			e.cheap++
+		}
+	}
+	if s.p.Top1CheapN > 0 && e.cheap < s.p.Top1CheapN {
+		e.afford = false
+	}
 	return e
 }
 
@@ -168,6 +204,7 @@ func (s *Spice) top1Amount(o *core.Obs, ix *index, v *auctionView, r *core.Round
 	if e := s.guardState().top1Last; e.on() { // report only: the state of the sale when the rule bids
 		s.rep["top1_on_left"], s.rep["top1_on_g"], s.rep["top1_on_nacc"] = float64(e.left), float64(e.g), float64(e.nacc)
 		s.rep["top1_on_closed"] = float64(len(o.Closed))
+		s.rep["top1_on_cheap"] = float64(e.cheap)
 	}
 	floor := int64(math.Ceil(s.p.Top1FloorFrac * float64(o.Set.StartingBalance)))
 	if floor > cap {

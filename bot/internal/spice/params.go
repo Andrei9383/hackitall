@@ -459,6 +459,9 @@ type Params struct {
 	Top1HeatFrac  float64 `json:"top1HeatFrac"`
 	Top1HeatCash  float64 `json:"top1HeatCash"`
 	Top1HeatK     int     `json:"top1HeatK"`
+	// Top1CheapN > 0: condition 2 also needs >= Top1CheapN closed rounds of an acceptable store that went unsold
+	// or sold within what a top store won at the floor leaves for slot 2 (auction_top1.go top1CheapGate).
+	Top1CheapN int `json:"top1CheapN"`
 
 	// ---- premium only where priority pays (card #101) ----
 
@@ -667,6 +670,7 @@ func DefaultParams() Params {
 		Top1HeatFrac:  0.48,
 		Top1HeatCash:  0.55,
 		Top1HeatK:     2,
+		Top1CheapN:    0,
 
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
@@ -722,7 +726,7 @@ func (p Params) validate() error {
 		!(p.Top1Frac >= 0 && p.Top1Frac <= 1), !(p.Top1FloorFrac >= 0 && p.Top1FloorFrac <= 1),
 		!(p.Top1Standout >= 1), !(p.Top1Slot2Frac >= 0 && p.Top1Slot2Frac <= 1),
 		!(p.Top1AccFrac >= 0 && p.Top1AccFrac <= 1), !(p.Top1HeatFrac >= 0 && p.Top1HeatFrac <= 1),
-		!(p.Top1HeatCash >= 0 && p.Top1HeatCash <= 1), p.Top1HeatK < 0,
+		!(p.Top1HeatCash >= 0 && p.Top1HeatCash <= 1), p.Top1HeatK < 0, p.Top1CheapN < 0,
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)

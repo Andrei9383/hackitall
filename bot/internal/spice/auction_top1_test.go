@@ -253,3 +253,36 @@ func TestTop1NeverWithStoreHeld(t *testing.T) {
 		t.Fatal("leading a round: the rule must not apply")
 	}
 }
+
+// Top1CheapN: the observed slot-2 side. An acceptable store (expected customers >= 0.5 x the third-best unsold's)
+// that sold within the post-top budget (free - 2 wc - 72k), or went unsold, counts; dear or small ones do not.
+func TestTop1CheapGate(t *testing.T) {
+	o := hotSale(1)
+	s := top1New(t, `"top1Slot2Frac": 1, "top1CheapN": 1`)
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	s.v2Observe(o, ix, &v)
+	third := ix.store[3]
+	e := s.top1CheapGate(o, ix, &v, top1Eval{top: true, afford: true}, third, o.Balance)
+	if e.cheap != 0 || e.afford {
+		t.Fatalf("stores 9 and 10 sold at 49-50k (dear): cheap %d afford %v", e.cheap, e.afford)
+	}
+	// Store 8 (one zone, like the third best) goes unsold: a cheap acceptable store was there.
+	o.Open = []core.Round{{ID: 108, StoreID: 8, EndsAtMs: o.NowMs + 5000, Open: true}}
+	ix = newIndex(o)
+	v = s.auctionView(o, ix)
+	s.v2Observe(o, ix, &v)
+	sold(o, 8, "", 0)
+	o.Open = []core.Round{{ID: 101, StoreID: 1, EndsAtMs: o.NowMs + 10_000, Open: true}}
+	ix = newIndex(o)
+	v = s.auctionView(o, ix)
+	e = s.top1CheapGate(o, ix, &v, top1Eval{top: true, afford: true}, ix.store[3], o.Balance)
+	if e.cheap != 1 || !e.afford {
+		t.Fatalf("store 8 unsold: cheap %d afford %v", e.cheap, e.afford)
+	}
+	// Count only (Top1CheapN 0): never gates.
+	s0 := top1New(t, `"top1Slot2Frac": 1`)
+	if e := s0.top1CheapGate(o, ix, &v, top1Eval{top: true, afford: true}, ix.store[3], o.Balance); !e.afford {
+		t.Fatal("top1CheapN 0 must not gate")
+	}
+}
