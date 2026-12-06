@@ -72,6 +72,7 @@ func init() {
 	core.Register("gta67-v3-loop", variant("gta67-v3-loop", loopJSON))
 	core.Register("gta67-v4", variant("gta67-v4", competitionV4JSON, codeV4JSON))
 	core.Register("gta67-v4-adaptive", variant("gta67-v4-adaptive", adaptiveV4JSON, codeV4JSON))
+	core.Register("gta67-v4-hybrid", variant("gta67-v4-hybrid", hybridV4JSON, codeV4JSON))
 }
 
 // Strategy is one GTA67 house.

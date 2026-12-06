@@ -13,7 +13,7 @@ func TestV4FilesKnownKeys(t *testing.T) {
 	for _, f := range reflect.VisibleFields(reflect.TypeOf(Params{})) {
 		known[f.Name] = true
 	}
-	for name, f := range map[string][]byte{"competition-v4": competitionV4JSON, "adaptive-v4": adaptiveV4JSON} {
+	for name, f := range map[string][]byte{"competition-v4": competitionV4JSON, "adaptive-v4": adaptiveV4JSON, "hybrid-v4": hybridV4JSON} {
 		var m map[string]any
 		if err := json.Unmarshal(f, &m); err != nil {
 			t.Fatal(err)
@@ -30,6 +30,13 @@ func TestV4FilesKnownKeys(t *testing.T) {
 	}
 	if !ad.SupBufferAdapt || !ad.SupCashAdapt || !ad.PosAdapt || ad.PosChaseCut != 0.04 {
 		t.Fatalf("gta67-v4-adaptive params: %+v", ad)
+	}
+	hy := layered(hybridV4JSON, codeV4JSON)
+	if hy.SupContestedDuration != 0.75 || !hy.CodeV4 {
+		t.Fatalf("gta67-v4-hybrid params: %+v", hy)
+	}
+	if hy.SupContestedDuration = 0; !reflect.DeepEqual(hy, v4) {
+		t.Fatal("gta67-v4-hybrid must be gta67-v4 plus SupContestedDuration only")
 	}
 	if layered(loopJSON).CodeV4 || layered(competitionJSON).CodeV4 {
 		t.Fatal("v3 names must not get CodeV4")

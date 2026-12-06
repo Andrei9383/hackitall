@@ -195,6 +195,13 @@ var adaptiveV4JSON []byte
 //go:embed code-v4.json
 var codeV4JSON []byte
 
+// hybridV4JSON is their params/claudiu-final.json on branch claudiu-final 18df7bc (2026-12-06 00:19Z): competition-v4
+// plus SupContestedDuration 0.75 (contested contracts 3/4 as long). Their backup; the launcher default there,
+// anca-championship.json, is byte-for-byte competition-v4 (= gta67-v4).
+//
+//go:embed hybrid-v4.json
+var hybridV4JSON []byte
+
 // loopJSON is params/clod-short-contested.json on branch feat/claudiu-loop (7817d47): the kept candidate of
 // their LOOP-LOG.md batch 3 (every anti-queue flag on, SupContestedDuration 0.5).
 //
