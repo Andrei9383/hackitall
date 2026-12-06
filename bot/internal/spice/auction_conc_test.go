@@ -295,3 +295,85 @@ func TestConcAmountLiveDemand(t *testing.T) {
 		t.Fatalf("floor 85,001 capped at the richest free rival's 70,000 + 1: %d", got)
 	}
 }
+
+// Neon A1: after a restart mid-auction the guard state is gone; holding a store bought at >= ConcHeatFrac x the
+// starting cash, first seen with the auction under way, still gives slot 2 the rule's reserve (even with o.Closed
+// lost on the reconnect). A bot that saw the auction from the start does not infer it.
+func TestConcRestart(t *testing.T) {
+	world := func() *core.Obs {
+		o := crowd(saleWorld(3))
+		sold(o, 2, "r1", 85_000)
+		sold(o, 1, "us", 85_000)
+		return o
+	}
+	slot2 := func(s *Spice, o *core.Obs) (float64, float64) {
+		ix := newIndex(o)
+		v := s.auctionView(o, ix)
+		_, a := s.v2Worth(o, ix, &v, ix.store[3])
+		return a, float64(o.Balance - v.wc)
+	}
+	restarted := concNew(t, "")
+	o := world()
+	restarted.concObserve(o)
+	if a, want := slot2(restarted, o); a < want-1e-9 {
+		t.Fatalf("restarted: slot 2 avail %.0f, want free - wc = %.0f", a, want)
+	}
+	lost := concNew(t, "")
+	o = world()
+	o.Closed = nil
+	lost.concObserve(o)
+	if a, want := slot2(lost, o); a < want-1e-9 {
+		t.Fatalf("restarted, o.Closed lost: slot 2 avail %.0f, want %.0f", a, want)
+	}
+	fresh := concNew(t, "")
+	fresh.concObserve(crowd(saleWorld(3))) // saw the auction from the start
+	o = world()
+	base := mustNew(t, "{"+domOff+"}")
+	ab, _ := slot2(base, o)
+	if a, _ := slot2(fresh, o); a != ab {
+		t.Fatalf("no restart, store not won through the rule: the base's avail %.0f, got %.0f", ab, a)
+	}
+}
+
+// Neon A2: the floor's random increment (concJitterFrac): within [level + 1, level + 1 + frac x start], the same
+// for every poll of one round.
+func TestConcJitter(t *testing.T) {
+	o := crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	s := concNew(t, `"concJitterFrac": 0.015`)
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	a := s.concAmount(o, ix, &v, &o.Open[0], 200_000, 10_000)
+	if a < 85_001 || a > 86_501 {
+		t.Fatalf("floor with jitter: %d", a)
+	}
+	if b := s.concAmount(o, ix, &v, &o.Open[0], 200_000, 10_000); b != a {
+		t.Fatalf("one draw per round: %d then %d", a, b)
+	}
+	if _, err := ParseParams([]byte(`{"concJitterFrac": 0.5}`)); err == nil {
+		t.Fatal("concJitterFrac 0.5 must be refused")
+	}
+}
+
+// Neon A5: with no RTT measured yet, the rule's decisive bid fires DomFirstLeadMs before the deadline.
+func TestConcLeadColdRTT(t *testing.T) {
+	o := crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	s := concNew(t, `"domFirstLeadMs": 700`) // domOff switches #131's lead off; the default is 700
+	ix := newIndex(o)
+	v := s.auctionView(o, ix)
+	r := &o.Open[0]
+	s.rttMs = 0
+	if got := s.concLead(o, ix, &v, r, 300); got != s.p.DomFirstLeadMs || got <= 300 {
+		t.Fatalf("cold RTT: lead %d, want %d", got, s.p.DomFirstLeadMs)
+	}
+	s.rttMs = 100
+	if got := s.concLead(o, ix, &v, r, 300); got != 300 {
+		t.Fatalf("RTT known: the usual lead, got %d", got)
+	}
+	off := mustNew(t, "{"+domOff+"}")
+	vo := off.auctionView(o, ix)
+	if got := off.concLead(o, ix, &vo, r, 300); got != 300 {
+		t.Fatalf("rule off: %d", got)
+	}
+}

@@ -167,6 +167,8 @@
   "concFloorQ": 0.5,
   "concReserveWC": 1,
   "concLeftMax": 0.05,
+  "concJitterFrac": 0,
+  "concHeatTopK": 0,
   "premSwitch": true,
   "scarceOfferPremium": 1,
   "scarceBusyPremium": 2,

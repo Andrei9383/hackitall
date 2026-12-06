@@ -51,6 +51,9 @@ type guard struct {
 	conc     *concRoom       // card #159: the room's side of the concentrate gate (cache per auction call)
 	concBid  map[int64]int64 // card #159: round -> our decisive bid while the gate was on
 	concHeld bool            // card #159: we won a store through the rule (the next slot's reserve shrinks)
+	concInit bool            // card #159: concObserve has seen the auction once
+	concLate bool            // card #159: ... and it was already under way (a restart)
+	concJit  map[int64]int64 // card #159: the floor's random increment per round
 }
 
 func (s *Spice) guardState() *guard {

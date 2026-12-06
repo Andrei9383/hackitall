@@ -485,6 +485,12 @@ type Params struct {
 	ConcFloorQ    float64 `json:"concFloorQ"`
 	ConcReserveWC float64 `json:"concReserveWC"`
 	ConcLeftMax   float64 `json:"concLeftMax"`
+	// ConcJitterFrac: the floor's random increment, up to this x the starting cash, drawn once per round (two copies
+	// of the rule do not tie; a rival at the level + 2 does not win every time). 0 = the exact level + 1.
+	ConcJitterFrac float64 `json:"concJitterFrac"`
+	// ConcHeatTopK > 0: the heat window counts only closes of the K best stores of the map (by v2Pi). 0 = every
+	// premium store.
+	ConcHeatTopK int `json:"concHeatTopK"`
 
 	// ---- premium only where priority pays (card #101) ----
 
@@ -717,17 +723,19 @@ func DefaultParams() Params {
 		Top1CheapN:    0,
 		Top1MinG:      0,
 
-		ConcFrac:      0, // card #159: off by default (params/c159-*.json turn it on)
-		ConcPremMult:  1.6,
-		ConcTopFrac:   0.75,
-		ConcRichFrac:  0.7,
-		ConcRichPer:   1,
-		ConcHeatFrac:  0.65,
-		ConcHeatN:     1,
-		ConcWindow:    3,
-		ConcFloorQ:    0.5,
-		ConcReserveWC: 1,
-		ConcLeftMax:   0.05,
+		ConcFrac:       0, // card #159: off by default (params/c159-*.json turn it on)
+		ConcPremMult:   1.6,
+		ConcTopFrac:    0.75,
+		ConcRichFrac:   0.7,
+		ConcRichPer:    1,
+		ConcHeatFrac:   0.65,
+		ConcHeatN:      1,
+		ConcWindow:     3,
+		ConcFloorQ:     0.5,
+		ConcReserveWC:  1,
+		ConcLeftMax:    0.05,
+		ConcJitterFrac: 0,
+		ConcHeatTopK:   0,
 
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
@@ -796,7 +804,7 @@ func (p Params) validate() error {
 		!(p.ConcFrac >= 0 && p.ConcFrac <= 1), !(p.ConcPremMult >= 0), !(p.ConcTopFrac >= 0 && p.ConcTopFrac <= 1),
 		!(p.ConcRichFrac >= 0 && p.ConcRichFrac <= 1), !(p.ConcRichPer >= 0), !(p.ConcHeatFrac >= 0 && p.ConcHeatFrac <= 1),
 		p.ConcHeatN < 0, p.ConcWindow < 1, !(p.ConcFloorQ >= 0 && p.ConcFloorQ <= 1), !(p.ConcReserveWC >= 0),
-		!(p.ConcLeftMax >= 0 && p.ConcLeftMax <= 1),
+		!(p.ConcLeftMax >= 0 && p.ConcLeftMax <= 1), !(p.ConcJitterFrac >= 0 && p.ConcJitterFrac <= 0.1), p.ConcHeatTopK < 0,
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
 		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1,
 		p.TightUtil < 0, p.TightUtil > 1, math.IsNaN(p.TightUtil), p.TightMissTicks < 0, p.TightTrancheQty < 1,
