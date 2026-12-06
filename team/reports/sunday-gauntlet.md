@@ -1173,6 +1173,140 @@ tight mode switches off the premium bump that rc2a uses to get supply on crowded
 (tight_signs 25, tight_miss 14), and spice sits without stock all game. Reported on #163 (note #583). rc2b vs rc2a
 is worth +.026 [+.016, +.036] balanced P(1st), margin +80k, score +2.66 %.
 
+### 4.14 starveNoShield (#179) and the collapse scan (#637), 2026-12-06 09:30-10:20
+
+**#179's starveNoShield 2000 caused the vortex-sunday collapses.** quick4 rooms, 100 games each, main 5fa9acc:
+- vortex-sunday with starveNoShield collapsed in 4 of 400 games, all in f40/adversarial (scores 271, 802, 306, 370; rank 18).
+- Replaying 3 of those games: removing starveNoShield alone gives rank 1 / 1 / 7, and adding it alone to plain vortex reproduces the collapse.
+- #183 reverted it. The reverted file (arm vortex-sunday-nosns) had 0 collapses in the same 400 games.
+- It ties rc2c-fix30 on P(1st) in v2/scrim-t26, lik/covaliu, f40/adversarial and v2/sunday: pooled -.020 [-.062, +.022], margin -86k [-166, -7].
+
+**Collapse scan.** Run on card/142 @b61af1b (main + #183 + #174), runs tune#11162-11197.
+
+Collapse scan (#637), card/142 @b61af1b (main + #183 + #174 merged), T500, jitter/skew 10, 18 runs (tune#11162-11197), DNQ 0 everywhere. Collapse = score < 20% of the best rival.
+Games: f40/adversarial 800; 100 each in lik/covaliu, mixed, ra7van, rusher, strong; pb17; pb20; pb20-stress; s40/g12; s40/g7; crowd/t24-20; crowd/t26-20 (20 houses).
+COLLAPSES per arm (95% upper bound):
+- rc2c-fix30: 0/2000 (ub 0.15%).
+- vortex-sunday, pre-#179 (main before #174): 17/2000 = 0.85% (ub 1.27%), all in f40/adversarial (17/800 = 2.1%).
+- vortex-c174: 1/2000 = 0.05% (ub 0.24%): f40/adversarial finals40-08, seed 183107049373, score 469, rank 18. Also old seed pb17/pb17 139863919636 replays to 214, rank 16.
+- vortex-sunday + minWCReserve 7500: 2/1780 (ub 0.35%).
+P(1st) vs rc2c-fix30 (paired 95% CI):
+- c174 pooled over balanced rooms: +.022 [+.000, +.043], margin +41k [-1, +84].
+- c174 significantly worse in 2 cells: lik/strong .72 vs .86 (-.14 [-.24, -.04], margin -300k), and the f40/adversarial margin (-68k [-129, -7]; P1 .90 vs .91, not significant). lik/rusher is borderline: .70 vs .80 (-.10 [-.22, +.00]).
+- c174 gains: pb17 .88 vs .60, pb20 .87 vs .69, pb20-stress .93 vs .63, crowd/t26 .99 vs .85.
+- vortex-sunday significantly worse in f40/adversarial (.86 vs .91) and lik/strong (.75 vs .86).
+CAUSE (traced tick by tick in one collapse; the others show the same counters):
+- The bot puts all its cash into contracts every tick (balance ~230 after supply from tick 0), and revenue never gets ahead of that.
+- From about tick 20 to the end it has 233 cash, 0 stock and 2 stores wanting stock, but no contract is affordable: 14 contracts in the whole game, the shield price on 987 of 1000 store-ticks.
+- DeadlockBreak only un-shields when there is stock on the shelf, so it cannot break this state.
+- It is chaotic: the same game flips rank 1 <-> rank 18 with a small change in auction prices (minWCReserve 3500 vs 7500). cashReserve 1500/3000 does not help in replays.
+Replay: bot/cmd/tune/zz_diag_collapse_test.go (DIAG_VORTEX). The remaining 52-room batch runs were stopped at the freeze announcement (#655).
+
+All arms, all 18 runs (`place3.py rc2c-fix30 vortex-sunday-nosns,vortex-c174`):
+
+```
+| room | n | rc2c-fix30 P1 / margin / DNQ | vortex-sunday-nosns P1 (dP [CI]) / margin (d [CI]) / DNQ | vortex-c174 P1 (dP [CI]) / margin (d [CI]) / DNQ |
+|---|---|---|---|---|
+| f40/adversarial | 800 | 0.91 / +1057k / 0 | 0.86 (-0.05 [-0.08,-0.02]) / +832k (-225k [-303,-146]) / 0 **WORSE P1+margin** | 0.90 (-0.01 [-0.04,+0.01]) / +988k (-68k [-129,-7]) / 0 **WORSE margin** |
+| lik/covaliu | 100 | 0.67 / +288k / 0 | 0.71 (+0.04 [-0.06,+0.14]) / +196k (-92k [-261,+77]) / 0 | 0.65 (-0.02 [-0.12,+0.08]) / +164k (-124k [-300,+52]) / 0 |
+| lik/mixed | 100 | 0.80 / +582k / 0 | 0.76 (-0.04 [-0.15,+0.07]) / +485k (-97k [-307,+112]) / 0 | 0.78 (-0.02 [-0.13,+0.09]) / +523k (-60k [-277,+158]) / 0 |
+| lik/ra7van | 100 | 0.82 / +505k / 0 | 0.79 (-0.03 [-0.12,+0.06]) / +500k (-5k [-158,+147]) / 0 | 0.77 (-0.05 [-0.14,+0.04]) / +453k (-52k [-207,+104]) / 0 |
+| lik/rusher | 100 | 0.80 / +404k / 0 | 0.74 (-0.06 [-0.16,+0.04]) / +311k (-94k [-275,+87]) / 0 | 0.70 (-0.10 [-0.21,+0.01]) / +271k (-133k [-319,+52]) / 0 |
+| lik/strong | 100 | 0.86 / +650k / 0 | 0.75 (-0.11 [-0.21,-0.01]) / +405k (-245k [-441,-49]) / 0 **WORSE P1+margin** | 0.72 (-0.14 [-0.24,-0.04]) / +350k (-300k [-499,-101]) / 0 **WORSE P1+margin** |
+| pb17/pb17 | 100 | 0.60 / +271k / 0 | 0.81 (+0.21 [+0.09,+0.33]) / +664k (+393k [+180,+606]) / 0 | 0.88 (+0.28 [+0.17,+0.39]) / +1122k (+850k [+619,+1081]) / 0 |
+| pb20/pb20 | 100 | 0.69 / +206k / 0 | 0.86 (+0.17 [+0.07,+0.27]) / +407k (+201k [+87,+316]) / 0 | 0.87 (+0.18 [+0.08,+0.28]) / +548k (+342k [+218,+466]) / 0 |
+| pb20/pb20-stress | 100 | 0.63 / +139k / 0 | 0.91 (+0.28 [+0.17,+0.39]) / +444k (+305k [+183,+427]) / 0 | 0.93 (+0.30 [+0.19,+0.41]) / +535k (+396k [+270,+522]) / 0 |
+| s40/g12 | 100 | 0.89 / +635k / 0 | 0.91 (+0.02 [-0.06,+0.10]) / +755k (+120k [-17,+256]) / 0 | 0.94 (+0.05 [-0.02,+0.12]) / +897k (+262k [+122,+402]) / 0 |
+| s40/g7 | 100 | 0.90 / +587k / 0 | 0.91 (+0.01 [-0.06,+0.08]) / +598k (+11k [-116,+137]) / 0 | 0.91 (+0.01 [-0.06,+0.08]) / +698k (+111k [-22,+243]) / 0 |
+| crowd/t24-20 | 100 | 0.99 / +1071k / 0 | 1.00 (+0.01 [-0.01,+0.03]) / +1185k (+115k [+5,+225]) / 0 | 0.99 (+0.00 [-0.03,+0.03]) / +1376k (+305k [+184,+426]) / 0 |
+| crowd/t26-20 | 100 | 0.85 / +595k / 0 | 0.99 (+0.14 [+0.07,+0.21]) / +793k (+198k [+72,+325]) / 0 | 0.99 (+0.14 [+0.07,+0.21]) / +873k (+278k [+153,+403]) / 0 |
+
+POOLED vortex-sunday-nosns vs rc2c-fix30 BALANCED n=1800: dP1 +0.004 [-0.018,+0.026] dmargin -72k [-119,-26]
+POOLED vortex-sunday-nosns vs rc2c-fix30 OTHER n=200: dP1 +0.075 [+0.036,+0.114] dmargin +157k [+73,+240]
+POOLED vortex-c174 vs rc2c-fix30 BALANCED n=1800: dP1 +0.022 [+0.000,+0.043] dmargin +41k [-1,+84]
+POOLED vortex-c174 vs rc2c-fix30 OTHER n=200: dP1 +0.070 [+0.032,+0.108] dmargin +292k [+205,+378]
+
+SIGNIFICANTLY WORSE than rc2c-fix30: vortex-sunday-nosns: f40/adversarial (n800) P1 0.91->0.86 dP -0.05 [-0.08,-0.02] dmargin -225k [-303,-146] [P1+margin]; lik/strong (n100) P1 0.86->0.75 dP -0.11 [-0.21,-0.01] dmargin -245k [-441,-49] [P1+margin]
+SIGNIFICANTLY WORSE than rc2c-fix30: vortex-c174: f40/adversarial (n800) P1 0.91->0.90 dP -0.01 [-0.04,+0.01] dmargin -68k [-129,-7] [margin]; lik/strong (n100) P1 0.86->0.72 dP -0.14 [-0.24,-0.04] dmargin -300k [-499,-101] [P1+margin]
+
+COLLAPSES rc2c-fix30: 0 of 2000 = 0.00%, 95% upper bound 0.15%; BALANCED 0/1800 (ub 0.17%), OTHER 0/200 (ub 1.49%)
+COLLAPSES vortex-sunday-nosns: 17 of 2000 = 0.85%, 95% upper bound 1.27%; BALANCED 17/1800 (ub 1.41%), OTHER 0/200 (ub 1.49%)
+   f40/adversarial finals40-07 seed 183102049389 score 213198 rank 13 (best rival 3535958)
+   f40/adversarial finals40-05 seed 183103049310 score 223500 rank 13 (best rival 3123017)
+   f40/adversarial finals40-15 seed 183104049371 score 497946 rank 14 (best rival 3590608)
+   f40/adversarial finals40-11 seed 183104049399 score 608594 rank 11 (best rival 3842862)
+   f40/adversarial finals40-11 seed 183105049402 score 323945 rank 12 (best rival 3334528)
+   f40/adversarial finals40-13 seed 183106049343 score 376 rank 18 (best rival 3271275)
+   f40/adversarial finals40-13 seed 183106049359 score 231 rank 18 (best rival 2378275)
+   f40/adversarial finals40-11 seed 183106049389 score 502057 rank 13 (best rival 3489101)
+   f40/adversarial finals40-16 seed 183106049394 score 442863 rank 14 (best rival 2706354)
+   f40/adversarial finals40-08 seed 183106049402 score 451781 rank 14 (best rival 4014400)
+   f40/adversarial finals40-08 seed 183107049373 score 305366 rank 14 (best rival 5783620)
+   f40/adversarial finals40-10 seed 183107049375 score 159009 rank 13 (best rival 4807992)
+   f40/adversarial finals40-12 seed 183107049377 score 216882 rank 14 (best rival 3136949)
+   f40/adversarial finals40-10 seed 183108049362 score 754235 rank 10 (best rival 4363981)
+   f40/adversarial finals40-01 seed 183108049385 score 436445 rank 14 (best rival 2826980)
+   f40/adversarial finals40-05 seed 183109049376 score 217141 rank 11 (best rival 2383419)
+   f40/adversarial finals40-14 seed 183109049385 score 317670 rank 13 (best rival 2175006)
+COLLAPSES vortex-c174: 1 of 2000 = 0.05%, 95% upper bound 0.24%; BALANCED 1/1800 (ub 0.26%), OTHER 0/200 (ub 1.49%)
+   f40/adversarial finals40-08 seed 183107049373 score 469 rank 18 (best rival 6031333)
+```
+
+With the fourth arm (16 runs that carry it):
+
+```
+| room | n | rc2c-fix30 P1 / margin / DNQ | vortex-sunday-nosns P1 (dP [CI]) / margin (d [CI]) / DNQ | vortex-c174 P1 (dP [CI]) / margin (d [CI]) / DNQ | vortex-sunday-wc7500 P1 (dP [CI]) / margin (d [CI]) / DNQ |
+|---|---|---|---|---|---|
+| f40/adversarial | 700 | 0.91 / +1043k / 0 | 0.86 (-0.05 [-0.08,-0.01]) / +836k (-207k [-291,-124]) / 0 **WORSE P1+margin** | 0.90 (-0.00 [-0.03,+0.03]) / +998k (-46k [-112,+21]) / 0 | 0.91 (+0.01 [-0.02,+0.03]) / +1019k (-24k [-91,+42]) / 0 |
+| lik/covaliu | 90 | 0.64 / +252k / 0 | 0.71 (+0.07 [-0.04,+0.17]) / +186k (-66k [-247,+116]) / 0 | 0.64 (+0.00 [-0.11,+0.11]) / +158k (-94k [-282,+95]) / 0 | 0.68 (+0.03 [-0.07,+0.13]) / +216k (-36k [-213,+141]) / 0 |
+| lik/mixed | 90 | 0.80 / +592k / 0 | 0.79 (-0.01 [-0.13,+0.11]) / +527k (-65k [-282,+152]) / 0 | 0.81 (+0.01 [-0.11,+0.13]) / +583k (-9k [-235,+218]) / 0 | 0.78 (-0.02 [-0.15,+0.10]) / +521k (-71k [-300,+159]) / 0 |
+| lik/ra7van | 90 | 0.81 / +494k / 0 | 0.82 (+0.01 [-0.08,+0.10]) / +557k (+63k [-90,+215]) / 0 | 0.80 (-0.01 [-0.10,+0.08]) / +502k (+8k [-150,+165]) / 0 | 0.82 (+0.01 [-0.08,+0.11]) / +563k (+69k [-86,+224]) / 0 |
+| lik/rusher | 90 | 0.81 / +414k / 0 | 0.77 (-0.04 [-0.15,+0.06]) / +363k (-51k [-243,+142]) / 0 | 0.72 (-0.09 [-0.20,+0.03]) / +314k (-100k [-298,+98]) / 0 | 0.77 (-0.04 [-0.15,+0.06]) / +345k (-69k [-251,+113]) / 0 |
+| lik/strong | 90 | 0.84 / +623k / 0 | 0.72 (-0.12 [-0.23,-0.01]) / +359k (-264k [-479,-49]) / 0 **WORSE P1+margin** | 0.70 (-0.14 [-0.26,-0.03]) / +313k (-311k [-529,-92]) / 0 **WORSE P1+margin** | 0.70 (-0.14 [-0.26,-0.03]) / +353k (-271k [-488,-54]) / 0 **WORSE P1+margin** |
+| pb17/pb17 | 90 | 0.58 / +246k / 0 | 0.82 (+0.24 [+0.13,+0.36]) / +633k (+387k [+174,+599]) / 0 | 0.89 (+0.31 [+0.20,+0.42]) / +1112k (+866k [+635,+1097]) / 0 | 0.82 (+0.24 [+0.13,+0.36]) / +680k (+434k [+213,+655]) / 0 |
+| pb20/pb20 | 90 | 0.67 / +198k / 0 | 0.86 (+0.19 [+0.09,+0.29]) / +428k (+230k [+109,+351]) / 0 | 0.87 (+0.20 [+0.10,+0.30]) / +579k (+381k [+250,+512]) / 0 | 0.88 (+0.21 [+0.11,+0.32]) / +471k (+273k [+147,+400]) / 0 |
+| pb20/pb20-stress | 90 | 0.61 / +118k / 0 | 0.92 (+0.31 [+0.20,+0.43]) / +448k (+330k [+200,+460]) / 0 | 0.93 (+0.32 [+0.21,+0.43]) / +539k (+420k [+287,+554]) / 0 | 0.89 (+0.28 [+0.17,+0.39]) / +429k (+310k [+184,+436]) / 0 |
+| s40/g12 | 90 | 0.89 / +637k / 0 | 0.93 (+0.04 [-0.04,+0.13]) / +784k (+147k [+11,+283]) / 0 | 0.96 (+0.07 [-0.01,+0.14]) / +925k (+288k [+145,+431]) / 0 | 0.91 (+0.02 [-0.05,+0.10]) / +770k (+133k [-2,+269]) / 0 |
+| s40/g7 | 90 | 0.89 / +587k / 0 | 0.90 (+0.01 [-0.07,+0.09]) / +584k (-4k [-142,+134]) / 0 | 0.90 (+0.01 [-0.07,+0.09]) / +694k (+106k [-37,+250]) / 0 | 0.92 (+0.03 [-0.04,+0.11]) / +675k (+88k [-46,+222]) / 0 |
+| crowd/t24-20 | 90 | 0.99 / +1065k / 0 | 1.00 (+0.01 [-0.01,+0.03]) / +1188k (+123k [+5,+241]) / 0 | 0.99 (+0.00 [-0.03,+0.03]) / +1384k (+319k [+187,+451]) / 0 | 0.99 (+0.00 [-0.03,+0.03]) / +1074k (+9k [-115,+132]) / 0 |
+| crowd/t26-20 | 90 | 0.87 / +597k / 0 | 0.99 (+0.12 [+0.05,+0.20]) / +799k (+202k [+70,+334]) / 0 | 0.99 (+0.12 [+0.05,+0.19]) / +881k (+284k [+152,+416]) / 0 | 0.97 (+0.10 [+0.02,+0.18]) / +705k (+109k [-22,+240]) / 0 |
+
+POOLED vortex-sunday-nosns vs rc2c-fix30 BALANCED n=1600: dP1 +0.019 [-0.004,+0.043] dmargin -51k [-100,-2]
+POOLED vortex-sunday-nosns vs rc2c-fix30 OTHER n=180: dP1 +0.067 [+0.027,+0.106] dmargin +162k [+74,+251]
+POOLED vortex-c174 vs rc2c-fix30 BALANCED n=1600: dP1 +0.037 [+0.015,+0.060] dmargin +68k [+23,+113]
+POOLED vortex-c174 vs rc2c-fix30 OTHER n=180: dP1 +0.061 [+0.023,+0.099] dmargin +301k [+208,+394]
+POOLED vortex-sunday-wc7500 vs rc2c-fix30 BALANCED n=1600: dP1 +0.037 [+0.015,+0.060] dmargin +38k [-5,+81]
+POOLED vortex-sunday-wc7500 vs rc2c-fix30 OTHER n=180: dP1 +0.050 [+0.006,+0.094] dmargin +59k [-31,+149]
+
+SIGNIFICANTLY WORSE than rc2c-fix30: vortex-sunday-nosns: f40/adversarial (n700) P1 0.91->0.86 dP -0.05 [-0.08,-0.01] dmargin -207k [-291,-124] [P1+margin]; lik/strong (n90) P1 0.84->0.72 dP -0.12 [-0.23,-0.01] dmargin -264k [-479,-49] [P1+margin]
+SIGNIFICANTLY WORSE than rc2c-fix30: vortex-c174: lik/strong (n90) P1 0.84->0.70 dP -0.14 [-0.26,-0.03] dmargin -311k [-529,-92] [P1+margin]
+SIGNIFICANTLY WORSE than rc2c-fix30: vortex-sunday-wc7500: lik/strong (n90) P1 0.84->0.70 dP -0.14 [-0.26,-0.03] dmargin -271k [-488,-54] [P1+margin]
+
+COLLAPSES rc2c-fix30: 0 of 1780 = 0.00%, 95% upper bound 0.17%; BALANCED 0/1600 (ub 0.19%), OTHER 0/180 (ub 1.65%)
+COLLAPSES vortex-sunday-nosns: 16 of 1780 = 0.90%, 95% upper bound 1.36%; BALANCED 16/1600 (ub 1.51%), OTHER 0/180 (ub 1.65%)
+   f40/adversarial finals40-05 seed 183103049310 score 223500 rank 13 (best rival 3123017)
+   f40/adversarial finals40-15 seed 183104049371 score 497946 rank 14 (best rival 3590608)
+   f40/adversarial finals40-11 seed 183104049399 score 608594 rank 11 (best rival 3842862)
+   f40/adversarial finals40-11 seed 183105049402 score 323945 rank 12 (best rival 3334528)
+   f40/adversarial finals40-13 seed 183106049343 score 376 rank 18 (best rival 3271275)
+   f40/adversarial finals40-13 seed 183106049359 score 231 rank 18 (best rival 2378275)
+   f40/adversarial finals40-11 seed 183106049389 score 502057 rank 13 (best rival 3489101)
+   f40/adversarial finals40-16 seed 183106049394 score 442863 rank 14 (best rival 2706354)
+   f40/adversarial finals40-08 seed 183106049402 score 451781 rank 14 (best rival 4014400)
+   f40/adversarial finals40-08 seed 183107049373 score 305366 rank 14 (best rival 5783620)
+   f40/adversarial finals40-10 seed 183107049375 score 159009 rank 13 (best rival 4807992)
+   f40/adversarial finals40-12 seed 183107049377 score 216882 rank 14 (best rival 3136949)
+   f40/adversarial finals40-10 seed 183108049362 score 754235 rank 10 (best rival 4363981)
+   f40/adversarial finals40-01 seed 183108049385 score 436445 rank 14 (best rival 2826980)
+   f40/adversarial finals40-05 seed 183109049376 score 217141 rank 11 (best rival 2383419)
+   f40/adversarial finals40-14 seed 183109049385 score 317670 rank 13 (best rival 2175006)
+COLLAPSES vortex-c174: 1 of 1780 = 0.06%, 95% upper bound 0.27%; BALANCED 1/1600 (ub 0.30%), OTHER 0/180 (ub 1.65%)
+   f40/adversarial finals40-08 seed 183107049373 score 469 rank 18 (best rival 6031333)
+COLLAPSES vortex-sunday-wc7500: 2 of 1780 = 0.11%, 95% upper bound 0.35%; BALANCED 2/1600 (ub 0.39%), OTHER 0/180 (ub 1.65%)
+   f40/adversarial finals40-13 seed 183103049382 score 10551 rank 15 (best rival 3294031)
+   f40/adversarial finals40-10 seed 183109049333 score 233 rank 18 (best rival 2977936)
+```
+
 ### 4.9 Pin and runbook lines (for S8, after the user decides)
 
 - PIN OPTIONS (user decides; placement on the balanced rooms, 4.6-4.13): rc2a .749 (no collapse seen) < rc2b
