@@ -34,6 +34,33 @@ base.SCEN.update({
     "cd-s40g12": ("trialfield-s40-g12", ["--room-swap", CD_S40]),
 })
 
+# Scout's quick4 collapse rooms (origin/card/142:bot/tune/gauntlet/quick4.json), as plain league lineups.
+LROOMS = {
+    "f40adv": ("kamikaze:2+blitz:2+pebble:2+cornerer:2+unpriced:2+vanilla-gemini-v2:5+vanilla-opus-v2:4", "finals40"),
+    "likcov": ("covaliu:2+covaliu-open2:1+covaliu-hard:1+vanilla-gemini-v3:3+vanilla-gemini-v2:3+vanilla-opus-v3:3"
+               "+vanilla-opus-v2:3+vanilla-gemini:2+vanilla-opus:1", "likely"),
+}
+for k in LROOMS:
+    base.SCEN[k] = ("l:" + k, [])
+_play = base.play
+
+
+def play(a, league, scen, arm, out):
+    room, _ = base.SCEN[scen]
+    if not room.startswith("l:"):
+        return _play(a, league, scen, arm, out)
+    lineup, suite = LROOMS[room[2:]]
+    args = [league, "--games", str(a.games), "--seed", str(a.seed), "--out", str(out), "--suite", suite,
+            "--preset", "finals", "--ticks", "500", "--map-visible", "--lineup", arm + ":1+" + lineup] + a.extra.split()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LAB_PARAM_")}
+    env.setdefault("GOGC", "800")
+    r = subprocess.run(args, cwd=base.REPO / "bot", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    if r.returncode:
+        print(" ".join(args)); print(r.stdout[-4000:]); raise SystemExit(r.returncode)
+
+
+base.play = play
+
 
 def dumpstat(argv: list[str]) -> int:
     """Runs each arm with --trace and counts our stores' below-cost ticks (price < cheapest supplier price) and
