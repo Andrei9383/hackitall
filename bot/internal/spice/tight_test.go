@@ -210,3 +210,40 @@ func TestTightSizing(t *testing.T) {
 		}
 	}
 }
+
+// Two cheap tiers below pc (review: game 13's 18 and 19 drills, pc 22): drills are ranked by their effective offer
+// (listed + premium), and every drill below pc is capped at the same pc - 1. A tight 18-drill escalated to 21 is
+// used only after the 19-drill at its list price; no offer reaches pc.
+func TestTightTwoCheapTiers(t *testing.T) {
+	s := mustNew(t, `{"tightSupply":true}`)
+	knowPenalty(s, 20)
+	o := world()
+	o.Tick, o.Set.MaxContractDur, o.Set.PlayingTicks = 20, 50, 500
+	own(o, 4, 0, 60, 1, 5)
+	o.Suppliers[0].Capacity, o.Suppliers[0].Used = 250, 220 // 18: 88 % used, tight
+	o.Suppliers = append(o.Suppliers, core.Supplier{ID: 4, Name: "cheap2", Price: 19, Capacity: 100, Queued: -1})
+	if pc := s.clearingPrice(o, newIndex(o)); pc != 22 {
+		t.Fatalf("clearing price %d", pc)
+	}
+	s.sx.init()
+	s.sx.tightBump[1], s.sx.tightTick[1] = 5, o.Tick // escalated after misses: capped at pc - 1 = 21
+	acts, _ := s.Act(o)
+	first := -1
+	for i, a := range kinds(acts, core.Sign) {
+		if a.Price >= 22 && (a.Supplier == 1 || a.Supplier == 4) {
+			t.Fatalf("offer at or above pc on a cheap drill: %+v", a)
+		}
+		if a.Supplier == 1 && a.Price != 21 {
+			t.Fatalf("escalated tight 18-drill: want 21 (pc - 1), got %+v", a)
+		}
+		if a.Supplier == 4 && first < 0 {
+			first = i
+		}
+		if a.Supplier == 1 && first < 0 {
+			t.Fatalf("signed on the 18-drill at 21 before the 19-drill at 19: %+v", kinds(acts, core.Sign))
+		}
+	}
+	if first < 0 {
+		t.Fatalf("the 19-drill with room was not used: %+v", kinds(acts, core.Sign))
+	}
+}
