@@ -680,6 +680,19 @@ drift, no steps), so the gauntlet cannot rank it. Checks it needs before it ship
 | trial/mixed | 12 | -7.65 [-20.14, +4.85] |
 | trial/strong | 12 | -3.04 [-6.75, +0.67] |
 
+### 5.2 #149 (clock hardening after #137's review)
+
+card/149 @7dad3a7 merged onto main b4f4467 (the validation scratch): **bit-identical to main in the sim** at the
+league network (jitter/skew 10: 70/70 episodes over the 35 rooms) and under stress (700 ms skew, jitter 30: 35/35);
+its only spice change (a snipe refused BID_TOO_LOW counts as on time for the snipe-miss window) never changes a
+decision there. Its own tests: `TestClockScenarios` (12 seeds x 16 synthetic host clocks, sealed target 175 ms and
+DNQ-safety 1,100 ms): no late sealed bid where #137 had 5-109 (smaller / larger / alternating steps, drift that
+stops, a step every round or two, 250-300 ms late events); DNQ-safety bids never late; forward steps on a slow
+clock stay a logged residual (116 late, as #137). The price: sealed bids land earlier (mean ~450-480 ms before the
+deadline on stepped hosts, 184 ms on a steady one). Steady-slew bit-identity, parallel openings and two worsening
+late opens pass. `internal/live` passed 4 of 5 local runs (the failure came while the machine was building in
+parallel and did not reproduce: a timing-sensitive test under load).
+
 ## 6. Run ids (all on card #142, the scratch; `python3 -I bot/tune/gauntlet/agg.py --runs <ids> --exclude m3`)
 
 | what | runs | commit |
