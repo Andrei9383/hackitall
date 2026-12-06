@@ -73,6 +73,11 @@ Converter: `arena/trial/world2map.py`. These tags are picked by name only, never
 - **s40**: `trial-s40`, map 'Sunday40' of two 20-house practice games on a rival's server (card #152, games 7 and 12:
   500 x 2 s ticks, 10 s rounds, max 2): 14 zones (371-664), 40 stores (14 in 2 zones), 7 drills 18-24, cap/d 1.25.
   Rooms `trialfield-s40-g12[-weak|-alive]`, `trialfield-s40-g7[-weak]` (`league --room`); report `team/reports/trial/s40.md`.
+- **pb20 / pb17**: `trial-pb20`, `trial-pb17`, maps of practice games 20 and 17 on the same server (card #160, 19 houses,
+  every team's latest bot). pb20: 13 zones (353-640), 40 stores (11 in 2 zones), 7 cheap drills 18-21, cap/d 1.25;
+  pb17: 12 zones (405-731), 40 stores (10 in 2 zones), drills 18-24. Rooms `trialfield-pb20[-weak]`,
+  `trialfield-pb20-stress[-weak]` (real price curves, FreeMargin 0), `trialfield-pb17[-weak]`; report
+  `team/reports/trial/pb20.md`.
 
 ## Engine facts the suite is built on (checked in the Java code)
 

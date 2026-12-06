@@ -202,6 +202,41 @@ var s40Lineups = map[string][]S40Seat{
 		{"Erikobot-1", "ra7van-scrim"}, {"Echipa 13", "trial-ph-weak-r"}, {"Bot 3", "trial-andrei-s2"},
 		{"Bot 6", "filler"}, {"Bot 7", "filler"},
 	},
+	// card #160: practice game 20, map pb20 ('practice-base-20261224', 19 houses, every team's latest bot). Diana 1-3: a
+	// cheap 1-zone store + one top 2-zone store sealed at 0.73-0.85 x cash < 1 s before the end; alphaZ one sealed
+	// 0.8 x cash ~2 s before the end; pi exactly 0.7 x cash; beta / Sniper / Echipa 13 / kappa open ladders; Stefan
+	// 1-3 sealed 60-100 ms at 0.74-0.86 x cash (Stefan 3 and kappa bought one store only); lambda / Echipa 14 two
+	// cheap 1-zone stores in r3-6; gamma bid ra7van-trial's exact 35,750 / 25,700; Erikobot-1 0.92 x cash in r1.
+	"pb20": {
+		{"Diana 3", "trial-regular-pb20"}, {"αZ", "trial-andrei-pb20z"}, {"Diana 1", "trial-regular-pb20"},
+		{"Stefan 1", "trial-stefan-pb20"}, {"β", "trial-andrei-pb20b"}, {"π", "trial-andrei-pb20pi"},
+		{"Erikobot-1", "trial-erik-pb20"}, {"Sniper", "trial-sniper-pb20"}, {"Erikobot-2", "ra7van-scrim"},
+		{"Stefan 3", "onestore-trial-stefan-pb20"}, {"λ", "bargain"}, {"Echipa 14", "bargain"},
+		{"Wildcard2", "trial-regular-s2"}, {"Stefan 2", "trial-stefan-pb20"}, {"Diana 2", "trial-regular-pb20"},
+		{"γ", "ra7van-trial"}, {"φ", "trial-andrei-s2"}, {"κ", "onestore-trial-andrei"},
+		{"Echipa 13", "onestore-trial-andrei-pb20b"},
+	},
+	// pb20 stress: every trialfield seat on its real price curve with FreeMargin 0 ("-pb20s", card #152's stress)
+	"pb20s": {
+		{"Diana 3", "trial-regular-pb20-pb20s"}, {"αZ", "trial-andrei-pb20z-pb20s"}, {"Diana 1", "trial-regular-pb20-pb20s"},
+		{"Stefan 1", "trial-stefan-pb20-pb20s"}, {"β", "trial-andrei-pb20b-pb20s"}, {"π", "trial-andrei-pb20pi-pb20s"},
+		{"Erikobot-1", "trial-erik-pb20-pb20s"}, {"Sniper", "trial-sniper-pb20-pb20s"}, {"Erikobot-2", "ra7van-scrim"},
+		{"Stefan 3", "onestore-trial-stefan-pb20-pb20s"}, {"λ", "bargain"}, {"Echipa 14", "bargain"},
+		{"Wildcard2", "trial-regular-s2-pb20s"}, {"Stefan 2", "trial-stefan-pb20-pb20s"}, {"Diana 2", "trial-regular-pb20-pb20s"},
+		{"γ", "ra7van-trial"}, {"φ", "trial-andrei-s2-pb20s"}, {"κ", "onestore-trial-andrei-pb20s"},
+		{"Echipa 13", "onestore-trial-andrei-pb20b-pb20s"},
+	},
+	// card #160: practice game 17, map pb17 ('practice-base-20261222'). Stefan 1-3 never won a store (their bids were
+	// BID_TOO_LOW; 0 revenue): absent. alpha / omega laddered (trial-andrei); Echipa 13 laddered then sealed 83,627 at
+	// 0.46 s (trial-andrei-s2); Wildcard 1 / 2 one late bid each (89,027 / 35,773); Erikobot-1 one store for 2.
+	"pb17": {
+		{"Diana 2", "trial-regular-pb20"}, {"α", "trial-andrei"}, {"Diana 1", "trial-regular-pb20"},
+		{"Echipa 13", "trial-andrei-s2"}, {"ω", "trial-andrei"}, {"Diana 3", "trial-regular-pb20"},
+		{"Erikobot-2", "ra7van-scrim"}, {"Sniper", "trial-sniper-pb20"}, {"λ", "bargain"},
+		{"Wildcard2", "trial-regular-s2"}, {"Wildcard1", "trial-regular-s2"}, {"Echipa 14", "bargain"},
+		{"π", "trial-andrei-pb20pi"}, {"Byte M3 Pro", "gta67-v4"}, {"γ", "ra7van-trial"}, {"Erikobot-1", "bargain"},
+		{"Stefan 1", "absent"}, {"Stefan 2", "absent"}, {"Stefan 3", "absent"},
+	},
 }
 
 // S40Lineup is a practice game's 20 real seats ("g12", "g12-alive", "g7" on s40; "pb13" on pb13) with their imitations.
@@ -285,8 +320,11 @@ func TrialRooms() []TrialRoom {
 	// card #152: the Sunday40 practice games (Set "s40": in no tune room set)
 	s40 := func(name, desc, game, seat string) TrialRoom {
 		m := "s40"
-		if game == "pb13" {
-			m = "pb13"
+		switch game {
+		case "pb13", "pb17", "pb20":
+			m = game
+		case "pb20s":
+			m = "pb20"
 		}
 		r := room(name, desc, s40Field(game, seat), []string{"trial-" + m}, trialConfig(m), "")
 		r.Set = "s40"
@@ -300,6 +338,13 @@ func TrialRooms() []TrialRoom {
 		s40("trialfield-s40-g7-weak", "Sunday40 practice game 7; us in Stefan 2's seat (last)", "g7", "Stefan 2"),
 		s40("trialfield-pb13", "practice game 13 (pb13, 20 houses, 2 s ticks, 10 s rounds; 3 dominant 2-zone stores); us in Diana 1's seat (the winner)", "pb13", "Diana 1"),
 		s40("trialfield-pb13-weak", "practice game 13; us in Bot 7's seat (last)", "pb13", "Bot 7"),
+		// card #160: practice games 20 and 17 (19 houses: us = a 19th seat taken from a real house)
+		s40("trialfield-pb20", "practice game 20 (pb20, 19 houses, every team's latest bot; 2 s ticks, 10 s rounds); us in Diana 3's seat (the winner)", "pb20", "Diana 3"),
+		s40("trialfield-pb20-weak", "practice game 20; us in Echipa 13's seat (last)", "pb20", "Echipa 13"),
+		s40("trialfield-pb20-stress", "trialfield-pb20 (us in Diana 3's seat) with the real price curves and congested cheap drills (FreeMargin 0)", "pb20s", "Diana 3"),
+		s40("trialfield-pb20-stress-weak", "trialfield-pb20-stress with us in Echipa 13's seat", "pb20s", "Echipa 13"),
+		s40("trialfield-pb17", "practice game 17 (pb17, 19 houses; Stefan 1-3 never got a store); us in Diana 2's seat (the winner)", "pb17", "Diana 2"),
+		s40("trialfield-pb17-weak", "practice game 17; us in Stefan 1's seat (absent in the real game)", "pb17", "Stefan 1"),
 	)
 	return out
 }
