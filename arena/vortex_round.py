@@ -549,12 +549,16 @@ def pool(a) -> int:
             if status != "passed" or rid in fetched:
                 continue
             cf = cache_dir / f"{rid}.log"
-            if not cf.exists():
+            txt = cf.read_text() if cf.exists() else ""
+            for _ in range(3):  # lab logs can come back short right after a run ends: retry
+                if txt.count("C176 ") and "LAB_METRIC p1=" in txt:
+                    break
                 txt = subprocess.run(["lab", "logs", str(rid)], capture_output=True, text=True).stdout
-                if "C176 " in txt:
-                    cf.write_text(txt)
+            if "LAB_METRIC p1=" in txt:
+                cf.write_text(txt)
             else:
-                txt = cf.read_text()
+                print(f"WARNING: run {rid} ({rest.strip()}) passed but its log has no complete C176 output: "
+                      f"rerun pool, or lab logs {rid}")
             parse_lines(txt, data)
             fetched.add(rid)
     if a.save_cache:
