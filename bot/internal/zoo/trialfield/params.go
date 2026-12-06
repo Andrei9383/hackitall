@@ -189,6 +189,15 @@ var (
 	curveTeamE   = []float64{1.86, 1.86, 1.88, 1.89, 1.92, 1.94, 1.97, 2.03, 2.14, 2.25}
 	curveAndrei  = []float64{1.89, 1.92, 1.94, 1.97, 2.00, 2.03, 2.06, 2.08, 2.11, 2.17} // 34 from t25, +1 per ~93 ticks
 	curveMoto    = []float64{2.11, 2.11, 2.11, 2.11, 2.11, 2.11, 2.11, 2.11, 2.11, 2.11} // 38 on cheapest 18
+
+	// card #160: practice game 20 (map pb20, cheapest drill 18), realised price / 18 per tenth of the game, per family
+	// (the first tenth of Diana's is 2.24 with its ceil(3R)+1 opening; the curve starts after that warm-up).
+	curvePb20Diana  = []float64{1.90, 1.54, 1.45, 1.46, 1.55, 1.66, 1.78, 1.89, 2.00, 2.09} // 26 at t100-200, 39 at the end
+	curvePb20Greek  = []float64{1.70, 1.66, 1.67, 1.67, 1.70, 1.73, 1.76, 1.81, 1.97, 2.02} // the seven Greek-letter seats
+	curvePb20Stefan = []float64{1.72, 1.65, 1.64, 1.66, 1.67, 1.70, 1.73, 1.78, 1.85, 2.04}
+	curvePb20Erik   = []float64{1.77, 1.48, 1.44, 1.44, 1.45, 1.52, 1.69, 1.85, 1.97, 2.10} // Erikobot-1
+	curvePb20Wild2  = []float64{1.71, 1.67, 1.66, 1.72, 1.78, 1.85, 1.92, 1.98, 2.05, 2.12} // Wildcard2
+	curvePb20Sniper = []float64{1.63, 1.55, 1.59, 1.60, 1.59, 1.54, 1.60, 1.77, 1.94, 2.05}
 )
 
 // R / cheapest list price of the maps the curves were measured on (card #143): the trial maps t40a / t40c (3.476 /
@@ -471,6 +480,65 @@ func preset(family string) (Params, error) {
 		p.ValueMin = 0.9                          // only the stores of >= 0.9 x the top customer share (the three 346-351 ones)
 		p.FirstFracLo, p.FirstFracHi = 0.88, 0.91 // 88,039 / 88,088 / 91,358
 		p.CapBase = 1                             // the full fraction on those stores
+	// ---- card #160: practice game 20 (map pb20, 19 houses, every team's latest bot) ----
+	case "regular-pb20": // Diana 1-3: a cheap 1-zone store (3.5-7.4k, r13-16) + one top 2-zone store sealed at 0.73-0.85 x cash 0.24-0.86 s before the end
+		p, _ = preset("regular")
+		p.Family = "regular-pb20"
+		p.ValueMin = 0.78                            // the top 2-zone stores (shares 250-318 of a top 318)
+		p.FirstFracLo, p.FirstFracHi = 0.73, 0.85    // 84,863 of 100,000; 76,230 of 92,570; 70,598 of 96,413
+		p.SecondFracLo, p.SecondFracHi = 0.035, 0.14 // the cheap store: 3,587 / 5,482 / 7,430 won, 13,146-13,245 lost
+		p.SecondProg = 0
+		p.LeadLoMs, p.LeadHiMs = 240, 900 // 244 / 366 / 832 / 857 ms
+		p.SecondLeadLoMs, p.SecondLeadHiMs = 300, 900
+		p.LastRounds = 4 // no top store with <= 4 rounds left: the cap on any store
+		p.AnswerProb = 0
+		p.Curve = curvePb20Diana
+		p.CurveRefR = 0
+	case "erik-pb20": // Erikobot-1 (7th): 92,000 = 0.92 x cash on the round-1 2-zone store (share 284 of 318) 0.53 s before the end, 830 in r2
+		p, _ = preset("regular-pb20")
+		p.ValueMin = 0.85
+		p.FirstFracLo, p.FirstFracHi = 0.90, 0.93
+		p.SecondFracLo, p.SecondFracHi = 0.08, 0.12
+		p.LeadLoMs, p.LeadHiMs = 500, 560
+		p.Curve = curvePb20Erik
+	case "andrei-pb20z": // alphaZ (2nd): one sealed bid ~1.96 s before the end, 0.79-0.81 x cash on a 2-zone store; 785 for a leftover
+		p, _ = preset("andrei-s2")
+		p.ValueMin = 0.78
+		p.FirstFracLo, p.FirstFracHi = 0.78, 0.82 // 81,342 lost (r8), 78,657 won (r12)
+		p.LeadLoMs, p.LeadHiMs = 1900, 2000
+		p.SecondProg = 0.5
+		p.SecondFracLo, p.SecondFracHi = 0.03, 0.05 // 785 of ~21,300 (r28, alone)
+		p.SecondLeadLoMs, p.SecondLeadHiMs = 1900, 2000
+		p.Curve = curvePb20Greek
+		p.CurveRefR = 0
+	case "andrei-pb20pi": // pi (6th): exactly 0.7 x cash, sealed 0.26-0.33 s before the end (70,000 on a 2-zone r22; 21,000 r33)
+		p, _ = preset("andrei-s2")
+		p.ValueMin = 0.78
+		p.FirstFracLo, p.FirstFracHi = 0.70, 0.70
+		p.LeadLoMs, p.LeadHiMs = 260, 330
+		p.SecondProg = 0.5
+		p.SecondFracLo, p.SecondFracHi = 0.70, 0.70
+		p.SecondLeadLoMs, p.SecondLeadHiMs = 260, 330
+		p.Curve = curvePb20Greek
+		p.CurveRefR = 0
+	case "andrei-pb20b": // beta (5th) / Sniper (8th): an open ladder from round open to ~0.47 x cash, any store of >= 0.45 x the top share
+		p, _ = preset("andrei")
+		p.ValueMin = 0.45
+		p.FirstFracLo, p.FirstFracHi = 0.45, 0.50 // beta 46,712 (r1), 47,849 (r22); won 26,034 / 23,878 late
+		p.Curve = curvePb20Greek
+		p.CurveRefR = 0
+	case "stefan-pb20": // Stefan 1-3: one sealed bid 60-100 ms before the end at 0.74-0.86 x cash; 50-tick qty ~14 at list + 1
+		p, _ = preset("andrei-s2")
+		p.ValueMin = 0.75
+		p.FirstFracLo, p.FirstFracHi = 0.74, 0.86 // 73,717 / 85,230 / 78,178 of 100,000
+		p.LeadLoMs, p.LeadHiMs = 60, 100
+		p.SecondProg = 0.6
+		p.SecondFracLo, p.SecondFracHi = 0.27, 0.60 // 15,787 of 26,283 (27 ms); 5,935 of 21,822 (110 ms)
+		p.SecondLeadLoMs, p.SecondLeadHiMs = 30, 110
+		p.QtyMin, p.QtyMax = 10, 18
+		p.Premium = 1
+		p.Curve = curvePb20Stefan
+		p.CurveRefR = 0
 	case "andrei-s2": // Andrei 2 (S2 2nd): Andrei's supply and price, one sealed bid per round 330-920 ms before the end
 		p, _ = preset("andrei")
 		p.Family = family
@@ -522,6 +590,8 @@ func init() {
 		{"trial-regular-s2", "regular-s2"}, {"trial-andrei-s2", "andrei-s2"}, {"trial-moto2-s2", "moto2-s2"},
 		{"trial-wildcard1", "allin"}, {"trial-regular-s1", "regular-s1"}, {"trial-teamd-s1", "teamd-s1"},
 		{"trial-regular-pb", "regular-pb"},
+		{"trial-regular-pb20", "regular-pb20"}, {"trial-erik-pb20", "erik-pb20"}, {"trial-andrei-pb20z", "andrei-pb20z"},
+		{"trial-andrei-pb20pi", "andrei-pb20pi"}, {"trial-andrei-pb20b", "andrei-pb20b"}, {"trial-stefan-pb20", "stefan-pb20"},
 	} {
 		name, family := n.name, n.family
 		register(name, family, 0)
@@ -529,6 +599,47 @@ func init() {
 			// card #143: "<name>-r" = the same house with its price curve on R / refTrial (the scrim and Sunday v2 rooms)
 			register(name+"-r", family, refTrial)
 		}
+	}
+}
+
+// pb20Stress: card #160's stress copies "<name>-pb20s" of the trialfield names seated in trialfield-pb20-stress: the
+// real seat's price curve (practice game 20, on the cheapest drill) and FreeMargin 0 (the cheapest drills run ~full,
+// as in the export), like card #152's s40 stress (team/reports/trial/s40.md).
+var pb20Stress = []struct {
+	name, family string
+	curve        []float64
+}{
+	{"trial-regular-pb20", "regular-pb20", curvePb20Diana}, {"trial-erik-pb20", "erik-pb20", curvePb20Erik},
+	{"trial-andrei-pb20z", "andrei-pb20z", curvePb20Greek}, {"trial-andrei-pb20pi", "andrei-pb20pi", curvePb20Greek},
+	{"trial-andrei-pb20b", "andrei-pb20b", curvePb20Greek}, {"trial-stefan-pb20", "stefan-pb20", curvePb20Stefan},
+	{"trial-andrei", "andrei", curvePb20Greek}, {"trial-andrei-s2", "andrei-s2", curvePb20Greek},
+	{"trial-regular-s2", "regular-s2", curvePb20Wild2}, {"trial-sniper-pb20", "andrei-pb20b", curvePb20Sniper},
+}
+
+func init() {
+	// trial-sniper-pb20: the Sniper seat of practice game 20 (andrei-pb20b's ladder on Sniper's own price curve)
+	core.Register("trial-sniper-pb20", func(raw json.RawMessage, seed int64) (core.Strategy, error) {
+		p, _ := preset("andrei-pb20b")
+		p.Curve = curvePb20Sniper
+		if err := kit.Decode(raw, &p); err != nil {
+			return nil, fmt.Errorf("trial-sniper-pb20: %w", err)
+		}
+		return newBot("trial-sniper-pb20", p, seed), nil
+	})
+	for _, s := range pb20Stress {
+		s := s
+		name := s.name + "-pb20s"
+		core.Register(name, func(raw json.RawMessage, seed int64) (core.Strategy, error) {
+			p, err := preset(s.family)
+			if err != nil {
+				return nil, err
+			}
+			p.Curve, p.CurveRefR, p.FreeMargin = s.curve, 0, 0
+			if err := kit.Decode(raw, &p); err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+			return newBot(name, p, seed), nil
+		})
 	}
 }
 
