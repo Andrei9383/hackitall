@@ -244,6 +244,10 @@ clock's own part of the landing <= 0; sealed bids aim 175 ms + 1.5 x one-way, DN
    as on time. A late non-snipe bid still counts as a miss (kept: it only widens the lead). Window 6 kept: the host's
    1-in-3 late rounds keep 2 misses in every window of 6; a window of 4 would switch the failsafe on and off.
 
+**Cost**: mean landing lead (sealed bids, 12 seeds x 30 rounds) on the scrim clock 447 ms vs 319 with #137, trial
+clock 464 vs 363, scrim + jitter 473 vs 332; steady clock 184 = 184 (unchanged). The difference is the step rounds
+that now land at a Date upper bound, plus the Date floor in the first rounds.
+
 **DNQ path**: at a 1,100 ms lead no bid is late in any scenario except forward steps (6 of 360, as #137); an
 unobservable forward step of more than the lead after the last Date header is the only way left.
 
