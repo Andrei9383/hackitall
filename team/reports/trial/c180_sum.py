@@ -53,6 +53,9 @@ def main() -> int:
                 cells.append("-")
                 continue
             keys = sorted(set(B) & set(arms[v]))
+            if not keys:
+                cells.append("-")
+                continue
             if first:
                 Rb = [B[k] for k in keys]
                 cells += [str(len(keys)), f"{st.mean(r['rk'] == 1 for r in Rb):.2f} / {st.mean(r['mg'] for r in Rb) / 1e3:+.0f}k / {coll(Rb)}"]
@@ -62,7 +65,7 @@ def main() -> int:
             p, ph = ci([(x["rk"] == 1) - (y["rk"] == 1) for x, y in zip(Rv, Rb)])
             m, mh = ci([x["mg"] - y["mg"] for x, y in zip(Rv, Rb)])
             tag = " **+**" if p - ph > 0 else " **-**" if p + ph < 0 else ""
-            cells.append(f"{st.mean(r['rk'] == 1 for r in Rv):.2f} / {st.mean(r['mg'] for r in Rv) / 1e3:+.0f}k / {coll(Rv)} / "
+            cells.append(f"n{len(keys)} {st.mean(r['rk'] == 1 for r in Rv):.2f} / {st.mean(r['mg'] for r in Rv) / 1e3:+.0f}k / {coll(Rv)} / "
                          f"{p:+.2f} [{p - ph:+.2f}, {p + ph:+.2f}]{tag} / {m / 1e3:+.0f}k [{(m - mh) / 1e3:+.0f}, {(m + mh) / 1e3:+.0f}]")
         if first:
             continue
