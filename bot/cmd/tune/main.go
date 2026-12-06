@@ -118,6 +118,10 @@ func main() {
 	if *ticks > 0 {
 		rooms = withTicks(rooms, *ticks)
 	}
+	if exploitMode() {
+		runExploit(rooms, n, base, *baseFile, *seed, *episodes, *heldout, *heldMaps, *maxTicks, *gens, *pop, *out, *timeLimit)
+		return
+	}
 	var held []string
 	if *holdout != "" {
 		held = strings.Split(*holdout, ",")

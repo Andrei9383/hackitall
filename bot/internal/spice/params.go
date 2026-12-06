@@ -581,7 +581,8 @@ type Params struct {
 	// TightDecayMax > TightDecayTicks (with TightSupply): adaptive decay. A tight miss at an offer we already missed
 	// at on that drill (the decay walked us back under a rival that holds that price) doubles the drill's decay
 	// period, up to TightDecayMax; it returns to TightDecayTicks after TightMissTicks + period ticks without a tight
-	// miss there. 0: a fixed TightDecayTicks.
+	// miss there. 0: a fixed TightDecayTicks. Measured at 8 (card #163): -0.63 % +- 0.30 vs TightFix alone on the s40
+	// stress room, -0.16 % +- 0.34 on the gauntlet: the premium it keeps is idle most of the time (#95). Off.
 	TightDecayMax int `json:"tightDecayMax"`
 }
 

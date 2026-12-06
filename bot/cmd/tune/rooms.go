@@ -239,6 +239,23 @@ func trialfieldRoom(tr maps.TrialRoom, weight float64) *Room {
 	return r
 }
 
+// exploitRooms (card #91): the fields the exploiter search plays in, balanced realistic maps only: practice games 20
+// (every team's latest bot) and 13, Sunday40 game 12 and the finals40 "mixed" field at the finals settings, T = 500, equal weights.
+func exploitRooms() []*Room {
+	var out []*Room
+	for _, n := range []string{"trialfield-pb20", "trialfield-pb13", "trialfield-s40-g12"} {
+		tr, _ := maps.TrialRoomByName(n)
+		out = append(out, trialfieldRoom(tr, 1))
+	}
+	for _, r := range finalsRooms() {
+		if r.Name == "mixed/finals/T500" {
+			r.Weight = 1
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // builtinRooms selects a built-in room set by name.
 func builtinRooms(name string) ([]*Room, error) {
 	switch name {
@@ -254,6 +271,19 @@ func builtinRooms(name string) ([]*Room, error) {
 		return trialfieldRooms(), nil
 	case "trialscrim":
 		return trialscrimRooms(), nil
+	case "exploit":
+		return exploitRooms(), nil
+	}
+	if strings.HasPrefix(name, "tf:") { // tf:trialfield-pb20,tf:trialfield-s40-g12: trialfield rooms by name
+		var out []*Room
+		for _, n := range strings.Split(name, ",") {
+			tr, ok := maps.TrialRoomByName(strings.TrimPrefix(strings.TrimSpace(n), "tf:"))
+			if !ok {
+				return nil, fmt.Errorf("--rooms %s: no trialfield room %q", name, n)
+			}
+			out = append(out, trialfieldRoom(tr, 1))
+		}
+		return out, nil
 	}
 	return nil, fmt.Errorf("--rooms %q: want default, finals, diverse, trial, trialfield or trialscrim (or --room file.json)", name)
 }
