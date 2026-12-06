@@ -57,6 +57,8 @@ type concRoom struct {
 	hot, seen  int
 	level      float64
 	heat, scar bool
+	med        float64 // card #166: the median v2Pi of the map's stores
+	hist       []bool  // card #166: premium closes, newest first (up to 16): hot = won by a rival at >= ConcHeatFrac x start
 }
 
 // concApplies: the rule may act at all (switch on, two or more slots, no store held or led, starting cash and
@@ -64,7 +66,8 @@ type concRoom struct {
 func (s *Spice) concApplies(o *core.Obs, ix *index, v *auctionView) bool {
 	// maxStores 2 only (the slot logic is two stores); one round open at a time (parallel rounds: committing ~88k
 	// to one candidate starves the others, keep the base policy).
-	return s.p.ConcFrac > 0 && maxStores(o) == 2 && len(o.Open) <= 1 && v.holding == 0 && len(ix.owned) == 0 &&
+	return s.p.ConcFrac > 0 && maxStores(o) == 2 && len(o.Open) <= 1 &&
+		((v.holding == 0 && len(ix.owned) == 0) || s.partnerSlot2(o, ix, v)) && // card #166: slot 2 after the partner
 		!v.desperate && o.Set.StartingBalance > 0 && v.ri.known
 }
 
@@ -91,7 +94,8 @@ func (s *Spice) concRoomState(o *core.Obs, ix *index, v *auctionView) *concRoom 
 		pi[x.ID] = p
 		pis = append(pis, p)
 	}
-	c.thr = s.p.ConcPremMult * median(pis)
+	c.med = median(pis)
+	c.thr = s.p.ConcPremMult * c.med
 	if c.thr <= 0 {
 		return c
 	}
@@ -134,6 +138,19 @@ func (s *Spice) concRoomState(o *core.Obs, ix *index, v *auctionView) *concRoom 
 		}
 	}
 	c.heat = c.hot >= s.p.ConcHeatN
+	if s.p.PartnerCapFrac > 0 { // card #166: the partner rule's own window
+		for i := len(o.Closed) - 1; i >= 0 && len(c.hist) < 16; i-- {
+			r := &o.Closed[i]
+			if pi[r.StoreID] < c.thr {
+				continue
+			}
+			price := r.PricePaid
+			if price <= 0 && r.Winner != "" && r.Winner == r.Leader {
+				price = r.HighBid
+			}
+			c.hist = append(c.hist, r.Winner != "" && r.Winner != o.Me && float64(price) >= s.p.ConcHeatFrac*sb)
+		}
+	}
 	if len(hotP) > 0 {
 		sort.Float64s(hotP)
 		c.level = hotP[int(math.Round(s.p.ConcFloorQ*float64(len(hotP)-1)))]
@@ -151,6 +168,9 @@ func (s *Spice) concGate(o *core.Obs, ix *index, v *auctionView, st *core.Store,
 	e = concEval{heat: c.heat, scarce: c.scar, pi: piNow, thr: c.thr, best: c.best, k: c.k, rich: c.rich,
 		hot: c.hot, seen: c.seen, level: c.level}
 	e.prem = c.thr > 0 && piNow >= c.thr && piNow >= s.p.ConcTopFrac*c.best
+	if !e.heat && s.partnerSlot2(o, ix, v) && s.partnerHeat(c) {
+		e.heat = true // card #166: the partner was bought on this evidence; slot 2 is for the premium store
+	}
 	return e
 }
 
