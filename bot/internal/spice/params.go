@@ -491,6 +491,12 @@ type Params struct {
 	// ConcHeatTopK > 0: the heat window counts only closes of the K best stores of the map (by v2Pi). 0 = every
 	// premium store.
 	ConcHeatTopK int `json:"concHeatTopK"`
+	// ConcSnipeHeat (card #169, anti-snipe; #91 weakness 1): the heat window counts a premium close as hot only when
+	// it was a late sealed snipe: the highest bid we saw while the round was open was < ConcSnipeSeen x the price paid
+	// (a 76k bid landing ~100 ms before the deadline is never seen, and no answer to it is possible). false = #159's
+	// heat (any close at >= ConcHeatFrac x the starting cash).
+	ConcSnipeHeat bool    `json:"concSnipeHeat"`
+	ConcSnipeSeen float64 `json:"concSnipeSeen"`
 
 	// ---- premium only where priority pays (card #101) ----
 
@@ -769,6 +775,8 @@ func DefaultParams() Params {
 		ConcLeftMax:    0.05,
 		ConcJitterFrac: 0,
 		ConcHeatTopK:   0,
+		ConcSnipeHeat:  false, // card #169: off = #159 as merged; params/antisnipe*.json turn it on
+		ConcSnipeSeen:  0.5,
 
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,

@@ -54,6 +54,7 @@ type guard struct {
 	concInit bool            // card #159: concObserve has seen the auction once
 	concLate bool            // card #159: ... and it was already under way (a restart)
 	concJit  map[int64]int64 // card #159: the floor's random increment per round
+	concSeen map[int64]int64 // card #169: round -> the highest bid we saw while it was open
 }
 
 func (s *Spice) guardState() *guard {

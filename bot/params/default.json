@@ -169,6 +169,8 @@
   "concLeftMax": 0.05,
   "concJitterFrac": 0,
   "concHeatTopK": 0,
+  "concSnipeHeat": false,
+  "concSnipeSeen": 0.5,
   "premSwitch": true,
   "scarceOfferPremium": 1,
   "scarceBusyPremium": 2,

@@ -394,3 +394,42 @@ func TestConcWorthAboveLevel(t *testing.T) {
 		t.Fatalf("worth %.0f below the level %.0f", w, e.level)
 	}
 }
+
+// Card #169 (ConcSnipeHeat): a hot premium close counts only when it was a late sealed snipe, i.e. the highest bid
+// seen while the round was open was < ConcSnipeSeen x the price. An open ladder up to the price does not arm the
+// rule; a round never seen open does not either.
+func TestConcSnipeHeat(t *testing.T) {
+	// Store 2's round open with a 3k high bid, then sold to r1 at 85k: a snipe.
+	s := concNew(t, `"concSnipeHeat": true`)
+	o := crowd(saleWorld(2))
+	o.Open[0].HighBid = 3_000
+	s.concObserve(o)
+	o = crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	s.concObserve(o)
+	if e := concEvalOf(s, o, 1); !e.on() || e.hot != 1 || e.level != 85_000 {
+		t.Fatalf("late sealed snipe at 85k after a 3k high bid: on, %+v", e)
+	}
+	// The same close after an open ladder to 80k: not a snipe, cold.
+	s = concNew(t, `"concSnipeHeat": true`)
+	o = crowd(saleWorld(2))
+	o.Open[0].HighBid = 80_000
+	s.concObserve(o)
+	o = crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	s.concObserve(o)
+	if e := concEvalOf(s, o, 1); e.heat || e.on() || e.seen != 1 {
+		t.Fatalf("ladder seen at 80k, closed at 85k: not a snipe, %+v", e)
+	}
+	// Never seen open (a restart): cold. Without the switch, the same close is hot (#159).
+	s = concNew(t, `"concSnipeHeat": true`)
+	o = crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	s.concObserve(o)
+	if e := concEvalOf(s, o, 1); e.heat {
+		t.Fatalf("round never seen open: not a snipe, %+v", e)
+	}
+	if e := concEvalOf(concNew(t, ""), o, 1); !e.on() {
+		t.Fatalf("without concSnipeHeat the hot close counts (#159): %+v", e)
+	}
+}
