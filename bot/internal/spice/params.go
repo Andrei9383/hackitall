@@ -523,6 +523,26 @@ type Params struct {
 	// unless a better store still to come is affordable (priced as v2Worth prices alternatives, within cash minus
 	// working capital for every store): the last slot is never left empty for a store we cannot pay.
 	Slot2Fill bool `json:"slot2Fill"`
+	// ---- card #153: supply on tight cheap drills (supply.go); TightSupply false = main ----
+
+	// TightSupply: a drill listed below the clearing price pc (clearingPrice) is "tight" when its used capacity is at
+	// least TightUtil of its capacity, or a contract of ours missed its first activation there within TightMissTicks.
+	// On a tight drill: (1) tranches of at most TightTrancheQty (an order is split into equal parts), up to
+	// TightMaxTranches per store and call there (the other drills keep MaxTranches); (2) the offer is listed + the
+	// drill's tight premium: TightBumpStart while the drill is at TightUtil, raised by TightBumpStep over the missed
+	// offer at each miss there, stepped down by one after TightDecayTicks ticks without a miss; never above pc - 1
+	// (the pc drill at its list price is the better buy) nor below the offer the other rules give without their
+	// learned premium; (3) a miss below that cap raises the premium instead of avoiding the drill (AvoidTicks); at the
+	// cap the drill is avoided as before. The learned premium of noteMiss (bump, MaxPremium) is not used on a tight
+	// drill. Off on a map PremSwitch flagged scarce (its Scarce* premiums stay in force there, unchanged).
+	TightSupply      bool    `json:"tightSupply"`
+	TightUtil        float64 `json:"tightUtil"`
+	TightMissTicks   int     `json:"tightMissTicks"`
+	TightTrancheQty  int     `json:"tightTrancheQty"`
+	TightMaxTranches int     `json:"tightMaxTranches"`
+	TightBumpStart   int64   `json:"tightBumpStart"`
+	TightBumpStep    int64   `json:"tightBumpStep"`
+	TightDecayTicks  int     `json:"tightDecayTicks"`
 }
 
 // DefaultParams are the values used without a parameter file (also bot/params/default.json).
@@ -693,7 +713,15 @@ func DefaultParams() Params {
 		DumpShieldFrac:   1.0,
 		DumpShieldMaxRun: 4,
 
-		CheapPartnerTol: 0.65,
+		CheapPartnerTol:  0.65,
+		TightSupply:      false, // card #153: off = main; bot/params/c153-*.json turn it on
+		TightUtil:        0.8,
+		TightMissTicks:   10,
+		TightTrancheQty:  20,
+		TightMaxTranches: 8,
+		TightBumpStart:   0, // card #153: +1 up front measured -3.3 % vs 0 on the s40 stress room (premiums mostly idle, #95)
+		TightBumpStep:    1,
+		TightDecayTicks:  2, // card #153: s40 stress +6.1 % at 2, +5.5 % at 5, +4.7 % at 10 (a long-lived premium is mostly idle, #95)
 	}
 }
 
@@ -747,7 +775,9 @@ func (p Params) validate() error {
 		!(p.Top1AccFrac >= 0 && p.Top1AccFrac <= 1), !(p.Top1HeatFrac >= 0 && p.Top1HeatFrac <= 1),
 		!(p.Top1HeatCash >= 0 && p.Top1HeatCash <= 1), p.Top1HeatK < 0, p.Top1CheapN < 0, p.Top1MinG < 0,
 		p.LowCashRef < 0, p.LowCashWCExp < 0, math.IsNaN(p.LowCashWCExp), p.SlotEndRounds < 0,
-		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1:
+		p.DumpShieldFrac <= 0, p.DumpShieldFrac > 10, math.IsNaN(p.DumpShieldFrac), p.DumpShieldMaxRun < 1,
+		p.TightUtil < 0, p.TightUtil > 1, math.IsNaN(p.TightUtil), p.TightMissTicks < 0, p.TightTrancheQty < 1,
+		p.TightMaxTranches < 1, p.TightBumpStart < 0, p.TightBumpStep < 0, p.TightDecayTicks < 1:
 		return fmt.Errorf("spice params: a value is out of range: %+v", p)
 	}
 	if p.CheapPartnerFrac < 0 || p.CheapPartnerFrac >= 1 || math.IsNaN(p.CheapPartnerFrac) || // card #135

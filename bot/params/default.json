@@ -167,5 +167,13 @@
   "dumpShieldMaxRun": 4,
   "cheapPartnerFrac": 0,
   "cheapPartnerTol": 0.65,
-  "slot2Fill": false
+  "slot2Fill": false,
+  "tightSupply": false,
+  "tightUtil": 0.8,
+  "tightMissTicks": 10,
+  "tightTrancheQty": 20,
+  "tightMaxTranches": 8,
+  "tightBumpStart": 0,
+  "tightBumpStep": 1,
+  "tightDecayTicks": 2
 }

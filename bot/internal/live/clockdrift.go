@@ -50,6 +50,8 @@ const (
 	driftMinRate = 0.002
 	// stepMatchMs: a jump down this close to a step size already confirmed is that step again.
 	stepMatchMs = 150
+	// sameBatchMs: openings closer than this are one batch of rounds opened together (ZONE_PARALLEL).
+	sameBatchMs = 500
 	// stepSafetyMs: a step found by a Date header inside the round is applied this much short (bids early), by
 	// default (Clock.StepSafetyMs). 100 ms (the value measured on the real engine): never late in simulation with
 	// step sizes +-150 ms around the known one, landing ~340 ms before the deadline in those rounds; 50 ms lands
@@ -64,6 +66,8 @@ const (
 	// dateRaiseTolMs, dateStepTolMs: how far a Date header's bound must be beyond the line to move it.
 	dateRaiseTolMs = 20
 	dateStepTolMs  = 250
+	// maxDriftRate: the rate is clamped to +-25 %/s (the scrimmage host: 4.7 %/s).
+	maxDriftRate = 0.25
 )
 
 // openSample is one fresh round opening: local receive time and server - local offset without the one-way
@@ -71,23 +75,28 @@ const (
 type openSample struct{ t, off int64 }
 
 type driftModel struct {
-	samples   []openSample   // fresh openings, oldest first (at most maxDriftSamples)
-	confirmed map[int64]bool // local time of openings whose jump down was confirmed (Date header, known step)
-	steps     []int64        // confirmed step-back sizes, ms (newest last, at most 8)
-	stepSeen  map[int64]bool // openings whose step is in steps
-	rawRate   float64        // best guess of the rate (log)
-	rate      float64        // rate used for segments and projections (0 unless significant)
-	pairs     int            // inlier pairs the rate rests on
-	on        bool           // the model drives the estimate
-	seg       []openSample   // the segment the level comes from (last segKeep openings of it)
-	pending   bool           // the newest opening is an unconfirmed jump down (seg is the line before it)
-	lastJump  int64          // the newest opening minus the line before it (0 = on the line)
-	dateStep  bool           // a Date header since the last opening showed the server below the line
-	anch      *openSample    // a Date-header correction since the last opening (replaces seg's line)
-	anchKind  int64          // 1 = raised (server ahead), 2 = lowered (step inside the round)
-	lastStep  int64          // size of the newest confirmed step (log)
-	stepCount int            // confirmed steps so far (log)
-	count     int            // fresh openings seen
+	samples     []openSample   // fresh openings, oldest first (at most maxDriftSamples)
+	confirmed   map[int64]bool // local time of openings whose jump down was confirmed (Date header, known step)
+	steps       []int64        // confirmed step-back sizes, ms (newest last, at most 8)
+	stepSeen    map[int64]bool // openings whose step is in steps
+	rawRate     float64        // best guess of the rate (log)
+	rate        float64        // rate used for segments and projections (0 unless significant)
+	pairs       int            // inlier pairs the rate rests on
+	sig         bool           // the rate is significant (else the model is on for a confirmed step, at rate 0)
+	on          bool           // the model drives the estimate
+	seg         []openSample   // the segment the level comes from (last segKeep openings of it)
+	floorSeg    []openSample   // card #149: a single-opening segment after a confirmed step: the line before the step,
+	floorStep   int64          // ... less the known step, is a floor (the one opening may have come late)
+	pending     bool           // the newest opening is an unconfirmed jump down (seg is the line before it)
+	lastJump    int64          // the newest opening minus the line before it (0 = on the line)
+	dateStep    bool           // a Date header since the last opening showed the server below the line
+	anch        *openSample    // a Date-header correction since the last opening (replaces seg's line)
+	anchKind    int64          // 1 = raised (server ahead), 2 = lowered (step inside the round)
+	lastStep    int64          // size of the newest confirmed step (log)
+	stepCount   int            // confirmed steps so far (log)
+	count       int            // fresh openings seen
+	noStepFloor bool           // Clock.NoStepFloor
+	rate137     bool           // Clock.Rate137
 }
 
 // open records a fresh round opening (local ms, offset without the one-way trip) and re-derives the model.
@@ -98,6 +107,13 @@ func (m *driftModel) open(t, off int64, unsteady bool) {
 	}
 	if n := len(m.samples); n > 0 && t <= m.samples[n-1].t {
 		return // out of order (a test replaying, or a clock jump of our own): keep the model as it was
+	} else if n > 0 && t-m.samples[n-1].t < sameBatchMs {
+		// Card #149: rounds opened together (ZONE_PARALLEL): one sample, the least delayed of their events.
+		if off <= m.samples[n-1].off {
+			return
+		}
+		m.samples = m.samples[:n-1]
+		m.count--
 	}
 	m.count++
 	m.samples = append(m.samples, openSample{t, off})
@@ -107,7 +123,8 @@ func (m *driftModel) open(t, off int64, unsteady bool) {
 	if m.confirmed == nil {
 		m.confirmed, m.stepSeen = map[int64]bool{}, map[int64]bool{}
 	}
-	m.rawRate, m.pairs, m.on = driftRate(m.samples, unsteady)
+	m.rawRate, m.pairs, m.on = driftRate(m.samples, unsteady, !m.rate137)
+	m.sig = m.on
 	m.rate = 0
 	if m.on {
 		m.rate = m.rawRate
@@ -156,7 +173,7 @@ func (m *driftModel) open(t, off int64, unsteady bool) {
 			m.lastStep, m.stepCount = -j, m.stepCount+1
 		}
 		if !ok {
-			jumps[i] = 1 // marker: unconfirmed (only the newest segment can be)
+			jumps[i] = 1 // marker: unconfirmed
 		}
 	}
 	last := len(segs) - 1
@@ -165,11 +182,19 @@ func (m *driftModel) open(t, off int64, unsteady bool) {
 	if segs[last][0].t == newest.t && last > 0 {
 		m.lastJump = jumpOf(segs, last, m.rate)
 	}
-	if last > 0 && jumps[last] == 1 { // unconfirmed jump down: keep the line before it
+	for last > 0 && jumps[last] == 1 { // unconfirmed jump down: keep the line before it
+		// Card #149: walk back over every unconfirmed one (two late OPEN events, 300 then 600 ms late).
 		m.pending = true
 		last--
 	}
 	m.seg = slices.Clone(tail(segs[last]))
+	m.floorSeg, m.floorStep = nil, 0
+	if len(segs[last]) == 1 && last > 0 && jumps[last] < 0 && haveKnown && !m.noStepFloor {
+		// Card #149: the first opening after a step back is the whole line; if that OPEN event came late, the
+		// line is low by its delay. The line before the step less the known step is a floor: bids early when the
+		// real step was larger, never later than the opening alone.
+		m.floorSeg, m.floorStep = slices.Clone(tail(segs[last-1])), known
+	}
 	m.dateStep, m.anch, m.anchKind = false, nil, 0
 
 	// A confirmed step in the window keeps the model on (a stepped but steady clock: the old median would take
@@ -195,6 +220,15 @@ func (m *driftModel) open(t, off int64, unsteady bool) {
 	}
 }
 
+// provisional: the model is on on thin evidence: one rising pair, or a confirmed step while the openings do not
+// show a flat clock (fewer than 4 pairs, or a drift that is not significant). Card #149.
+func (m *driftModel) provisional() bool {
+	if m.sig {
+		return m.pairs < 2
+	}
+	return m.pairs < 4 || math.Abs(m.rawRate) >= driftMinRate
+}
+
 // levelAt is the model's offset (without the one-way trip) at local time t.
 func (m *driftModel) levelAt(t int64) int64 {
 	if m.anch != nil {
@@ -202,6 +236,9 @@ func (m *driftModel) levelAt(t int64) int64 {
 	}
 	if len(m.seg) == 0 {
 		return 0
+	}
+	if m.floorSeg != nil {
+		return max(lineAt(m.seg, m.rate, t), lineAt(m.floorSeg, m.rate, t)-m.floorStep)
 	}
 	return lineAt(m.seg, m.rate, t)
 }
@@ -239,18 +276,32 @@ func (c *Clock) observeDrift(sentMs, recvMs, lo, hi int64) {
 	ow := c.oneWay()
 	pred := m.levelAt(mid) + ow
 	switch {
-	case lo > pred+dateRaiseTolMs: // the server is ahead of the line: raise to the hard lower bound
-		m.anch, m.anchKind = &openSample{mid, lo - ow}, 1
+	case lo > pred+dateRaiseTolMs: // the server is ahead of the line: a forward jump, or the line is low
+		// The line is low by a little (a slower broadcast than openBroadcastLagMs, jitter): up to lo, as before
+		// #149 (closer to the truth, never past it). Card #149: a forward jump (lo above the line by more than a
+		// step tolerance) goes up to the hard upper bound (the truth is in [lo, hi], lo up to ~1 s below it: late);
+		// not for small gaps, where hi (up to ~1 s above the truth) made the next header read as a step back and
+		// put whole rounds ~0.5 s early on the real engine (rehearsal sim#9521). Clock.DateRaiseLo: lo always.
+		up := lo
+		if lo > pred+dateStepTolMs && !c.DateRaiseLo {
+			up = hi
+		}
+		m.anch, m.anchKind = &openSample{mid, up - ow}, 1
 	case hi < pred-dateStepTolMs: // the server is behind the line: a step back since the last opening
 		if c.NoDateSteps {
 			return
 		}
 		m.dateStep = true
 		guess := hi // the true offset is at most hi: never later than the truth
-		if s, ok := m.knownStep(); ok {
+		if s, ok := m.knownStep(); ok && c.StepKnown {
+			// Before #149: the old line minus the known step (later bids, but late when the real step is smaller
+			// than the known one, or when the line is high because the drift stopped).
 			guess = min(hi, max(lo, pred-s+c.stepSafety()))
 		}
 		m.anch, m.anchKind = &openSample{mid, guess - ow}, 2
+	case m.anch != nil && hi < pred && !c.StepKnown && !c.DateRaiseLo:
+		// Card #149: a Date-header line is tightened by every later upper bound below it (each one holds the truth).
+		m.anch = &openSample{mid, hi - ow}
 	}
 }
 
@@ -281,7 +332,8 @@ func (c *Clock) DriftInfo() map[string]int64 {
 	}
 	return map[string]int64{"driftPpm": int64(math.Round(m.rawRate * 1e6)), "model": b(m.on), "pairs": int64(m.pairs),
 		"steps": int64(m.stepCount), "step": m.lastStep, "jump": m.lastJump, "pending": b(m.pending),
-		"anch": m.anchKind, "restarts": int64(len(c.restarts))}
+		"anch": m.anchKind, "restarts": int64(len(c.restarts)), "sig": b(m.sig),
+		"prov": b(m.on && m.provisional() && !c.NoUnsteadyFloor), "src": c.src} // card #149
 }
 
 // DriftOn reports whether the drift model drives the estimate.
@@ -299,13 +351,22 @@ func (c *Clock) DateRestarts(nowMs, windowMs int64) int {
 	return c.restartsSince(nowMs - windowMs)
 }
 
-// restartsSince counts the Date-bound restarts at or after local ms t. Caller holds mu.
+// restartsSince counts the Date-bound restarts at or after local ms t (the small ones only when there are
+// weakRestarts of them: card #149). Caller holds mu.
 func (c *Clock) restartsSince(t int64) int {
-	n := 0
+	n, w := 0, 0
 	for _, x := range c.restarts {
 		if x >= t {
 			n++
 		}
+	}
+	for _, x := range c.weak {
+		if x >= t {
+			w++
+		}
+	}
+	if w >= weakRestarts {
+		n += w
 	}
 	return n
 }
@@ -313,10 +374,11 @@ func (c *Clock) restartsSince(t int64) int {
 // driftRate estimates the drift rate (server ms per local ms, minus 1) from consecutive openings: the median
 // slope of the pairs on one line (|offset change - rate x dt| <= stepMinMs), the number of those pairs, and
 // whether it is significant enough to switch the model on (with few pairs only on an unsteady clock).
-func driftRate(s []openSample, unsteady bool) (rate float64, n int, sig bool) {
+func driftRate(s []openSample, unsteady, clusterSearch bool) (rate float64, n int, sig bool) {
 	type pair struct {
 		g      float64
 		dt, do int64
+		i      int // the pair is openings i-1, i
 	}
 	var ps []pair
 	for i := 1; i < len(s); i++ {
@@ -325,7 +387,7 @@ func driftRate(s []openSample, unsteady bool) (rate float64, n int, sig bool) {
 			continue
 		}
 		do := s[i].off - s[i-1].off
-		ps = append(ps, pair{float64(do) / float64(dt), dt, do})
+		ps = append(ps, pair{float64(do) / float64(dt), dt, do, i})
 	}
 	if len(ps) == 0 {
 		return 0, 0, false
@@ -349,9 +411,36 @@ func driftRate(s []openSample, unsteady bool) (rate float64, n int, sig bool) {
 	all := slopes(ps)
 	r := medianF(all)
 	best := inliers(r)
-	// Few pairs, one of them a step: the median sits between the clusters. The steepest pair is then the
-	// guess (a rising rate only makes bids earlier).
-	if hi := slices.Max(all); hi != r {
+	if clusterSearch {
+		// Card #149: every pair's slope is a candidate; of the lines that carry at least 40 % of the pairs (a step
+		// every 2 rounds makes half the pairs step pairs), the steepest (a rising rate only makes bids earlier;
+		// the median-or-steepest search before took the step line when steps were every 2 rounds).
+		need := max(1, int(math.Ceil(0.4*float64(len(ps)))))
+		var bestR, steepR float64
+		var steep []pair // fallback when no line carries 40 %: the steepest with 2+ pairs (bids early)
+		best = nil
+		for _, cand := range append(all, r) {
+			in := inliers(cand)
+			if len(in) == 0 {
+				continue
+			}
+			m := medianF(slopes(in))
+			if len(in) >= 2 && (steep == nil || m > steepR) {
+				steep, steepR = in, m
+			}
+			if len(in) < need {
+				continue
+			}
+			if best == nil || m > bestR+1e-9 || math.Abs(m-bestR) <= 1e-9 && len(in) > len(best) {
+				best, bestR = in, m
+			}
+		}
+		if best == nil {
+			best = steep
+		}
+	} else if hi := slices.Max(all); hi != r {
+		// Before #149. Few pairs, one of them a step: the median sits between the clusters. The steepest pair is
+		// then the guess (a rising rate only makes bids earlier).
 		if alt := inliers(hi); len(alt) > len(best) || len(alt) == len(best) && len(alt) > 0 && medianF(slopes(alt)) > medianF(slopes(best)) {
 			best = alt
 		}
@@ -364,6 +453,7 @@ func driftRate(s []openSample, unsteady bool) (rate float64, n int, sig bool) {
 		best = again
 		r = medianF(slopes(best))
 	}
+	r = max(-maxDriftRate, min(maxDriftRate, r)) // card #149: LocalAt divides by 1 + rate
 	n = len(best)
 	g := slopes(best)
 	switch {
@@ -372,6 +462,14 @@ func driftRate(s []openSample, unsteady bool) (rate float64, n int, sig bool) {
 	default:
 		a, b := g[n-2], g[n-1] // the two most recent pairs on the line
 		sig = unsteady && (a >= driftOnRate && b >= driftOnRate || a <= -driftOnRate && b <= -driftOnRate)
+		if sig && a < 0 && clusterSearch {
+			// Card #149: a falling rate (bids later) needs two adjacent agreeing pairs (sharing an opening): with a
+			// step every 2 rounds, every other pair is a step pair, and two of three make a falling line.
+			sig = false
+			for k := 1; k < n && !sig; k++ {
+				sig = best[k].i == best[k-1].i+1 && g[k-1] <= -driftOnRate && g[k] <= -driftOnRate
+			}
+		}
 		if !sig && n >= 4 && math.Abs(r) >= driftMinRate {
 			dev := make([]float64, n)
 			for i, x := range g {
