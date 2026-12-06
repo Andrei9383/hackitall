@@ -339,6 +339,9 @@ func (s *Spice) concObserve(o *core.Obs) {
 		}
 		for i := range o.Open {
 			r := &o.Open[i]
+			if r.EndsAtMs > 0 && float64(r.EndsAtMs-o.NowMs) < s.p.ConcSnipeAnswerMs {
+				continue // too late to answer what we see now
+			}
 			if seen, ok := g.concSeen[r.ID]; !ok || r.HighBid > seen {
 				g.concSeen[r.ID] = r.HighBid
 			}
@@ -372,7 +375,7 @@ func (s *Spice) concObserve(o *core.Obs) {
 }
 
 // concSnipe (card #169): with ConcSnipeHeat, a hot close counts only when it was a late sealed snipe: we saw the round
-// open and its highest bid then was < ConcSnipeSeen x the price paid. A round never seen open (a restart) does not
+// open with >= ConcSnipeAnswerMs to go, and its highest bid by then was < ConcSnipeSeen x the price paid. A round never seen open (a restart) does not
 // count. Without ConcSnipeHeat every hot close counts (#159).
 func (s *Spice) concSnipe(round, price int64) bool {
 	if !s.p.ConcSnipeHeat {

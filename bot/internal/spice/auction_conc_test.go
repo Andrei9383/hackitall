@@ -421,6 +421,20 @@ func TestConcSnipeHeat(t *testing.T) {
 	if e := concEvalOf(s, o, 1); e.heat || e.on() || e.seen != 1 {
 		t.Fatalf("ladder seen at 80k, closed at 85k: not a snipe, %+v", e)
 	}
+	// The 80k bid seen only 100 ms before the deadline (no time to answer): still a snipe.
+	s = concNew(t, `"concSnipeHeat": true`)
+	o = crowd(saleWorld(2))
+	o.Open[0].HighBid = 3_000
+	s.concObserve(o)
+	o.Open[0].HighBid = 80_000
+	o.Open[0].EndsAtMs = o.NowMs + 100
+	s.concObserve(o)
+	o = crowd(saleWorld(1))
+	sold(o, 2, "r1", 85_000)
+	s.concObserve(o)
+	if e := concEvalOf(s, o, 1); !e.on() {
+		t.Fatalf("80k seen 100 ms before the deadline: a snipe, %+v", e)
+	}
 	// Never seen open (a restart): cold. Without the switch, the same close is hot (#159).
 	s = concNew(t, `"concSnipeHeat": true`)
 	o = crowd(saleWorld(1))

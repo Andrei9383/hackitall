@@ -492,11 +492,12 @@ type Params struct {
 	// premium store.
 	ConcHeatTopK int `json:"concHeatTopK"`
 	// ConcSnipeHeat (card #169, anti-snipe; #91 weakness 1): the heat window counts a premium close as hot only when
-	// it was a late sealed snipe: the highest bid we saw while the round was open was < ConcSnipeSeen x the price paid
-	// (a 76k bid landing ~100 ms before the deadline is never seen, and no answer to it is possible). false = #159's
-	// heat (any close at >= ConcHeatFrac x the starting cash).
-	ConcSnipeHeat bool    `json:"concSnipeHeat"`
-	ConcSnipeSeen float64 `json:"concSnipeSeen"`
+	// it was a late sealed snipe: the highest bid we saw with >= ConcSnipeAnswerMs still to go was < ConcSnipeSeen x
+	// the price paid (a 76k bid landing ~100 ms before the deadline leaves no time to answer it). false = #159's heat
+	// (any close at >= ConcHeatFrac x the starting cash).
+	ConcSnipeHeat     bool    `json:"concSnipeHeat"`
+	ConcSnipeSeen     float64 `json:"concSnipeSeen"`
+	ConcSnipeAnswerMs float64 `json:"concSnipeAnswerMs"`
 
 	// ---- premium only where priority pays (card #101) ----
 
@@ -750,21 +751,22 @@ func DefaultParams() Params {
 		Top1CheapN:    0,
 		Top1MinG:      0,
 
-		ConcFrac:       0, // card #159: off by default (params/c159-*.json turn it on)
-		ConcPremMult:   1.6,
-		ConcTopFrac:    0.75,
-		ConcRichFrac:   0.7,
-		ConcRichPer:    1,
-		ConcHeatFrac:   0.65,
-		ConcHeatN:      1,
-		ConcWindow:     3,
-		ConcFloorQ:     0.5,
-		ConcReserveWC:  1,
-		ConcLeftMax:    0.05,
-		ConcJitterFrac: 0,
-		ConcHeatTopK:   0,
-		ConcSnipeHeat:  false, // card #169: off = #159 as merged; params/antisnipe*.json turn it on
-		ConcSnipeSeen:  0.5,
+		ConcFrac:          0, // card #159: off by default (params/c159-*.json turn it on)
+		ConcPremMult:      1.6,
+		ConcTopFrac:       0.75,
+		ConcRichFrac:      0.7,
+		ConcRichPer:       1,
+		ConcHeatFrac:      0.65,
+		ConcHeatN:         1,
+		ConcWindow:        3,
+		ConcFloorQ:        0.5,
+		ConcReserveWC:     1,
+		ConcLeftMax:       0.05,
+		ConcJitterFrac:    0,
+		ConcHeatTopK:      0,
+		ConcSnipeHeat:     false, // card #169: off = #159 as merged; params/antisnipe*.json turn it on
+		ConcSnipeSeen:     0.5,
+		ConcSnipeAnswerMs: 400,
 
 		DumpShield:       false,
 		DumpShieldFrac:   1.0,
