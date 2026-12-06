@@ -699,7 +699,7 @@ func (s *Spice) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64)
 		}
 		// One bid per cooldown for the whole team: with several rounds open, the best store bids last
 		// (closest to the deadline), the others one cooldown earlier each.
-		fire := r.EndsAtMs - s.domLead(o, ix, &v, &r, lead) - int64(i)*(cool+50) // card #131
+		fire := r.EndsAtMs - s.concLead(o, ix, &v, &r, s.domLead(o, ix, &v, &r, lead)) - int64(i)*(cool+50) // cards #131, #159
 		var late bool
 		if v.desperate {
 			// Survival: never lead early at half-cap (sniper trap). On the final store or once any rival

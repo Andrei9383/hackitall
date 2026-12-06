@@ -157,6 +157,57 @@ Premium capture and spend (c159-w5, pb20): two-zone stores won per game 0.57 -> 
 spend 53.9k -> 68.5k; the rule's wins average ~80k, so the partner store costs ~5-15k as before (per-store prices
 are not in the harness rows).
 
+## Neon turn 6, exploit rooms (final code)
+
+What was real, each with a test in `auction_conc_test.go`:
+- **A1 real (partly)**: the "rule won a store" flag lived only in memory; after a restart mid-auction slot 2 fell back to
+  the base's 2 wc reserve (the one-store risk). Fixed: inferred from what the bot sees (it first saw the auction under
+  way and holds a store it paid >= 0.65 x start for; works with o.Closed lost) (`TestConcRestart`). "Fires again" is not
+  real: the rule needs holding 0.
+- **A2 real**: the floor was exactly level + 1. Fixed: + a random increment up to `concJitterFrac` 0.015 x start (<= 1.5k),
+  one draw per round from the seeded source (`TestConcJitter`); on in c159-w5 / w4r / top4.
+- **A5 real**: the rule's bid can be spice's first of the auction (pb20 trace: rounds 1-12 all vetoed), so no RTT yet.
+  Fixed: it then fires `domFirstLeadMs` (700 ms) early, as #131 does (`TestConcLeadColdRTT`).
+- **A6 not real**: premium alternatives are priced at the level, so worth = H x (pi - pi_alt) + level >= level
+  (`TestConcWorthAboveLevel`). A cheap one-zone alternative can still clamp it: that is the value model's call.
+- Exploit (i) 5 whales + 14 cold: plausible, not fixed (needs per-rival observed-bid tracking; the live-demand cap only
+  counts cash). (ii) rivals at 58-64.9k: below the heat threshold, the rule stays off = main's behaviour.
+
+Exploit rooms (#91's barbell-gap x 3 in the field's last seats, via `--room-swap`; same seats as #91's lineups) and the
+key rooms, 100 games each, with the fixes (`c159-top4` = 3 of the last 3 closes of the map's top-4 stores hot):
+
+| room / variant | n | P(1st) base -> var [diff 95 %] | margin vs best rival base -> var [diff 95 %] | total % | DNQ b/v |
+|---|---|---|---|---|---|
+| exploit-pb13/c159-top4 | 100 | 0.11 -> 0.20 [+0.03, +0.15] | -1,070k -> -894k [+56k, +295k] | +5.7 | 0/0 |
+| exploit-pb13/c159-w4r | 100 | 0.11 -> 0.11 [-0.04, +0.04] | -1,070k -> -1,024k [-50k, +140k] | +1.7 | 0/0 |
+| exploit-pb13/c159-w5 | 100 | 0.11 -> 0.10 [-0.03, +0.01] | -1,070k -> -1,076k [-71k, +58k] | -0.3 | 0/0 |
+| exploit-pb20/c159-top4 | 100 | 0.13 -> 0.22 [+0.02, +0.16] | -572k -> -457k [+51k, +179k] | +5.2 | 0/0 |
+| exploit-pb20/c159-w4r | 100 | 0.13 -> 0.27 [+0.06, +0.22] | -572k -> -317k [+174k, +337k] | +11.6 | 0/0 |
+| exploit-pb20/c159-w5 | 100 | 0.13 -> 0.25 [+0.04, +0.20] | -572k -> -383k [+112k, +266k] | +8.9 | 0/0 |
+| exploit-s40-g12/c159-top4 | 100 | 0.39 -> 0.35 [-0.10, +0.02] | -191k -> -276k [-151k, -21k] | -3.1 | 0/0 |
+| exploit-s40-g12/c159-w4r | 100 | 0.39 -> 0.37 [-0.05, +0.01] | -191k -> -194k [-35k, +28k] | -0.2 | 0/0 |
+| exploit-s40-g12/c159-w5 | 100 | 0.39 -> 0.37 [-0.07, +0.03] | -191k -> -201k [-62k, +41k] | -0.6 | 0/0 |
+| trialfield-pb13/c159-top4 | 100 | 0.87 -> 0.84 [-0.06, +0.00] | +882k -> +842k [-78k, -1k] | -0.7 | 0/0 |
+| trialfield-pb13/c159-w4r | 100 | 0.87 -> 0.87 [+0.00, +0.00] | +882k -> +882k [+0k, +0k] | +0.0 | 0/0 |
+| trialfield-pb13/c159-w5 | 100 | 0.87 -> 0.87 [+0.00, +0.00] | +882k -> +882k [+0k, +0k] | +0.0 | 0/0 |
+| trialfield-pb20-stress/c159-top4 | 100 | 0.36 -> 0.47 [+0.03, +0.19] | -112k -> +23k [+67k, +203k] | +7.3 | 0/0 |
+| trialfield-pb20-stress/c159-w4r | 100 | 0.36 -> 0.50 [+0.06, +0.22] | -112k -> +40k [+75k, +228k] | +7.9 | 0/0 |
+| trialfield-pb20-stress/c159-w5 | 100 | 0.36 -> 0.49 [+0.05, +0.21] | -112k -> +44k [+81k, +231k] | +8.0 | 0/0 |
+| trialfield-pb20/c159-top4 | 100 | 0.37 -> 0.47 [+0.02, +0.18] | -153k -> -20k [+60k, +206k] | +7.2 | 0/0 |
+| trialfield-pb20/c159-w4r | 100 | 0.37 -> 0.53 [+0.07, +0.25] | -153k -> -0k [+72k, +233k] | +8.0 | 0/0 |
+| trialfield-pb20/c159-w5 | 100 | 0.37 -> 0.51 [+0.06, +0.22] | -153k -> +10k [+83k, +243k] | +8.1 | 0/0 |
+| trialfield-s40-g12/c159-top4 | 100 | 0.83 -> 0.83 [-0.03, +0.03] | +508k -> +500k [-40k, +23k] | -0.3 | 0/0 |
+| trialfield-s40-g12/c159-w4r | 100 | 0.83 -> 0.81 [-0.05, +0.01] | +508k -> +485k [-60k, +13k] | -0.5 | 0/0 |
+| trialfield-s40-g12/c159-w5 | 100 | 0.83 -> 0.83 [+0.00, +0.00] | +508k -> +515k [-7k, +21k] | +0.1 | 0/0 |
+| trialfield-s40-g7/c159-top4 | 100 | 0.90 -> 0.89 [-0.03, +0.01] | +491k -> +479k [-32k, +9k] | -0.2 | 0/0 |
+| trialfield-s40-g7/c159-w4r | 100 | 0.90 -> 0.89 [-0.03, +0.01] | +491k -> +470k [-53k, +11k] | -0.6 | 0/0 |
+| trialfield-s40-g7/c159-w5 | 100 | 0.90 -> 0.90 [+0.00, +0.00] | +491k -> +490k [-22k, +19k] | -0.1 | 0/0 |
+
+c159-w5 keeps the best worst room: P(1st) -0.02 [-0.07, +0.03] and margin -10k [-62k, +41k] in exploit-s40-g12, nothing
+significant anywhere; +0.12 P(1st) in exploit-pb20. None of the variants answers barbell in pb13 (P(1st) 0.11):
+c159-top4 helps there (+0.09) but loses margin in exploit-s40-g12 (-85k [-151k, -21k]) and pb13 (-40k). That weakness is
+spice's decisive premium bid staying under its cap (#91), not this gate.
+
 ## Guards checked (neon / GPT reviews)
 
 - Never overrides v2Worth: only the cash bound rises; worth = H x pi - opportunity cost (T=100 still +6.3 %).

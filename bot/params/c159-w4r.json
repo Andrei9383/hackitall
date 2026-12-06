@@ -2,5 +2,6 @@
   "concFrac": 0.92,
   "concHeatN": 4,
   "concWindow": 4,
-  "concRichPer": 1.25
+  "concRichPer": 1.25,
+  "concJitterFrac": 0.015
 }

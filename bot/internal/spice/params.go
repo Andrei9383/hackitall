@@ -485,6 +485,12 @@ type Params struct {
 	ConcFloorQ    float64 `json:"concFloorQ"`
 	ConcReserveWC float64 `json:"concReserveWC"`
 	ConcLeftMax   float64 `json:"concLeftMax"`
+	// ConcJitterFrac: the floor's random increment, up to this x the starting cash, drawn once per round (two copies
+	// of the rule do not tie; a rival at the level + 2 does not win every time). 0 = the exact level + 1.
+	ConcJitterFrac float64 `json:"concJitterFrac"`
+	// ConcHeatTopK > 0: the heat window counts only closes of the K best stores of the map (by v2Pi). 0 = every
+	// premium store.
+	ConcHeatTopK int `json:"concHeatTopK"`
 
 	// ---- card #166: the cheap partner and shading on non-premium stores (auction_partner.go); 0 = off ----
 
@@ -762,17 +768,19 @@ func DefaultParams() Params {
 		Top1CheapN:    0,
 		Top1MinG:      0,
 
-		ConcFrac:      0, // card #159: off by default (params/c159-*.json turn it on)
-		ConcPremMult:  1.6,
-		ConcTopFrac:   0.75,
-		ConcRichFrac:  0.7,
-		ConcRichPer:   1,
-		ConcHeatFrac:  0.65,
-		ConcHeatN:     1,
-		ConcWindow:    3,
-		ConcFloorQ:    0.5,
-		ConcReserveWC: 1,
-		ConcLeftMax:   0.05,
+		ConcFrac:       0, // card #159: off by default (params/c159-*.json turn it on)
+		ConcPremMult:   1.6,
+		ConcTopFrac:    0.75,
+		ConcRichFrac:   0.7,
+		ConcRichPer:    1,
+		ConcHeatFrac:   0.65,
+		ConcHeatN:      1,
+		ConcWindow:     3,
+		ConcFloorQ:     0.5,
+		ConcReserveWC:  1,
+		ConcLeftMax:    0.05,
+		ConcJitterFrac: 0,
+		ConcHeatTopK:   0,
 
 		PartnerCapFrac:   0, // card #166: off by default (params/c166-*.json turn it on)
 		PartnerShare:     0.95,
@@ -859,7 +867,7 @@ func (p Params) validate() error {
 		!(p.ConcFrac >= 0 && p.ConcFrac <= 1), !(p.ConcPremMult >= 0), !(p.ConcTopFrac >= 0 && p.ConcTopFrac <= 1),
 		!(p.ConcRichFrac >= 0 && p.ConcRichFrac <= 1), !(p.ConcRichPer >= 0), !(p.ConcHeatFrac >= 0 && p.ConcHeatFrac <= 1),
 		p.ConcHeatN < 0, p.ConcWindow < 1, !(p.ConcFloorQ >= 0 && p.ConcFloorQ <= 1), !(p.ConcReserveWC >= 0),
-		!(p.ConcLeftMax >= 0 && p.ConcLeftMax <= 1),
+		!(p.ConcLeftMax >= 0 && p.ConcLeftMax <= 1), !(p.ConcJitterFrac >= 0 && p.ConcJitterFrac <= 0.1), p.ConcHeatTopK < 0,
 		!(p.PartnerCapFrac >= 0 && p.PartnerCapFrac <= 1), !(p.PartnerShare >= 0), p.PartnerHeatN < 0, p.PartnerWindow < 1,
 		!(p.PartnerFloorFrac >= 0 && p.PartnerFloorFrac <= 1), !(p.PartnerFreeFrac >= 0 && p.PartnerFreeFrac <= 1),
 		!(p.PartnerReserveWC >= 0), !(p.ShadeMult >= 0), !(p.ShadeQ >= 0 && p.ShadeQ <= 1), p.ShadeK < 1,

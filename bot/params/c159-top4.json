@@ -1,0 +1,7 @@
+{
+  "concFrac": 0.92,
+  "concHeatN": 3,
+  "concWindow": 3,
+  "concHeatTopK": 4,
+  "concJitterFrac": 0.015
+}

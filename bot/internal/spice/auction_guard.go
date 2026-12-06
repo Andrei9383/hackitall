@@ -57,6 +57,9 @@ type guard struct {
 	shadeDone   map[int64]bool    // card #166: closed rounds digested for the shading history
 	shadeQ      map[int64]float64 // card #166: store -> expected customers while its round was open
 	shadeHist   []shadeObs        // card #166: rivals' price per expected customer, oldest first
+	concInit bool            // card #159: concObserve has seen the auction once
+	concLate bool            // card #159: ... and it was already under way (a restart)
+	concJit  map[int64]int64 // card #159: the floor's random increment per round
 }
 
 func (s *Spice) guardState() *guard {

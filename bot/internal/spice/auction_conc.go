@@ -120,11 +120,18 @@ func (s *Spice) concRoomState(o *core.Obs, ix *index, v *auctionView) *concRoom 
 		}
 	}
 	c.scar = c.k > 0 && float64(c.rich) >= s.p.ConcRichPer*float64(c.k)
-	// The last ConcWindow closed rounds of premium stores, newest first.
+	// The last ConcWindow closed rounds of premium stores, newest first (ConcHeatTopK > 0: only the K best stores of
+	// the map count, so cold closes of lesser premium stores do not break a streak on the top ones).
+	winThr := c.thr
+	if k := s.p.ConcHeatTopK; k > 0 && k <= len(pis) {
+		sorted := append([]float64(nil), pis...)
+		sort.Sort(sort.Reverse(sort.Float64Slice(sorted)))
+		winThr = math.Max(winThr, sorted[k-1])
+	}
 	var hotP []float64
 	for i := len(o.Closed) - 1; i >= 0 && c.seen < s.p.ConcWindow; i-- {
 		r := &o.Closed[i]
-		if pi[r.StoreID] < c.thr {
+		if pi[r.StoreID] < winThr {
 			continue
 		}
 		c.seen++
@@ -202,7 +209,7 @@ func (s *Spice) concAvail(o *core.Obs, v *auctionView, free int64, cheapest floa
 // concSlot2 (d): after a store won through the rule, the next slot's cash keeps ConcReserveWC x wc, not the base's
 // wc per store held + 1 (with ~10-15k left that was 0: one-store endings in 19 of 32 pb13 games).
 func (s *Spice) concSlot2(o *core.Obs, v *auctionView, free int64, k int, avail float64) float64 {
-	if s.p.ConcFrac <= 0 || s.gd == nil || !s.gd.concHeld || v.holding < 1 || k < 1 || v.desperate {
+	if s.p.ConcFrac <= 0 || !s.concHeldNow(o, v) || v.holding < 1 || k < 1 || v.desperate {
 		return avail
 	}
 	a := float64(free) - s.p.ConcReserveWC*float64(v.wc)*float64(k)
@@ -221,7 +228,7 @@ func (s *Spice) concAltLevel(o *core.Obs, ix *index, v *auctionView, ce concEval
 	if ce.on() && ce.level > 0 {
 		return ce.thr, ce.level
 	}
-	if s.gd == nil || !s.gd.concHeld || v.holding < 1 || v.desperate || o.Set.StartingBalance <= 0 || !v.ri.known {
+	if !s.concHeldNow(o, v) || v.holding < 1 || v.desperate || o.Set.StartingBalance <= 0 || !v.ri.known {
 		return math.Inf(1), 0
 	}
 	c := s.concRoomState(o, ix, v)
@@ -235,7 +242,7 @@ func (s *Spice) concAltLevel(o *core.Obs, ix *index, v *auctionView, ce concEval
 // have no surplus for us: with ~10k left, the opportunity cost of the big stores made every store we could afford
 // worth < 0 and spice never bid again); +Inf otherwise.
 func (s *Spice) concReach(o *core.Obs, v *auctionView, k int) float64 {
-	if s.p.ConcFrac <= 0 || s.gd == nil || !s.gd.concHeld || v.holding < 1 || k < 1 || v.desperate {
+	if s.p.ConcFrac <= 0 || !s.concHeldNow(o, v) || v.holding < 1 || k < 1 || v.desperate {
 		return math.Inf(1)
 	}
 	return float64(o.Balance-v.committed) - s.p.ConcReserveWC*float64(v.wc)*float64(k)
@@ -254,7 +261,7 @@ func (s *Spice) concAmount(o *core.Obs, ix *index, v *auctionView, r *core.Round
 	if !e.on() {
 		return amount
 	}
-	floor := int64(math.Ceil(e.level)) + 1
+	floor := int64(math.Ceil(e.level)) + 1 + s.concJitter(o, r.ID)
 	if e.level <= 0 || floor > cap {
 		floor = cap
 	}
@@ -278,9 +285,74 @@ func (s *Spice) concAmount(o *core.Obs, ix *index, v *auctionView, r *core.Round
 	return amount
 }
 
-// concObserve (report only): the outcome of every round the rule bid on.
+// concHeldNow: we hold a store won through the rule. After a restart mid-auction (a new process: the guard state is
+// gone, and the reconnect may not replay o.Closed) it is inferred from what the bot can see: it first saw the
+// auction already under way and holds a store it paid >= ConcHeatFrac x the starting cash for (the balance only
+// moves through the auction before PLAYING). A bot that saw the auction from the start never infers it, so a store
+// bought at that price without the rule changes nothing.
+func (s *Spice) concHeldNow(o *core.Obs, v *auctionView) bool {
+	g := s.gd
+	if g == nil {
+		return false
+	}
+	if g.concHeld {
+		return true
+	}
+	sb := o.Set.StartingBalance
+	return g.concLate && v.holding >= 1 && sb > 0 && float64(sb-o.Balance) >= s.p.ConcHeatFrac*float64(sb)
+}
+
+// concLead (card #159, neon A5): the decisive ~85k bid with no RTT measured yet (the rule's bid can be spice's first
+// bid of the auction) fires DomFirstLeadMs before the deadline, as #131's dominant-store bid does.
+func (s *Spice) concLead(o *core.Obs, ix *index, v *auctionView, r *core.Round, lead int64) int64 {
+	if s.rttMs > 0 || s.p.DomFirstLeadMs <= lead || !s.concApplies(o, ix, v) {
+		return lead
+	}
+	st := ix.store[r.StoreID]
+	if st == nil || !s.concGate(o, ix, v, st, s.v2Pi(ix, v, st)).on() {
+		return lead
+	}
+	s.guardMark("conc_lead", r.ID)
+	return s.p.DomFirstLeadMs
+}
+
+// concJitter (neon A2): a random increment of up to ConcJitterFrac x the starting cash on the floor, drawn once per
+// round from the strategy's seeded source, so two copies of the rule do not tie and a rival at level + 2 does not
+// win every time.
+func (s *Spice) concJitter(o *core.Obs, round int64) int64 {
+	n := int64(s.p.ConcJitterFrac * float64(o.Set.StartingBalance))
+	if n <= 0 {
+		return 0
+	}
+	g := s.guardState()
+	if g.concJit == nil {
+		g.concJit = map[int64]int64{}
+	}
+	j, ok := g.concJit[round]
+	if !ok {
+		j = s.rng.Int63n(n + 1)
+		g.concJit[round] = j
+	}
+	return j
+}
+
+// concObserve (report only): the outcome of every round the rule bid on. It also notes whether this process first
+// saw the auction already under way (a restart: concHeldNow).
 func (s *Spice) concObserve(o *core.Obs) {
-	if s.p.ConcFrac <= 0 || s.gd == nil || len(s.gd.concBid) == 0 {
+	if s.p.ConcFrac <= 0 {
+		return
+	}
+	if g := s.guardState(); !g.concInit {
+		g.concInit = true
+		held := 0
+		for i := range o.Stores {
+			if o.Stores[i].Owner == o.Me {
+				held++
+			}
+		}
+		g.concLate = held > 0 || len(o.Closed) > 0
+	}
+	if len(s.gd.concBid) == 0 {
 		return
 	}
 	g := s.gd
