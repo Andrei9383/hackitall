@@ -30,11 +30,6 @@ type outcome struct {
 	rank  int
 	score int64
 	dnq   bool
-	store int // stores held at the end (card #139: the stores-won distribution of a variant)
-	// shares and paid: per store held at the end, its customer share (population of its zones / stores of each
-	// zone, the engine's equal-rating share) and its auction price (card #139: premium stores won per variant)
-	shares []int
-	paid   []int64
 }
 
 type evaluator struct {
@@ -48,45 +43,7 @@ func (ev *evaluator) eval(params json.RawMessage, eps []*episode) (evalResult, [
 	if err != nil {
 		return evalResult{}, nil, err
 	}
-	return objective(eps, o[0]), o[0], nil
-}
-
-// groupWeight > 0 (tune --group-weight, card #139): the objective becomes (1 - g) x summarize's + g x the mean of
-// the worst quarter of the room groups' mean ratios (a group = the first "/" part of a room name, e.g. f40, tf, s1):
-// a CVaR across fields, so the search cannot buy a gain in most fields with a loss in one.
-var groupWeight float64
-
-// objective is summarize plus the group term (groupWeight).
-func objective(eps []*episode, o []outcome) evalResult {
-	r := summarize(o)
-	if groupWeight > 0 && len(eps) == len(o) {
-		r.Objective = (1-groupWeight)*r.Objective + groupWeight*worstGroups(eps, o)
-	}
-	return r
-}
-
-// worstGroups: the mean of the worst ceil(n/4) group means of the ratio (n groups).
-func worstGroups(eps []*episode, o []outcome) float64 {
-	sum, cnt := map[string]float64{}, map[string]float64{}
-	for i, e := range eps {
-		g, _, _ := strings.Cut(e.room.Name, "/")
-		sum[g] += o[i].ratio
-		cnt[g]++
-	}
-	var means []float64
-	for g := range sum {
-		means = append(means, sum[g]/cnt[g])
-	}
-	if len(means) == 0 {
-		return 0
-	}
-	sort.Float64s(means)
-	k := (len(means) + 3) / 4
-	w := 0.0
-	for _, m := range means[:k] {
-		w += m
-	}
-	return w / float64(k)
+	return summarize(o[0]), o[0], nil
 }
 
 // run plays every episode for every candidate with spice(params) as house "us", all in one job pool (no
@@ -156,14 +113,6 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 		}
 		houses = append(houses, sim.House{Name: fmt.Sprintf("o%d", k), Strategy: s, LatencyMs: e.lats[k+1]})
 	}
-	for k := range houses { // the network (tune --jitter / --clock-skew, card #139); none by default
-		if k < len(e.skews) {
-			houses[k].ClockSkewMs = e.skews[k]
-		}
-		if k < len(e.jits) {
-			houses[k].JitterMs = e.jits[k]
-		}
-	}
 	// Seat order from the seed (the server's roster order should not favour us).
 	r := rand.New(rand.NewSource(e.seed))
 	perm := r.Perm(len(houses))
@@ -175,8 +124,7 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 			usAt = to
 		}
 	}
-	res, err := sim.Run(e.m, e.cfg, seated, sim.Options{Seed: e.seed, MapVisible: e.room.Visible, HideTicks: e.hide,
-		JitterMs: netJitterMs})
+	res, err := sim.Run(e.m, e.cfg, seated, sim.Options{Seed: e.seed, MapVisible: e.room.Visible, HideTicks: e.hide})
 	if err != nil {
 		return outcome{}, fmt.Errorf("room %s, map %s: %w", e.room.Name, e.m.Name, err)
 	}
@@ -191,12 +139,7 @@ func playEpisode(params json.RawMessage, e *episode) (outcome, error) {
 	if best > 0 {
 		ratio = math.Min(3, math.Max(0, float64(me.Score)/float64(best)))
 	}
-	o := outcome{ratio: ratio, rank: me.Rank, score: me.Score, dnq: me.Class != "", store: me.Stores}
-	for _, st := range me.StoreList {
-		o.shares = append(o.shares, st.Customers)
-		o.paid = append(o.paid, st.Paid)
-	}
-	return o, nil
+	return outcome{ratio: ratio, rank: me.Rank, score: me.Score, dnq: me.Class != ""}, nil
 }
 
 // summarize: the objective 0.7 × mean ratio + 0.3 × mean of the worst 10 % − DNQ rate.
