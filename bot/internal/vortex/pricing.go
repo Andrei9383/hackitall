@@ -1519,11 +1519,19 @@ func (v *Vortex) finalSearch(o *core.Obs, ix *index, id int64, pl *plan) (*searc
 	if v.p.LowCashNoShield > 0 && o.Balance < v.p.LowCashNoShield && avail > 0 {
 		sr.shield = false
 	}
-	// Card #174 DeadlockBreak: surgical cash-shield deadlock breaker.
-	// Immediate breakout when starved (<2000 cash, no incoming contract for this store — aligned with #175 starveNoShield),
+	// Card #175 cash-shield deadlock: shielding only pays while more stock is on its way. With low cash and no
+	// units coming for this store (no active, queued or just-signed contract), the shelf can never grow, so a shield
+	// would hold the stock (and the game) forever: sell it instead (x-s40g12 game 17: 60 units at the shield price
+	// and 245 cash from tick 6 to tick 110).
+	if v.p.StarveNoShield > 0 && avail > 0 && o.Balance < v.p.StarveNoShield && !v.incoming(o, id) {
+		sr.shield = false
+		v.rep["starve_unshield"]++
+	}
+	// Card #174 DeadlockBreak: guarded on sr.shield still true (never double-stacks with #175 StarveNoShield).
+	// Immediate breakout when starved (<2000 cash, no incoming contract for this store if StarveNoShield is off),
 	// plus fallback after >=8 consecutive shielded ticks with stock when no deliveries are arriving anywhere and cash cannot refill.
 	if v.p.DeadlockBreak && sr.shield && avail > 0 && sr.due2 == 0 {
-		if o.Balance < 2000 && !v.storeHasIncoming(o, id) {
+		if v.p.StarveNoShield == 0 && o.Balance < 2000 && !v.storeHasIncoming(o, id) {
 			sr.shield = false
 			v.rep["deadlock_breaks"]++
 		} else if v.m.track(id).shieldRun >= 8 && !v.hasAnyIncoming(o) {

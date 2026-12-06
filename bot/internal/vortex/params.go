@@ -109,6 +109,11 @@ type Params struct {
 	ClaimFree0      int     `json:"claimFree0"`      // one-store fix: with 0 stores and <= this many other stores left, claim unbid rounds at the base
 	CashGuard       bool    `json:"cashGuard"`       // auction cash <= starting cash - our closed wins' prices (a stale balance cannot overspend)
 
+	// ---- Card #175 forensics fixes (all off by default) ----
+	LiveOwnProb    float64 `json:"liveOwnProb"`    // >0: a store still to come is owned with prob min(1, this x rivals' free slots / stores to come)
+	StarveNoShield int64   `json:"starveNoShield"` // >0: never shield a store with stock when cash < this and no units are coming to it
+	DeadBrokeRival float64 `json:"deadBrokeRival"` // >0: in the auction, a rival with cash < this x cheapest supplier price is dead: its stores are not rivals
+
 	// ---- Card #174 PLAYING-phase breakthroughs (all off/0 by default) ----
 	ExactBellman       bool    `json:"exactBellman"`       // exact multi-scale horizon up to left-1, gamma=1, repW=1 (no 260-tick truncation or 1.25x endgame distortion)
 	Bellman2D          bool    `json:"bellman2D"`          // exact 2D Bellman DP over (r_us, r_riv): models rival rating suppression, dump-then-pin, and endgame harvest
@@ -269,6 +274,7 @@ func (p *Params) validate() error {
 		{"quietStdPartScale", p.QuietStdPartScale}, {"snipeRTTMult", p.SnipeRTTMult}, {"repWeight", p.RepWeight},
 		{"bufferTicks", p.BufferTicks}, {"avgSmooth", p.AvgSmooth}, {"priorAvgFrac", p.PriorAvgFrac},
 		{"roomDemandFrac", p.RoomDemandFrac}, {"anchorFloorFrac", p.AnchorFloorFrac}, {"firstLeadMs", float64(p.FirstLeadMs)},
+		{"liveOwnProb", p.LiveOwnProb}, {"deadBrokeRival", p.DeadBrokeRival}, {"starveNoShield", float64(p.StarveNoShield)},
 		{"rivalDrain", p.RivalDrain}, {"dumpFloorFrac", p.DumpFloorFrac}, {"dumpCapMult", p.DumpCapMult}, {"bellmanRivalReact", p.BellmanRivalReact}, {"cashShadow", p.CashShadow},
 	}
 	for _, x := range nonneg {

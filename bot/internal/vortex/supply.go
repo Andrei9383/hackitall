@@ -135,6 +135,24 @@ func (v *Vortex) dueNext(o *core.Obs, store int64) int {
 	return n
 }
 
+// incoming reports whether any units are still to arrive at the store: an active or queued contract (not being
+// cancelled) or a contract signed this tick (card #175).
+func (v *Vortex) incoming(o *core.Obs, store int64) bool {
+	for i := range o.Contracts {
+		c := &o.Contracts[i]
+		if c.StoreID == store && (c.Status == core.Active || c.Status == core.Queued) && c.EndTick > o.Tick &&
+			!v.cancelSent[c.ID] && !isProbe(c.Tag) {
+			return true
+		}
+	}
+	for i := range v.sent {
+		if a := &v.sent[i]; a.Kind == core.Sign && a.Store == store && !isProbe(a.Tag) {
+			return true
+		}
+	}
+	return false
+}
+
 func (v *Vortex) dueAfter(o *core.Obs, store int64) int {
 	n := 0
 	t2 := o.Tick + 2

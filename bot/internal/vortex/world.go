@@ -15,6 +15,7 @@ type index struct {
 	mine     map[int64]*core.MyStore
 	avgPrice float64
 	minPrice int64
+	broke    map[string]bool // card #175 deadOwner cache (per Obs)
 	maxPrice int64
 	totalPop int
 	owned    []int64
@@ -410,6 +411,84 @@ func (m *model) ownProb(o *core.Obs) float64 {
 	return math.Min(1, float64(len(o.Teams)*maxStores(o))/float64(len(o.Stores)))
 }
 
+// liveOwnProb is the chance that a store still to be auctioned ends up owned by a rival, as used to value zone
+// competition. Card #175: ownProb assumes every store is sold when houses x slots >= stores, but in the trial
+// fields 5-10 of 40 stores go unsold (one-store bots, broke houses), and the stores that won the losses we lost
+// were exactly those whose zone-mates went unsold. With LiveOwnProb > 0, during the auction the chance is
+// LiveOwnProb x (free slots of the rivals that can still pay) / (stores still to come), capped at 1.
+func (m *model) liveOwnProb(o *core.Obs) float64 {
+	base := m.ownProb(o)
+	if m.p.LiveOwnProb <= 0 || o.Phase != core.Auction || len(o.Stores) == 0 {
+		return base
+	}
+	maxS := maxStores(o)
+	anyCash := false
+	for i := range o.Teams {
+		if o.Teams[i].Name != o.Me && o.Teams[i].Balance > 0 {
+			anyCash = true
+			break
+		}
+	}
+	minBid := o.Set.MinBid
+	if minBid < 1 {
+		minBid = 1
+	}
+	free := 0
+	for i := range o.Teams {
+		t := &o.Teams[i]
+		if !bidder(o, t) || (anyCash && t.Balance < minBid) {
+			continue
+		}
+		if f := maxS - t.Stores; f > 0 {
+			free += f
+		}
+	}
+	closed := make(map[int64]bool, len(o.Closed))
+	for i := range o.Closed {
+		closed[o.Closed[i].StoreID] = true
+	}
+	toCome := 0
+	for i := range o.Stores {
+		if o.Stores[i].Owner == "" && !closed[o.Stores[i].ID] {
+			toCome++
+		}
+	}
+	if toCome <= 0 {
+		return base
+	}
+	return math.Max(0, math.Min(1, m.p.LiveOwnProb*float64(free)/float64(toCome)))
+}
+
+// deadOwner reports whether a rival house can never sell again (card #175, coordinator's e-pb17-p25 diagnosis): during
+// the auction a house whose cash is below DeadBrokeRival x the cheapest supplier price cannot sign a contract, so
+// it never has stock and its stores are not rivals. Only when balances are known (some rival has cash > 0).
+func (m *model) deadOwner(ix *index, name string) bool {
+	o := ix.o
+	if m.p.DeadBrokeRival <= 0 || o.Phase != core.Auction || name == "" || name == o.Me || ix.minPrice <= 0 {
+		return false
+	}
+	if ix.broke == nil {
+		ix.broke = map[string]bool{}
+		known := false
+		for i := range o.Teams {
+			if o.Teams[i].Name != o.Me && o.Teams[i].Balance > 0 {
+				known = true
+				break
+			}
+		}
+		if known {
+			thr := m.p.DeadBrokeRival * float64(ix.minPrice)
+			for i := range o.Teams {
+				t := &o.Teams[i]
+				if t.Name != o.Me && float64(t.Balance) < thr {
+					ix.broke[t.Name] = true
+				}
+			}
+		}
+	}
+	return ix.broke[name]
+}
+
 func (m *model) neutralCustomers(ix *index) float64 {
 	o := ix.o
 	if len(o.Stores) == 0 {
@@ -424,7 +503,7 @@ func (m *model) expectedCustomers(ix *index, st *core.Store, closed map[int64]bo
 	if st == nil || !st.ZonesKnown || len(st.Zones) == 0 {
 		return m.neutralCustomers(ix)
 	}
-	prob := m.ownProb(ix.o)
+	prob := m.liveOwnProb(ix.o)
 	unknown := false
 	for i := range ix.o.Stores {
 		if !ix.o.Stores[i].ZonesKnown {
@@ -447,7 +526,9 @@ func (m *model) expectedCustomers(ix *index, st *core.Store, closed map[int64]bo
 			switch {
 			case r == nil:
 			case r.Owner != "":
-				rivals++
+				if !m.deadOwner(ix, r.Owner) {
+					rivals++
+				}
 			case closed[sid]:
 			default:
 				rivals += prob
@@ -473,7 +554,7 @@ func (m *model) economicPi(ix *index, closed map[int64]bool, storeIDs ...int64) 
 	if r <= 0 || r <= c {
 		return 0
 	}
-	prob := m.ownProb(ix.o)
+	prob := m.liveOwnProb(ix.o)
 	unknown := false
 	for i := range ix.o.Stores {
 		if !ix.o.Stores[i].ZonesKnown {
@@ -544,7 +625,9 @@ func (m *model) economicPi(ix *index, closed map[int64]bool, storeIDs ...int64) 
 				switch {
 				case ost == nil:
 				case ost.Owner != "":
-					rivals++
+					if !m.deadOwner(ix, ost.Owner) {
+						rivals++
+					}
 				case closed[otherID]:
 				default:
 					rivals += prob

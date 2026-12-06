@@ -46,6 +46,8 @@ SCEN: dict[str, tuple[str, list[str]]] = {
     "x-pb20": ("x:exploit-pb20", []),
     "b60-s40g12": ("trialfield-s40-g12", ["--set", "startingBalance=60000"]),
     "b60-pb20": ("trialfield-pb20", ["--set", "startingBalance=60000"]),
+    "e-pb17-p25": ("trialfield-pb17", ["--room-params", "+".join(f"{n}=params/c177/shift-p25.json" for n in ["trial-regular-pb20", "trial-andrei", "trial-andrei-s2", "trial-sniper-pb20", "trial-regular-s2", "trial-andrei-pb20pi"])]),
+    "e-pb17-p40": ("trialfield-pb17", ["--room-params", "+".join(f"{n}=params/c177/shift-p40.json" for n in ["trial-regular-pb20", "trial-andrei", "trial-andrei-s2", "trial-sniper-pb20", "trial-regular-s2", "trial-andrei-pb20pi"])]),
 }
 
 
