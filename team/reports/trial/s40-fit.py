@@ -36,7 +36,7 @@ def lineups() -> dict[str, list[tuple[str, str]]]:
     block = block[:block.index("\n}\n")]
     out, game = {}, None
     for line in block.splitlines():
-        m = re.match(r'\s*"(g\w+)": \{', line)
+        m = re.match(r'\s*"(\w+)": \{', line)
         if m:
             game = m.group(1)
             out[game] = []
