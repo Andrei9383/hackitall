@@ -93,7 +93,7 @@ def test_switch_rule():
 
 def test_menu_files():
     m = vr.menu()
-    assert m["base"] == "sunday"
+    assert m["base"] == "c174"  # card #184: the shipped seat (tag sunday-final)
     assert json.loads((vr.MENU_DIR / "vortex-sunday.json").read_text()) == json.loads((REPO / "bot/params/vortex-sunday.json").read_text())
     for k, arm in m["arms"].items():
         if "@" in arm["lineup"]:
