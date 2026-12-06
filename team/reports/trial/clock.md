@@ -276,6 +276,11 @@ diagnosis found a second, smaller cause, fixed in 1ba2efe: a Date header slightl
 header's upper bound (up to ~1 s above the truth); now to its lower bound, as #137, and only a forward jump of more
 than 250 ms goes to the upper bound (`TestClockOpenBiasNoEarlyShift`: OPEN events 80 ms late, rounds without a step
 150 vs 147 ms with #137, all inside 250 ms; before the fix 182 ms, 94 %).
+Final commit on the real engine (1ba2efe, seeds 2/7/8 x 2, sim#9629-9631): 0/20 late, stores 12/12, landing median
+477 ms without a step, 458 after a step at the opening, 625 with a Date-caught step inside the round. Narrower option
+`--clock-revert step-known` (sim#9633-9637, same seeds): 0/21 late, Date-caught step rounds 570 ms (clock error 135
+vs 245 ms), others unchanged: it buys ~55 ms in ~1 round in 5, at the price of the late bids of rows 2-3 when the
+step size changes. Recommendation: ship the default; keep step-known as the runbook switch.
 Steady control
 (`--clock-saw 0:30`, 3 seeds x 2 matches, sim#9427-9437): model off, 0 restarts, 0 late (0/15 vs 0/13), no
 ROUND_EXPIRED, 12/12 stores both, clock error -8 vs -6 ms, landing median 207 vs 205, inside 250 ms 13/15 vs 11/13;
