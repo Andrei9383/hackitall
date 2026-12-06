@@ -21,6 +21,7 @@ import (
 	"math"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 
 	"hackitall/bot/internal/core"
@@ -328,7 +329,22 @@ type fpSupply struct {
 	LostUnits             int64          `json:"lost_units"`
 	OverflowUnits         int64          `json:"overflow_units"`
 	SignErrors            map[string]int `json:"sign_errors,omitempty"`
-	CancelErrors          map[string]int `json:"cancel_errors,omitempty"`
+	// ByListed (card #152): the contracts per listed drill price ("18", "21", ...): how many, the units that
+	// reached activation (qty x active ticks, until the end or the cancel), and per order size (qty <= 20, 21-60,
+	// > 60) how many started the tick after signing, later, or never.
+	ByListed     map[string]*fpTier `json:"by_listed,omitempty"`
+	CancelErrors map[string]int     `json:"cancel_errors,omitempty"`
+}
+
+type fpTier struct {
+	N         int      `json:"n"`
+	Units     int64    `json:"units"`
+	QtyMed    *float64 `json:"qty_med"`
+	PremMed   *float64 `json:"prem_med"`
+	NextBySz  [3]int   `json:"next_by_size"`  // started at submit+1 (tick-0 signs: at tick 1)
+	LaterBySz [3]int   `json:"later_by_size"` // started later
+	NeverBySz [3]int   `json:"never_by_size"` // never active (cancelled in the queue or expired there)
+	qty, prem []int64
 }
 
 type fpPricing struct {
@@ -865,6 +881,43 @@ func supplyStats(rc *recorder, T int, cfg core.GameConfig, cheapest int64, m cor
 		s.MaxContractsOneTick = max(s.MaxContractsOneTick, n)
 	}
 	s.QueueDelayMed = medianOf(qdelay)
+	s.ByListed = map[string]*fpTier{}
+	for _, c := range cs {
+		k := strconv.FormatInt(c.listed, 10)
+		t := s.ByListed[k]
+		if t == nil {
+			t = &fpTier{}
+			s.ByListed[k] = t
+		}
+		t.N++
+		t.qty, t.prem = append(t.qty, int64(c.qty)), append(t.prem, c.price-c.listed)
+		sz := 0
+		if c.qty > 60 {
+			sz = 2
+		} else if c.qty > 20 {
+			sz = 1
+		}
+		switch {
+		case c.start < 0:
+			t.NeverBySz[sz]++
+		case c.start <= max(c.submit+1, 1):
+			t.NextBySz[sz]++
+		default:
+			t.LaterBySz[sz]++
+		}
+		if c.start >= 0 {
+			end := c.end
+			if ct := cancelledAt(c); ct >= 0 && ct < end {
+				end = ct
+			}
+			if end > c.start {
+				t.Units += int64(c.qty) * (end - c.start)
+			}
+		}
+	}
+	for _, t := range s.ByListed {
+		t.QtyMed, t.PremMed = medianOf(toF(t.qty)), medianOf(toF(t.prem))
+	}
 	s.FirstContractTick, s.LastContractTick = iptr(first), iptr(last)
 	// re-up lead: live coverage left on the store when a new contract is submitted; cadence between submit ticks
 	byStore := map[int64][]*fpContract{}
