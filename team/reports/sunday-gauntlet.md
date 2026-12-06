@@ -772,7 +772,33 @@ Running (tune#9946-9961): base, c159-on, t9080, t9080 + c159-on, t9080 + c159-on
 rooms (T500 x 6, T400 / T600 x 2) and the final-field rooms (6 seeds, 60 games per room), with a hard no-loss bar on
 every final-field room, pb20 and pb20-stress included (main is first in only 36 % of real pb20 games).
 
-PENDING_159
+**Regime-flip rooms** (user bar via #516: judge on the worst room, not the mean; `bot/tune/gauntlet/flip.json` on
+card/142 @7a615f0). Two room knobs: `trialShift` adds x to every trial-* seat's first-store bid fractions
+(FirstFracLo/Hi, CapHi, Alpha; clamped [0.01, 1]); `copycats` swaps the last n seats for spice at main's defaults.
+Rooms: pb20 at -0.2 / +0.08 / -0.4 ("cold": premium stores barely contested), pb20-stress at -0.2 / +0.08, and 3
+spice copycats on pb20 / s40-g12 / pb13. 60 games per room.
+
+**Result (tune#9946-9969; 56 rooms = 35 + 13 final-field + 8 flip, T=500, 2100 paired games per arm; vs main):**
+
+| arm | worst room [95 % CI] | significant room losses | mean [95 % CI] |
+|---|---|---|---|
+| **t9080 (= #164 rc2a)** | **f40/adversarial -5.4 [-10.2, -0.6]**; next tf/finals40 -1.9 [-10.1, +6.2] | 1 | **+5.36 [+4.53, +6.18]** |
+| c159-on @52bbdb5 | s40/g12-alive -23.5 [-28.0, -19.1] | 16 | -2.86 [-3.80, -1.91] |
+| t9080 + c159-on | s40/g12 -21.1 [-26.6, -15.6] | 9 | -0.01 [-1.07, +1.05] |
+| t9080 + c159-on + c153 (provisional) | s40/g12 -20.0 [-25.5, -14.5] | 6 | +2.04 [+0.97, +3.12] |
+
+- t9080 is positive in every flip room: pb20 -0.2 +12.0, +0.08 +17.1, cold +3.5, pb20-stress -0.2 +6.9, +0.08 +10.1,
+  copycats pb20 +19.7 / s40-g12 +12.3 / pb13 +20.0. Gauntlet rooms: pb20 +8.3, pb20-stress +9.1. T400 mean +5.0
+  (no room loss), T600 mean +2.8 (one room loss, lik/covaliu -6.9 [-12.4, -1.4], n=8). DNQ 0.
+- c159-on wins exactly where the field contests premium stores (pb20 +16.6 %, 1st in 66 % vs 34 %, premium in 90 %
+  of games at a mean 79k) and loses wherever they are cheap: s40 -21 %, pb13 -14 %, flip cold -8.4 %, s40 copycats
+  -10.2 %, sunday-scrim -22.6 %. **Not a default; a between-round switch for a game-20-like field only.**
+- #159 @52bbdb5 off = main: 70 / 70 identical.
+
+**Verdict: pin t9080 alone (card #164, on main).** #159 @80cab8b (`c159-w4`: fires only after 4 of the last 4
+premium closes were hot) is running next (tune#10033-10054).
+
+PENDING_W4
 
 ## 5. #137 (live clock drift/steps): what the sim can and cannot say
 
