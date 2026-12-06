@@ -1,8 +1,10 @@
 # Sunday gauntlet (card #139): one fixed test over every real field, the merge set, the full tune
 
-**Status (2026-12-06 ~01:50):** the merge set is decided and verified: #131 (gated, merged), #137 (merged), #143
-(merged), #147 = I18 with its scarcity gate (check passed, waiting for approval). Phase C: 8 searches running
-(section 4); the tuned candidates are validated against the merge set when they finish.
+**Status (2026-12-06 ~04:20):** merge set merged (#131 gated, #147 gated I18, #137, #143; then #148 off, #149,
+#153 off, #160). Phase C: t9080 is the one tuned candidate that passes. **Interim RC2 = card #164
+(`params/sunday-rc2a.json` = t9080 alone, +3.2 to +4.2 % vs main, no room loss)**; t9080 + #153 measured +6.35 %
+but #153 is provisional (bugs fixed on #163); #159 re-run with its slot-2 fix (section 4.4). Not tagged: the main
+session decides.
 
 ## Recommendation
 
@@ -700,7 +702,77 @@ and lose `lik/mixed` (-6.8 / -7.4 %*), so t9080 stays the candidate; the note st
 [+0.90, +4.24], no room loss; the merge set itself (main vs `premerge.json` = main before #131 and #147) is only
 +1.5 % there, not significant.
 
-PENDING_FINAL
+### 4.2 The final field (#160 pb20/pb17, #152 s40/pb13), #153, #159, and the RC2 combination
+
+Announcement #486 (final practice game 20, everyone's best bots): every premium 2-zone store (customer share >=
+224) cleared at 70-92k, rivals keep 0.5-8k cash at tick 1, and spice's store-1 cap (about 0.50 x (cash - 2 working
+capital), ~42k) wins none. The harness now prints each held store's customer share and price (`shares`, `paid`,
+`medShare` in VARIANT_EP), and `final.json` (scratch) = #160's pb20 x4 + pb17 x2 and #152's s40 x5 + pb13 x2.
+
+**t9080 on the final field** (tune#9701-9704, 40 games per room): pb20 +8.9 +- 3.1 %, rank 3.95 -> 2.59, premium
+stores per game 0.39 -> 0.47, but at a lower mean price (42.6k -> 32.4k) and fewer buys at 70k or more (13 -> 6 of
+160 games): **it does not change the store-1 cap regime** (`firstStoreBudgetFrac` 0.60 and 2 working-capital ticks
+put the cap near 53k, still far below 70-92k); it takes the premium stores the sim's rivals leave cheap. The sim's
+pb20 field underbids the real game: main wins a premium store in ~40 % of sim games at ~42k, which game 20 never
+allowed, so pb20 numbers are optimistic about premium stores.
+
+**#153 and #159** (main aff5c65 has #153 and #149 merged, #153 off by default; #159 @bd042e2 merged into the
+scratch, off by default and bit-identical to main in 70 of 70 episodes; #149's final commit and #153-off also
+bit-identical, 70/70). One batch, fresh seeds, 7 arms: `c153` = `tightSupply`, `c159` = `concFrac 0.92`, `c159t` =
+both, and each with t9080 (tune#9839-9852):
+
+
+| candidate | T=400 ALL (n=280) | T=500 ALL (n=840) | T=600 ALL (n=280) | T=500 ALL-x | T=500 room losses | verdict |
+|---|---|---|---|---|---|---|
+| c153 | +2.29 [+1.60, +2.97] **win** | +2.55 [+2.11, +2.98] **win** | +2.61 [+1.89, +3.32] **win** | +2.83 [+2.35, +3.31] **win** | - | ACCEPT |
+| c159 | -1.57 [-3.11, -0.04] **LOSS** | -1.13 [-2.04, -0.22] **LOSS** | -1.20 [-2.84, +0.45] | -1.25 [-2.26, -0.25] **LOSS** | tf/sunday-triallike, v2/scrim-t26, v2/sunday, v2/sunday-scrim, v2/sunday-sniper | reject |
+| c159t | +0.81 [-0.88, +2.50] | +1.12 [+0.13, +2.12] **win** | +1.48 [-0.24, +3.21] | +1.24 [+0.14, +2.35] **win** | v2/scrim-t26, v2/sunday, v2/sunday-scrim | reject |
+| t9080 | +4.82 [+2.80, +6.83] **win** | +3.18 [+1.97, +4.39] **win** | +4.41 [+2.20, +6.63] **win** | +3.53 [+2.18, +4.87] **win** | - | ACCEPT |
+| t9080-c153 | +7.38 [+5.35, +9.41] **win** | +6.35 [+5.11, +7.59] **win** | +7.94 [+5.72, +10.15] **win** | +7.05 [+5.68, +8.41] **win** | - | ACCEPT |
+| t9080-c159t | +5.84 [+3.61, +8.07] **win** | +5.46 [+4.09, +6.82] **win** | +6.25 [+3.89, +8.61] **win** | +6.05 [+4.54, +7.56] **win** | v2/sunday-scrim | reject |
+
+On top of t9080 + #153, #159 costs -0.84 %* at T=500 (-1.43* at T=400, -1.57* at T=600) and loses v2/sunday-scrim
+-13.7, sunday-sniper -12.9, scrim-t26 -8.8, sunday -6.9, tf/g2 -2.0. Final-field rooms (n=520; premium = share >=
+224):
+
+| rooms (n) | arm: total change vs main · mean rank · win % · games ending with one store · premium stores per game · games with >= 1 premium · mean price of a premium store |
+|---|---|
+| ALL (520) | base: r2.14 w64% one5 p1.18 g71% $37.4k<br>c153: +0.99±0.16 r2.08 w66% one5 p1.18 g71% $37.4k<br>c159: +0.41±1.88 r1.96 w64% one48 p1.25 g89% $58.5k<br>c159t: +0.96±1.87 r1.93 w67% one48 p1.25 g89% $58.5k<br>t9080: +4.05±1.52 r1.80 w71% one2 p1.15 g74% $35.6k<br>t9080-c153: +5.60±1.54 r1.73 w73% one2 p1.15 g74% $35.6k<br>t9080-c159t: +4.30±1.87 r1.61 w72% one14 p1.14 g80% $48.0k |
+| pb20 (160) | base: r3.42 w44% one4 p0.43 g41% $41.3k<br>c153: +1.21±0.36 r3.26 w45% one4 p0.43 g41% $41.3k<br>c159: +10.59±3.83 r2.61 w57% one35 p0.97 g85% $71.9k<br>c159t: +11.09±3.79 r2.57 w58% one35 p0.97 g85% $71.9k<br>t9080: +5.41±3.00 r2.63 w56% one2 p0.52 g51% $29.4k<br>t9080-c153: +7.01±3.00 r2.45 w61% one2 p0.52 g51% $29.4k<br>t9080-c159t: +12.54±3.64 r1.93 w69% one8 p0.68 g64% $48.1k |
+| pb17 (80) | base: r2.71 w41% p0.34 g30% $55.7k<br>c153: -0.37±0.18 r2.76 w41% p0.34 g30% $55.7k<br>c159: +9.99±4.27 r2.08 w61% one3 p0.66 g61% $71.9k<br>c159t: +9.18±4.26 r2.12 w62% one3 p0.66 g61% $71.9k<br>t9080: +3.42±3.90 r2.36 w44% p0.31 g29% $43.3k<br>t9080-c153: +3.12±3.86 r2.35 w44% p0.31 g29% $43.3k<br>t9080-c159t: +7.33±4.19 r2.06 w51% p0.45 g41% $57.2k |
+| s40 (200) | base: r1.25 w84% one1 p1.94 g100% $38.7k<br>c153: +0.84±0.21 r1.22 w85% one1 p1.94 g100% $38.7k<br>c159: -6.40±2.47 r1.56 w68% one1 p1.55 g100% $53.8k<br>c159t: -5.83±2.49 r1.53 w70% one1 p1.55 g100% $53.8k<br>t9080: +2.41±1.66 r1.18 w86% p1.75 g100% $39.6k<br>t9080-c153: +3.95±1.63 r1.15 w88% p1.75 g100% $39.6k<br>t9080-c159t: -0.61±2.48 r1.28 w80% p1.57 g99% $49.5k |
+| pb13 (80) | base: r1.25 w80% p1.64 g100% $27.7k<br>c153: +1.91±0.36 r1.20 w82% p1.64 g100% $27.7k<br>c159: -1.78±4.58 r1.55 w74% one9 p1.64 g100% $48.1k<br>c159t: -0.36±4.63 r1.46 w79% one9 p1.64 g100% $48.1k<br>t9080: +6.32±4.58 r1.15 w90% p1.77 g100% $28.0k<br>t9080-c153: +8.99±4.61 r1.12 w91% p1.77 g100% $28.0k<br>t9080-c159t: +4.38±5.15 r1.34 w80% one6 p1.69 g100% $41.9k |
+
+#159 is the only arm that buys premium stores at 70-92k (pb20: 0.97 per game at 72k), and it wins pb20 (+10.6 %
+alone; +5.2 %* on top of t9080 + #153) and pb17 (+4.1 %*), but it loses s40 (-4.4 %*) and pb13 (-4.2 %*), and alone
+it ends 35 of 160 pb20 games with ONE store (4 for main). DNQ 0 in every arm; no overpay loss on the old-field rooms
+(div/finals40, div/likely, f40). **Verdict on these inputs: t9080 + #153 passes (+6.35 % [+5.11, +7.59], no room loss, T400
++7.38*, T600 +7.94*, the gains add); #159 @bd042e2 fails as a default.** Both inputs went stale right after:
+#159 @bd042e2 lacked the slot-2 fix (after a rule win spice never bid again: the one-store endings and the v2 losses
+above; fixed in @52bbdb5, re-run in 4.4), and neon reported two bugs in `tightSupply` (avoidance can jump to 48
+ticks in one tick; it never resets when pc == listed + 1, the game 17/20 drills), fixed on #163: **c153 is
+provisional** until #163's file is re-run.
+
+### 4.3 RC2 proposal (not tagged; the main session confirms with the user)
+
+- **Interim safe candidate (pinned if the combinations don't settle in time): card #164** = main 828d879 +
+  `bot/params/sunday-rc2a.json` = t9080 alone (+4.20 % / repeat +4.08 % / fresh batch +3.18 % vs main on 35 rooms,
+  no room loss, DNQ 0). Run with `--params params/sunday-rc2a.json`.
+- Full candidate, once validated together: main + t9080 + #153's `tightSupply` (#163's fixed version) + #159's
+  `concFrac` if it passes (section 4.4), as one params file re-run on every room including pb20 / pb20-stress.
+- Tag `sunday-rc2` = the main commit holding the chosen file. Spice, live, core and cmd/bot are unchanged from
+  aff5c65 (#149 and #153 included) to 828d879.
+- S8 line: RC2 BUILD (card #139/#164): git tag sunday-rc2 = <hash> + params/sunday-rc2a.json (or the full file):
+  build in a detached worktree, go test, go build, check vcs.revision and a clean tree; run with --params. Fallback
+  stays sunday-fallback-rc0 (43bcb49).
+
+### 4.4 #159 @52bbdb5 (slot-2 fix) and the pb20 bar
+
+Running (tune#9946-9961): base, c159-on, t9080, t9080 + c159-on, t9080 + c159-on + c153 (provisional), on the 35
+rooms (T500 x 6, T400 / T600 x 2) and the final-field rooms (6 seeds, 60 games per room), with a hard no-loss bar on
+every final-field room, pb20 and pb20-stress included (main is first in only 36 % of real pb20 games).
+
+PENDING_159
 
 ## 5. #137 (live clock drift/steps): what the sim can and cannot say
 
