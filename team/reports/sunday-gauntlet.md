@@ -1074,7 +1074,25 @@ gain is on pb20 / pb13 / s40-type rooms (exploit +.022, flip +.017). **Not a re-
 
 ### 4.8 #169 anti-snipe (ConcSnipeHeat, off by default)
 
-PENDING_AS
+Card #169 (card/169 @4d2b199, on main ffa0e34): `concSnipeHeat` arms #159's premium rule only on late sealed
+snipes (a premium close at >= 0.65 x the starting cash whose highest bid seen with >= 400 ms to go was < half the
+price; the server's last poll already shows the snipe, so a first version without the 400 ms never armed). Off =
+main (70 / 70). Measured on rc2b (tune#10353-10375; exploit + final-field + balanced rooms, T=500, 6 seeds): as1 =
+concFrac 0.78, armed by one snipe; as3 = 0.80 with half the working-capital reserve (the 0.78 cap left ~72k after
+the reserve, under the 76.65k snipe).
+
+| vs rc2b | balanced P(1st) | balanced margin | exploit P(1st) | exploit-mixed | exploit-s40-g12 | exploit-pb13 | exploit-pb20 |
+|---|---|---|---|---|---|---|---|
+| as1 | +.000 [-.007, +.007] | -8k | **-.036 [-.064, -.008]** | **-.17 [-.25, -.08]** | -.04 [-.09, -.00] | +.04 [+.00, +.09] | +.02 |
+| as3 | +.000 [-.007, +.007] | -8k | **-.039 [-.069, -.008]** | **-.17 [-.26, -.07]** | -.06 [-.10, -.01] | +.06 [+.01, +.10] | +.01 |
+
+Balanced rooms: pb20 +.05 and pb13 +.02, but tf/g3-bench, tf/sunday-trial and v2/sunday-scrim -.08 each and the
+sunday rooms lose 160-250k of margin: the trigger also arms on the snipers of ordinary fields and then overpays.
+Against the barbell it buys one top store at ~78k while the other two barbell seats snipe the next ones, and the
+cash is gone. **Verdict: no gain on the exploit rooms it was built for, losses on the sunday rooms: do not use;
+#169 should not be merged** (it stays off and documented on its branch). The exploit collapse is not fixable by
+outbidding one sniper; three snipers at 0.77 x cash take three stores whatever spice does, and they pay for it
+(the barbell's own score stays below spice's in most games: #91).
 
 ### 4.9 Pin and runbook lines (for S8, after the user decides)
 
