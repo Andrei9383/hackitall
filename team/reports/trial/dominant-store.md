@@ -13,8 +13,8 @@ Branch `card/131`. Code: `bot/internal/spice/auction_dominant.go` (+ hooks in `a
   room and **0 of 32 in the trial-field imitation (#132)**. The store's owner scores ~6M, everyone else 0.3-0.8M.
 - **The rule** (zone populations only, no rival names): rho = spice's profit/tick from the best unsold store /
   the next best. From rho 1.25 to 4, a graded ramp: that store's share of the cash rises 0.50 -> 0.95, cash is kept for
-  it, the last slot is kept for it (rho >= 3, never with no store), its bid is the cap, and the first bid on it
-  fires 700 ms early while no RTT is known.
+  it, the last slot is kept for it (rho >= 3, never with no store), its bid is the cap, and, on strong dominance
+  only (rho >= 3, review #425), the first bid on it fires 700 ms early while no RTT is known.
 - **m3:** capture 26.6 % -> 100 % (8 mixes), 14 % -> ~70 % (diverse), 0 -> 32 of 32 (trial field). Score
   **+243 % ± 18** (8 mixes), **+731..+1036 %** in the trial-field rooms, at both 70,400 and 79,200 for the benchmark's
   top bid. In that room the ladder seats already pay 79,200 for the super-store; spice wins it at 89.6-94k.
@@ -71,7 +71,7 @@ floor 9 % of the way to the cap; at rho 2, 0.62 and 27 %.
 | `domLiftMax` 0.95 | `v2Worth`, 2+ free slots | the dominant store's share of the cash for the free slots rises from `firstStoreBudgetFrac` (0.50) to 0.95 with `t`. While it is unsold, any other store may take at most `1 - share` (cash kept for it, also where main has no slot cap) |
 | `domKeepRatio` 3 | candidate loop, beside guard rule 2 | holding >= 1 store with one free slot left: no bid on another store while an unsold store with `rho >= 3` is still to come. Never with no store owned |
 | `domFullBid` true | decisive bid, after `v2Amount` / `sealFloor` | on the dominant store, bid at least `base + t x (cap - base)`: at `t = 1`, the cap |
-| `domFirstLeadMs` 700 | snipe time | on the dominant store (`t > 0`), while no bid round trip has been measured yet, fire at least 700 ms before the deadline |
+| `domFirstLeadMs` 700, `domLeadRatio` 3 | snipe time | on the dominant store with rho >= 3 (review #425; the m3 super-store is at rho 18), while no bid round trip has been measured yet, fire at least 700 ms before the deadline |
 | `domRatioLo` 1.25, `domRatioHi` 4 | everywhere above | the ramp. Sections 3.1-3.5 measure it from 2 (`c131-dom-lead`), section 3.6 from 1.25 (the default) |
 
 With every switch at 0/false the auction is main's, bit for bit (`TestDomNoOpBalanced`, and every normal-map cell
@@ -249,3 +249,38 @@ Since `6b2a232`, `spice` (default) is the rule with the ramp from 1.25 and `c131
 runs of sections 3.1-3.5 used the pre-flip commits (`spice` = off). Section 3.6 used `c131-off.json` vs
 `c131-dom-gl.json` (seeds 131950, 131350) and `spice` vs `c131-dom-g.json` (the others, pre-flip).
 
+## 7. Review #425 and the independent review (neon), after the #139 gauntlet
+
+The #139 gauntlet measured the default (`c131-dom-gl`) at +8.84 % [6.7, 11.0], no room significantly negative.
+Review #425 asked to gate the early first bid. Commit `2ae37a3`:
+
+- **Gate:** `domFirstLeadMs` fires only at rho >= `domLeadRatio` (new param, default 3 = `domKeepRatio`). The m3
+  super-store's rho is 18.05 in every game (it is the best store from round 1, sold in round 3-37 of 40), so any gate
+  up to 18 keeps its capture. Below 3 the early bid never changed a game: the ramp from 2 with and without it was
+  identical off m3. `c131-dom-lead.json` pins 2. Unit test `TestDomLeadRatio`: rho 1.50 and 2.50 keep main's snipe
+  time, rho 3.17 fires 700 ms early, and a measured RTT always gives main's time.
+- **Tests back to main's.** `TestAuctionWaitsThenBidsLateWithinCap` (its store has rho 2.00) is main's again,
+  unchanged. `TestWhaleFlagAtRoundOpen`: its store 1 really is dominant (1,000 people alone, rho 4.2), so the test
+  says so and expects the 700 ms lead instead of turning the rule off.
+- **Local paired check** (64 games per cell, seed 131400, the gated default against `0bc8b4d` and against the
+  ungated lead): trialfield-g3-bench +0.04 % ± 0.06 (62 of 64 games identical), diverse room finals40 +0.04 ± 0.38,
+  diverse room m3 identical in 64 of 64 games (the lead fires in the same 30). DNQ 0.
+
+Neon's four claims, checked:
+
+- **(a) Gate at rho 3:** adopted. Evidence above (m3 rho 18).
+- **(b) The slot-2 reserve caps the lift** (`v2Worth`: `avail = free - wc x (holding+1) - reserve - (k-1) x wc`; the
+  lifted slot cap only lowers `avail`): **the mechanism is real, and intended.** `reserve` is the predicted price of
+  the cheapest store for slot 2. The lift removes main's 50 % store-1 cap, not the guarantee of a second store. On
+  m3 the reserve is crumbs and spice pays 89.6-94.3k. Where slot 2 costs ~30k, the lift stops near 57k. Lifting
+  past it would trade a second store for the first: a new, unmeasured rule, not in this card.
+- **(c) `domKeep` keeps a slot without checking that we can win the dominant store:** the check is indeed absent,
+  but **the failure it predicts was not found.** The 5 one-store games of the trial-edge scan (640 games, replayed
+  locally with `--out`) are all m3 games where spice **won** the super-store at 89,600 (rounds 3-30) and scored
+  5.84-5.86M. The single store comes from the ~10k left after the win; `domKeep` did not act in 3 of the 5. In the
+  forced-loss games below, spice kept 2 stores in 64 of 64.
+- **(d) Losing the dominant store late leaves us empty-handed:** **refuted.** Forced loss: trialfield-g3 on m3 with
+  the benchmark bidding its whole 100,000 on the super-store (`--room-params trial-ph-bench=bench100.json`,
+  `{"Alpha": 1.0, "Reserve": 0}`), 64 games: the benchmark takes it in 57. Spice: DNQ 0, 2 stores in 64 of 64, also
+  in the 13 games where the super-store is sold in round 34-37 of 40. Rule off in the same games: 2 stores in 64,
+  mean score 0.54M against 1.10M with the rule.
