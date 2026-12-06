@@ -1,0 +1,221 @@
+{
+ "name": "x172",
+ "source": "live log /Users/yolooo/Developer/hackitall-card-172/arena-out/remote-c172-auto-lat/us",
+ "me": "us-1",
+ "houses": 20,
+ "ticks": 120,
+ "ticksHow": "seen to the end",
+ "mapVisible": true,
+ "config": {
+  "startingBalance": 100000,
+  "auctionMaxStoresPerTeam": 2,
+  "auctionRoundDurationSeconds": 10,
+  "tickIntervalMs": 2001,
+  "auctionStrategy": "SEQUENTIAL",
+  "auctionMinBid": 1,
+  "auctionBidCooldownMs": 500
+ },
+ "rounds": [
+  {
+   "store": "Outpost 21",
+   "price": 35209,
+   "winner": "f16-killed-trial-ph-weak-r"
+  },
+  {
+   "store": "Outpost 23",
+   "price": 34849,
+   "winner": "f15-killed-trial-ph-weak-r"
+  },
+  {
+   "store": "Outpost 03",
+   "price": 31458,
+   "winner": "f08-ra7van-scrim"
+  },
+  {
+   "store": "Outpost 10",
+   "price": 31179,
+   "winner": "f15-killed-trial-ph-weak-r"
+  },
+  {
+   "store": "Outpost 02",
+   "price": 83627,
+   "winner": "f01-trial-andrei"
+  },
+  {
+   "store": "Outpost 28",
+   "price": 33158,
+   "winner": "f08-ra7van-scrim"
+  },
+  {
+   "store": "Outpost 38",
+   "price": 31211,
+   "winner": "f16-killed-trial-ph-weak-r"
+  },
+  {
+   "store": "Outpost 13",
+   "price": 30941,
+   "winner": "f17-killed-filler"
+  },
+  {
+   "store": "Outpost 40",
+   "price": 30941,
+   "winner": "f18-killed-filler"
+  },
+  {
+   "store": "Outpost 15",
+   "price": 83987,
+   "winner": "f07-trial-andrei"
+  },
+  {
+   "store": "Outpost 09",
+   "price": 48156,
+   "winner": "f09-ra7van-scrim"
+  },
+  {
+   "store": "Outpost 07",
+   "price": 30941,
+   "winner": "f18-killed-filler"
+  },
+  {
+   "store": "Outpost 04",
+   "price": 60947,
+   "winner": "f11-trial-regular-s1"
+  },
+  {
+   "store": "Outpost 22",
+   "price": 82547,
+   "winner": "f03-trial-andrei"
+  },
+  {
+   "store": "Outpost 06",
+   "price": 30941,
+   "winner": "f17-killed-filler"
+  },
+  {
+   "store": "Outpost 24",
+   "price": 24661,
+   "winner": "f06-gta67-v4"
+  },
+  {
+   "store": "Outpost 16",
+   "price": 25373,
+   "winner": "f14-gta67-v4"
+  },
+  {
+   "store": "Outpost 18",
+   "price": 19488,
+   "winner": "f11-trial-regular-s1"
+  },
+  {
+   "store": "Outpost 31",
+   "price": 15618,
+   "winner": "f09-ra7van-scrim"
+  },
+  {
+   "store": "Outpost 11",
+   "price": 77062,
+   "winner": "f05-trial-moto2-s2"
+  },
+  {
+   "store": "Outpost 08",
+   "price": 3,
+   "winner": "f14-gta67-v4"
+  },
+  {
+   "store": "Outpost 25",
+   "price": 76387,
+   "winner": "f04-trial-andrei-s2"
+  },
+  {
+   "store": "Outpost 37",
+   "price": 13341,
+   "winner": "f04-trial-andrei-s2"
+  },
+  {
+   "store": "Outpost 17",
+   "price": 3,
+   "winner": "f06-gta67-v4"
+  },
+  {
+   "store": "Outpost 35",
+   "price": 64000,
+   "winner": "f10-trial-moto1"
+  },
+  {
+   "store": "Outpost 19",
+   "price": 47116,
+   "winner": "f12-trial-regular-s2"
+  },
+  {
+   "store": "Outpost 26",
+   "price": 34012,
+   "winner": "f12-trial-regular-s2"
+  },
+  {
+   "store": "Outpost 12",
+   "price": 48520,
+   "winner": "us-1"
+  },
+  {
+   "store": "Outpost 34",
+   "price": 47980,
+   "winner": "us-1"
+  },
+  {
+   "store": "Outpost 39",
+   "price": 33058,
+   "winner": "f13-trial-teamd-r"
+  },
+  {
+   "store": "Outpost 30",
+   "price": 32032,
+   "winner": "f02-trial-teamd-r"
+  },
+  {
+   "store": "Outpost 32",
+   "price": 30275,
+   "winner": "f19-faulty-noserve"
+  },
+  {
+   "store": "Outpost 14",
+   "price": 28933,
+   "winner": "f19-faulty-noserve"
+  },
+  {
+   "store": "Outpost 36",
+   "price": 24808,
+   "winner": "f02-trial-teamd-r"
+  },
+  {
+   "store": "Outpost 27",
+   "price": 23206,
+   "winner": "f13-trial-teamd-r"
+  },
+  {
+   "store": "Outpost 01",
+   "price": 3585,
+   "winner": "f05-trial-moto2-s2"
+  },
+  {
+   "store": "Outpost 33",
+   "price": 3226,
+   "winner": "f10-trial-moto1"
+  },
+  {
+   "store": "Outpost 29",
+   "price": 748,
+   "winner": "f01-trial-andrei"
+  },
+  {
+   "store": "Outpost 20",
+   "price": 0,
+   "winner": null
+  },
+  {
+   "store": "Outpost 05",
+   "price": 0,
+   "winner": null
+  }
+ ],
+ "twoStoreHouses": 17
+}

@@ -1,0 +1,183 @@
+{
+ "name": "g20",
+ "map": "rooms/g20/map.json",
+ "ticks": 500,
+ "mapVisible": true,
+ "sets": {
+  "startingBalance": 100000,
+  "auctionMaxStoresPerTeam": 2,
+  "auctionRoundDurationSeconds": 10,
+  "tickIntervalMs": 2000,
+  "auctionStrategy": "SEQUENTIAL",
+  "auctionMinBid": 1,
+  "auctionBidCooldownMs": 500
+ },
+ "houses": 19,
+ "shiftFile": "rooms/g20/shift.json",
+ "field": [
+  "trial-andrei-pb20z",
+  "trial-regular-pb20",
+  "trial-regular-pb20",
+  "trial-stefan-pb20",
+  "trial-stefan-pb20",
+  "trial-andrei-pb20b",
+  "trial-andrei-pb20pi",
+  "trial-erik-pb20",
+  "trial-sniper-pb20",
+  "ra7van-scrim",
+  "onestore-trial-stefan-pb20",
+  "bargain",
+  "bargain",
+  "trial-regular-s2",
+  "ra7van-trial",
+  "trial-andrei-s2",
+  "onestore-trial-andrei",
+  "onestore-trial-andrei-pb20b"
+ ],
+ "shift": -0.05,
+ "template": "pb20",
+ "fit": {
+  "observed": {
+   "tier": [
+    0.75545375,
+    0.28263499999999997,
+    0.10330650000000001
+   ],
+   "spend": 11.50138,
+   "sold": 35
+  },
+  "simulated": {
+   "tier": [
+    0.7507256770833334,
+    0.2267203125,
+    0.137243375
+   ],
+   "spend": 11.471316666666667,
+   "sold": 34.416666666666664,
+   "tierSd": [
+    0.032154597677784794,
+    0.05880356424511157,
+    0.02826807101080431
+   ]
+  },
+  "tierError": [
+   -0.004728072916666659,
+   -0.05591468749999998,
+   0.03393687499999999
+  ],
+  "profileRmse": 0.05174665259789086,
+  "loss": 0.006424733422702904,
+  "candidates": [
+   {
+    "template": "pb20",
+    "shift": 0.0,
+    "loss": 0.00928
+   },
+   {
+    "template": "pb17",
+    "shift": 0.0,
+    "loss": 0.10728
+   },
+   {
+    "template": "pb13",
+    "shift": 0.0,
+    "loss": 0.10195
+   },
+   {
+    "template": "s40-g12",
+    "shift": 0.0,
+    "loss": 0.12955
+   },
+   {
+    "template": "s40-g7",
+    "shift": 0.0,
+    "loss": 0.09779
+   },
+   {
+    "template": "sunday-v2",
+    "shift": 0.0,
+    "loss": 0.15395
+   },
+   {
+    "template": "pb20",
+    "shift": -0.3,
+    "loss": 0.08983
+   },
+   {
+    "template": "pb20",
+    "shift": -0.2,
+    "loss": 0.03007
+   },
+   {
+    "template": "pb20",
+    "shift": -0.15,
+    "loss": 0.01672
+   },
+   {
+    "template": "pb20",
+    "shift": -0.1,
+    "loss": 0.00935
+   },
+   {
+    "template": "pb20",
+    "shift": -0.05,
+    "loss": 0.00587
+   },
+   {
+    "template": "pb20",
+    "shift": 0.05,
+    "loss": 0.01279
+   },
+   {
+    "template": "pb20",
+    "shift": 0.1,
+    "loss": 0.02811
+   },
+   {
+    "template": "pb20",
+    "shift": 0.15,
+    "loss": 0.04008
+   },
+   {
+    "template": "s40-g7",
+    "shift": -0.3,
+    "loss": 0.31504
+   },
+   {
+    "template": "s40-g7",
+    "shift": -0.2,
+    "loss": 0.21625
+   },
+   {
+    "template": "s40-g7",
+    "shift": -0.15,
+    "loss": 0.18781
+   },
+   {
+    "template": "s40-g7",
+    "shift": -0.1,
+    "loss": 0.1623
+   },
+   {
+    "template": "s40-g7",
+    "shift": -0.05,
+    "loss": 0.12508
+   },
+   {
+    "template": "s40-g7",
+    "shift": 0.05,
+    "loss": 0.07462
+   },
+   {
+    "template": "s40-g7",
+    "shift": 0.1,
+    "loss": 0.05304
+   },
+   {
+    "template": "s40-g7",
+    "shift": 0.15,
+    "loss": 0.03815
+   }
+  ]
+ }
+}

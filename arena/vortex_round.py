@@ -188,6 +188,8 @@ def obs_from_export(stores_txt: str, map_file: str, config_file: str, out: Path,
     rows = []
     for line in Path(stores_txt).read_text().splitlines():
         t = line.split()
+        if t and t[0].startswith("zones"):
+            break
         if len(t) < 8 or not t[0].isdigit() or not t[1].isdigit():
             continue
         st_id = int(t[1])
