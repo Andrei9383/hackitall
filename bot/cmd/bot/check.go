@@ -55,6 +55,17 @@ func runCheck(ctx context.Context, server, apiKey string, n int, withStream bool
 	}
 	fmt.Printf("game     %q phase %s tick %d: %d stores (%d ours), %d zones\n", gs.GameName, gs.Phase, gs.Tick,
 		len(gs.Stores), mine, len(gs.Zones))
+	withIDs := 0
+	for _, z := range gs.Zones {
+		if z.StoreIds != nil {
+			withIDs++
+		}
+	}
+	pick := "vortex"
+	if withIDs == 0 {
+		pick = "spice (rc2c-fix30)"
+	}
+	fmt.Printf("zones    %d of %d list storeIds: --strategy auto would play %s\n", withIDs, len(gs.Zones), pick)
 	switch gs.Phase {
 	case "LOBBY", "AUCTION", "PLAYING", "FINISHED":
 	default:

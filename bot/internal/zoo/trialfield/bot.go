@@ -64,6 +64,13 @@ type bot struct {
 }
 
 func newBot(name string, p Params, seed int64) *bot {
+	if p.FracShift != 0 { // card #139: regime-flip rooms
+		for _, v := range []*float64{&p.FirstFracLo, &p.FirstFracHi, &p.CapHi, &p.Alpha} {
+			if *v > 0 {
+				*v = math.Min(1, math.Max(0.01, *v+p.FracShift))
+			}
+		}
+	}
 	return &bot{Base: kit.NewBase(seed), name: name, p: p, rounds: map[int64]*roundState{}, sent: map[string]int64{},
 		popShare: map[int64]float64{}, popRank: map[int64]int{}, decided: -1, lastPrice: map[int64]int64{},
 		priced: map[int64]bool{}, stocked: map[int64]bool{}, oscSign: map[int64]int64{}, cancelled: map[int64]int64{}, lastDone: map[int64]bool{},

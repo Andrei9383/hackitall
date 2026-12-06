@@ -140,6 +140,9 @@ func (sr *search) bellLookup(r float64) float64 {
 	if len(sr.bellV) < 2 {
 		return 0
 	}
+	if math.IsNaN(r) || !(sr.bellStep > 0) { // card #172 crash guard: a NaN rating would index bellV at MinInt
+		return sr.bellV[0]
+	}
 	if r <= core.DefMinRating {
 		return sr.bellV[0]
 	}
@@ -150,6 +153,9 @@ func (sr *search) bellLookup(r float64) float64 {
 	i := int(f)
 	if i >= len(sr.bellV)-1 {
 		return sr.bellV[len(sr.bellV)-1]
+	}
+	if i < 0 {
+		return sr.bellV[0]
 	}
 	t := f - float64(i)
 	return sr.bellV[i]*(1-t) + sr.bellV[i+1]*t

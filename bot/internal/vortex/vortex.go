@@ -32,6 +32,8 @@ type Vortex struct {
 	snipeHist   []bool
 	net         netStats
 	am          *auctionMem
+	dpc         map[uint64][2][]float64 // card #172 DPCache: solveRoundDP tables by input hash, this many closed rounds
+	dpcClosed   int
 
 	// Pricing state
 	assume     map[int64]int64

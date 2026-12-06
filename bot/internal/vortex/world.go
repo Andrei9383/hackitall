@@ -172,6 +172,7 @@ type publicTracker struct {
 
 	zeroRevRun map[string]int  // rival team -> consecutive ticks with dRev == 0
 	storeIdle  map[int64]int   // rival store -> consecutive ticks soldNothing from rating delta
+	marketOn   bool            // card #172 FixDeadEarly: some house had revenue at the previous tick
 
 	penSamples    []float64
 	rewardSamples []float64
@@ -580,8 +581,15 @@ func (m *model) observePublic(ix *index) {
 		return
 	}
 	if o.Phase == core.Playing && ps.prevTick >= 0 && o.Tick == ps.prevTick+1 {
+		// Card #172 (neon turn 9): nobody can sell before the first deliveries, so every rival's revenue is flat for the
+		// first ticks and DeadRivalTicks = 2 called the whole field dead at tick 2. With FixDeadEarly, runs only count
+		// once some house had revenue at the previous tick.
+		counting := !m.p.FixDeadEarly || ps.marketOn
 		// 1. Dead/shielded rival tracking from revenue changes
 		for _, tm := range o.Teams {
+			if !counting {
+				break
+			}
 			if tm.Name == o.Me {
 				continue
 			}
@@ -602,7 +610,7 @@ func (m *model) observePublic(ix *index) {
 				continue
 			}
 			dr := st.Rating - prev
-			if st.Owner != o.Me {
+			if st.Owner != o.Me && counting {
 				if m.soldNothing(st, prev) {
 					ps.storeIdle[st.ID]++
 				} else {
@@ -645,6 +653,9 @@ func (m *model) observePublic(ix *index) {
 	}
 	for _, tm := range o.Teams {
 		ps.prevRev[tm.Name] = tm.Revenue
+		if tm.Revenue > 0 && o.Phase == core.Playing {
+			ps.marketOn = true
+		}
 	}
 }
 
