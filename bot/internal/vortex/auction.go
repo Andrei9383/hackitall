@@ -1400,6 +1400,15 @@ func (v *Vortex) auction(o *core.Obs, ix *index) (acts []core.Action, wake int64
 			want = true
 			amount = base
 		}
+		// Card #172 (one-store endings): the DP's pass value stays optimistic while premium rounds clear above what
+		// we can pay, so with 0 stores it let unbid rounds go by and later went all-in in the desperate rounds,
+		// leaving nothing for slot 2. With ClaimFree0 > 0, an unbid round is claimed at the base (at snipe time,
+		// jittered) while we hold nothing and at most ClaimFree0 other stores are left.
+		if !want && !desperate && holding == 0 && v.p.ClaimFree0 > 0 && chances <= v.p.ClaimFree0 &&
+			r.HighBid == 0 && r.Leader == "" {
+			want, amount = true, base
+			v.rep["claim_free"]++
+		}
 		if !want {
 			continue
 		}

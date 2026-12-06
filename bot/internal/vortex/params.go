@@ -106,6 +106,7 @@ type Params struct {
 	FixInitLatch    bool    `json:"fixInitLatch"`    // neon: map tiers are computed again until suppliers are known (no medPi = 0 latch)
 	AnchorFloorFrac float64 `json:"anchorFloorFrac"` // neon 1-credit trap: a DP bid below this x starting cash is raised to it (if still worth it)
 	DespJitter      bool    `json:"despJitter"`      // neon: an all-in desperate bid is lowered by 1..19 so clones do not tie
+	ClaimFree0      int     `json:"claimFree0"`      // one-store fix: with 0 stores and <= this many other stores left, claim unbid rounds at the base
 	CashGuard       bool    `json:"cashGuard"`       // auction cash <= starting cash - our closed wins' prices (a stale balance cannot overspend)
 }
 
