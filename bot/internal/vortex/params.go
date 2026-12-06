@@ -113,6 +113,28 @@ type Params struct {
 	LiveOwnProb    float64 `json:"liveOwnProb"`    // >0: a store still to come is owned with prob min(1, this x rivals' free slots / stores to come)
 	StarveNoShield int64   `json:"starveNoShield"` // >0: never shield a store with stock when cash < this and no units are coming to it
 	DeadBrokeRival float64 `json:"deadBrokeRival"` // >0: in the auction, a rival with cash < this x cheapest supplier price is dead: its stores are not rivals
+
+	// ---- Card #174 PLAYING-phase breakthroughs (all off/0 by default) ----
+	ExactBellman       bool    `json:"exactBellman"`       // exact multi-scale horizon up to left-1, gamma=1, repW=1 (no 260-tick truncation or 1.25x endgame distortion)
+	Bellman2D          bool    `json:"bellman2D"`          // exact 2D Bellman DP over (r_us, r_riv): models rival rating suppression, dump-then-pin, and endgame harvest
+	RivalDrain         float64 `json:"rivalDrain"`         // weight on rival rating loss (for 2D Bellman damping [default 1.0 when bellman2D] or 1D analytical drain)
+	DumpFloorFrac      float64 `json:"dumpFloorFrac"`      // when > 0 with bellman2D/rivalDrain, allow candidate prices down to max(1, cost*dumpFloorFrac) when cash & horizon permit
+	MaxDumpTicks       int     `json:"maxDumpTicks"`       // card #174: stock-conserving surgical dump cap (max below-cost crush ticks per store + live effectiveness check)
+	DumpCapMult        float64 `json:"dumpCapMult"`        // card #174: multiplier on steady-state pin demand for dumpCap during crush (0 = 1.0; e.g. 1.35 or 1.55)
+	DumpSlideStop      bool    `json:"dumpSlideStop"`      // card #174: sliding 5-tick rival-drop early stopper + T-scaled dump budget + earlier 20k cash gate
+	DumpOwnSync        bool    `json:"dumpOwnSync"`        // card #174: synchronized joint dumping for sibling stores sharing a zone (never asymmetric self-crush)
+	EndStockDrain      bool    `json:"endStockDrain"`      // card #174: drain shelf buffer cleanly in the final 10 ticks and avoid over-signing past remaining demand
+	CashShadow         float64 `json:"cashShadow"`         // card #174: early low-cash ramp-up shadow (>0 scales repW down while Balance<15k so stores sell instead of deadlocking)
+	BellmanRivalReact  float64 `json:"bellmanRivalReact"`  // assumed fraction [0,1) rivals shift toward our undercut inside 2D Bellman (conservatism vs adaptive rivals)
+	DeadlockBreak      bool    `json:"deadlockBreak"`      // disable shielding when avail>0, due2==0, no incoming deliveries anywhere, and cash cannot fund a refill
+	FastCapProbe       bool    `json:"fastCapProbe"`       // immediately step up cap probe (+1,+2,+4,+6) while pinned at 5.0; use pre-shopping rival ratings in rivalAverage
+	SmartDeadRival     bool    `json:"smartDeadRival"`     // instant dead-team detection via Score==Balance + sticky storeIdle at 0.50 floor
+	SmartBoot          bool    `json:"smartBoot"`          // low-cash tick 0-3 bootstrap: fund 1 store fully first at dur 2..6 instead of splitting into deadlocking scraps
+	BufPipeFix         bool    `json:"bufPipeFix"`         // multi-tick buffer pipeline projection + deadband hysteresis + endgame buffer drain (eliminates 5-tick churn)
+	BufTopUpDur        int     `json:"bufTopUpDur"`        // override TopUpDur for buffer top-ups when > 0 (e.g. 8 or 10)
+	FreedSlot          bool    `json:"freedSlot"`          // add capacity freed by our own cancels this tick back into usableOf so we reclaim cheap-drill slots
+	TightAdaptiveDecay int     `json:"tightAdaptiveDecay"` // max adaptive decay period on tight drills after repeated misses at the same decayed offer (e.g. 16)
+	ProactiveOverflow  bool    `json:"proactiveOverflow"`  // cancel redundant active contracts on projected multi-tick overflow before shelf fills
 }
 
 // DefaultParams returns Vortex's mathematically derived baseline parameters.
@@ -253,11 +275,18 @@ func (p *Params) validate() error {
 		{"bufferTicks", p.BufferTicks}, {"avgSmooth", p.AvgSmooth}, {"priorAvgFrac", p.PriorAvgFrac},
 		{"roomDemandFrac", p.RoomDemandFrac}, {"anchorFloorFrac", p.AnchorFloorFrac}, {"firstLeadMs", float64(p.FirstLeadMs)},
 		{"liveOwnProb", p.LiveOwnProb}, {"deadBrokeRival", p.DeadBrokeRival}, {"starveNoShield", float64(p.StarveNoShield)},
+		{"rivalDrain", p.RivalDrain}, {"dumpFloorFrac", p.DumpFloorFrac}, {"dumpCapMult", p.DumpCapMult}, {"bellmanRivalReact", p.BellmanRivalReact}, {"cashShadow", p.CashShadow},
 	}
 	for _, x := range nonneg {
 		if !(x.v >= 0) || math.IsInf(x.v, 0) {
 			return fmt.Errorf("%s = %v: must be >= 0", x.name, x.v)
 		}
+	}
+	if p.BellmanRivalReact >= 1 {
+		return fmt.Errorf("bellmanRivalReact %v: want < 1", p.BellmanRivalReact)
+	}
+	if p.BufTopUpDur < 0 || p.TightAdaptiveDecay < 0 || p.MaxDumpTicks < 0 {
+		return fmt.Errorf("negative count (bufTopUpDur, tightAdaptiveDecay, maxDumpTicks)")
 	}
 	if p.MaxWCReserve < p.MinWCReserve {
 		return fmt.Errorf("maxWCReserve %d < minWCReserve %d", p.MaxWCReserve, p.MinWCReserve)
