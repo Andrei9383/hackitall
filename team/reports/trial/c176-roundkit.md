@@ -90,10 +90,12 @@ rule only lets one in when the round scenario shows a significant gain. DNQ 0 ev
 | build, cold Go build included | + ~10 s |
 | git commit + lab submit | ~5 s |
 | lab, 7 arms x 2 shards x 50 games, idle cluster (g20) | 91 s from submit to the last result (jobs 19-33 s each) |
-| lab, 7 arms x 4 shards x 50 games behind another card's queue (x172) | see below |
+| lab, 7 arms x 4 shards x 50 games queued behind 42 guard jobs + card #175's runs (x172) | 6 min 34 s from submit to the decision (jobs 13-34 s each once started) |
 | pool (fetch 14-28 logs + decision) | 2-5 s |
 
-Whole loop on an idle cluster: about 2.5-3 minutes. The lab has no priority: if other cards have queued jobs, ours
+Whole loop on an idle cluster: about 2.5-3 minutes; behind a busy queue 6.5 minutes (x172, 200 games per arm).
+x172 result (120-tick rehearsal, s40:g12 field; the real game was won by vortex-sunday): sunday P1 0.99; every
+alternative is lower (hot -0.03, premhot -0.05 significant) -> KEEP sunday. The lab has no priority: if other cards have queued jobs, ours
 wait behind them (x172 below). During the breaks nobody may submit experiments, and queued ones should be
 cancelled (`lab status`, QUEUE section; `lab cancel <run>`).
 
