@@ -1094,6 +1094,39 @@ cash is gone. **Verdict: no gain on the exploit rooms it was built for, losses o
 outbidding one sniper; three snipers at 0.77 x cash take three stores whatever spice does, and they pay for it
 (the barbell's own score stays below spice's in most games: #91).
 
+### 4.10 rc2c = rc2b + c159-w5 + #166 (p8r150s2) + #168 (h1c)
+
+Scratch = main 7e5e911 (#166 and #168 merged; my resolution of the two cards is main's, code for code) + #135 /
+#169 off: identical to main with every switch off (70 / 70). With rc2c on, both cards' rules fire in the exploit
+rooms (12 games: partner won 5, harvest floor / sweep / patience 13, slot-2 concentration 14). T=500, same rooms
+and seeds as 4.6-4.8 (tune#10464-10539); base is joined from 4.7's batch, and rc2b / rc2b + w5 reproduce the
+earlier batches exactly.
+
+| balanced rooms (1428 games) | P(1st) | margin | worst room P(1st) | worst room margin |
+|---|---|---|---|---|
+| base | .675 | +364k | .08 div/finals40 | -759k div/finals40 |
+| rc2b | .775 | +584k | .21 div/finals40 | -441k div/finals40 |
+| rc2b + w5 | .782 | +590k | .21 div/finals40 | -441k div/finals40 |
+| rc2b + w5 + p166 (`c166-rc2b-p8r150s2.json`) | .791 | +600k | .25 div/finals40 | -344k div/likely |
+| rc2b + w5 + h168 (`c168-h1c.json`) | .789 | +605k | .21 div/finals40 | -406k div/likely |
+| **rc2c** | **.797** | **+615k** | .25 div/finals40 | -394k div/likely |
+
+Paired vs rc2b:
+
+| vs rc2b | balanced P(1st) | balanced margin | score | exploit P(1st) | flip P(1st) | balanced rooms that lose 1st (games) |
+|---|---|---|---|---|---|---|
+| + w5 + p166 | +.016 [+.002, +.030] | +16k [+1, +32] | +1.61 % | +.039 [+.001, +.077] | +.040 [+.004, +.075] | s40/g7, s40/g7-weak (1 of 60 each) |
+| + w5 + h168 | +.014 [+.003, +.025] | +21k [+8, +35] | +1.33 % | +.086 [+.051, +.121] | +.027 [-.000, +.054] | lik/covaliu, div/likely (2 of 24), lik/mixed, lik/ra7van (1 of 24), s40/g7-weak (1 of 60) |
+| **rc2c** | **+.022 [+.005, +.038]** | **+31k [+12, +51]** | **+2.31 %** | **+.097 [+.050, +.144]** | **+.058 [+.017, +.100]** | the h168 rooms + f40/covaliu (1 of 24) |
+
+No balanced room loses margin significantly under any of the three (the only significant score loss: tf/g3
+-0.1 % under h168 / rc2c); no room's P(1st) loss is significant (lik/covaliu .92 -> .83 and div/likely .33 -> .25
+are [-.20, +.03]; div/likely's mean rank improves 2.88 -> 2.58). Exploit: rc2c lifts exploit-pb20 and
+exploit-s40-g12 by +.17 each, no exploit room down. **Reading:** rc2c is the best arm on every pooled measure with
+no significant loss; by the strict bar (no balanced room may lose a game) no arm passes, rc2b vs base included
+(lik/mixed, v2/sunday-scrim -1 of 24). The cleanest arm by that bar is rc2b + w5 + p166 (main's
+`params/c166-rc2b-p8r150s2.json`). rc2c has no file on main yet.
+
 ### 4.9 Pin and runbook lines (for S8, after the user decides)
 
 - RC2 PIN (card #139 / #167): `git tag sunday-rc2 ffa0e34` (main: #163 merged, #159 merged off, #167's
