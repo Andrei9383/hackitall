@@ -31,6 +31,14 @@ func TestTrialRooms(t *testing.T) {
 		"trialfield-sunday-v2":        {2000, 10, "trial,triallike,finals40,trial-scrim", 0, 0, 0, 0},
 		"trialfield-sunday-v2-sniper": {2000, 10, "trial,triallike,finals40,trial-scrim", 0, 0, 0, 0},
 		"trialfield-sunday-v2-scrim":  {2000, 10, "trial-scrim", 0, 0, 0, 0},
+		// card #152
+		"trialfield-s40-g12":       {2000, 10, "trial-s40", 0, 0, 0, 0},
+		"trialfield-s40-g12-weak":  {2000, 10, "trial-s40", 0, 0, 0, 0},
+		"trialfield-s40-g12-alive": {2000, 10, "trial-s40", 0, 0, 0, 0},
+		"trialfield-s40-g7":        {2000, 10, "trial-s40", 0, 0, 0, 0},
+		"trialfield-s40-g7-weak":   {2000, 10, "trial-s40", 0, 0, 0, 0},
+		"trialfield-pb13":          {2000, 10, "trial-pb13", 0, 0, 0, 0},
+		"trialfield-pb13-weak":     {2000, 10, "trial-pb13", 0, 0, 0, 0},
 	}
 	size := map[string]int{"trialfield-scrim-t24": 11, "trialfield-scrim-t26": 12} // + us = the real 12 / 13 houses
 	rooms := TrialRooms()
@@ -70,6 +78,15 @@ func TestTrialRooms(t *testing.T) {
 		if count["trial-apex"] != w.apex || count["trial-ph-bench"] != w.bench || count["absent"] != w.idle || count["trial-ph-ladder43"] != w.ladder3 {
 			t.Errorf("%s: field %s", r.Name, r.Lineup())
 		}
+		if (r.Set == "s40") != (strings.Contains(r.Name, "-s40-") || strings.Contains(r.Name, "-pb13")) {
+			t.Errorf("%s: set %q", r.Name, r.Set)
+		}
+		if r.Set == "s40" {
+			if r.Preset != "" {
+				t.Errorf("%s: preset %q", r.Name, r.Preset)
+			}
+			continue
+		}
 		if r.Set == "scrim" {
 			if strings.HasPrefix(r.Name, "trialfield-sunday") && (r.Preset != "finals" || count["ra7van-scrim"] != 1 ||
 				count["trial-regular-s2"] != 1 || count["trial-ph-bench-r"]+count["trial-ph-sniper-r"] != 1) {
@@ -101,5 +118,48 @@ func TestTrialRooms(t *testing.T) {
 	}
 	if _, ok := TrialRoomByName("trialfield-nope"); ok {
 		t.Error("unknown room found")
+	}
+}
+
+// Card #152: the Sunday40 rooms are the real game's 20 seats minus the one us takes.
+func TestS40Rooms(t *testing.T) {
+	seat := map[string]struct{ game, real string }{
+		"trialfield-s40-g12": {"g12", "Diana 2"}, "trialfield-s40-g12-weak": {"g12", "Echipa 14"},
+		"trialfield-s40-g12-alive": {"g12-alive", "Diana 2"},
+		"trialfield-pb13":          {"pb13", "Diana 1"}, "trialfield-pb13-weak": {"pb13", "Bot 7"},
+		"trialfield-s40-g7": {"g7", "Nutmeg House"}, "trialfield-s40-g7-weak": {"g7", "Stefan 2"},
+	}
+	for name, w := range seat {
+		r, ok := TrialRoomByName(name)
+		if !ok {
+			t.Fatalf("no room %s", name)
+		}
+		all := map[string]int{}
+		var taken string
+		for _, s := range S40Lineup(w.game) {
+			all[s.Strategy]++
+			if s.Real == w.real {
+				taken = s.Strategy
+			}
+		}
+		if len(S40Lineup(w.game)) != 20 || taken == "" {
+			t.Fatalf("%s: lineup %v", name, S40Lineup(w.game))
+		}
+		all[taken]--
+		for _, s := range r.Field {
+			all[s.Strategy] -= s.Count
+		}
+		for k, v := range all {
+			if v != 0 {
+				t.Errorf("%s: %s off by %d: %s", name, k, v, r.Lineup())
+			}
+		}
+		killed := strings.Contains(r.Lineup(), "killed-")
+		if killed != (w.game == "g12") {
+			t.Errorf("%s: killed seats %v: %s", name, killed, r.Lineup())
+		}
+		if c := r.Config; c.PlayingTicks != 500 || c.TickIntervalMs != 2000 || c.AuctionRoundDurationSeconds != 10 {
+			t.Errorf("%s: %+v", name, c)
+		}
 	}
 }
