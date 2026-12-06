@@ -176,6 +176,10 @@ def obs_from_live(logs: list[str], leaderboard: str | None, me: str | None, out:
            "auctionRoundDurationSeconds": aset.get("roundDurationSeconds"), "tickIntervalMs": roundlog.tick_ms(R),
            "auctionStrategy": "ZONE_PARALLEL" if R.max_open > 1 else "SEQUENTIAL",
            "auctionMinBid": aset.get("minBid"), "auctionBidCooldownMs": aset.get("bidCooldownMs")}
+    try:  # demandPerCustomer / k fitted on our own sales (only plausible values; else the engine defaults stay)
+        cfg.update(roundlog.calibrate(R).get("use") or {})
+    except Exception as e:  # noqa: BLE001 - a calibration problem must not stop the kit
+        print(f"calibration skipped: {e}")
     out.mkdir(parents=True, exist_ok=True)
     (out / "map.json").write_text(json.dumps(mp, indent=1))
     return {"name": out.name, "source": "live log " + " ".join(logs), "me": R.me, "houses": len(houses) or 20,
