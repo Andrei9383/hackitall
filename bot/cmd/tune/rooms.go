@@ -227,11 +227,11 @@ func trialfieldRoom(tr maps.TrialRoom, weight float64) *Room {
 	return r
 }
 
-// exploitRooms (card #91): the fields the exploiter search plays in: practice game 20 (every team's latest bot),
-// Sunday40 game 12 and the finals40 "mixed" field at the finals settings, T = 500, equal weights.
+// exploitRooms (card #91): the fields the exploiter search plays in, balanced realistic maps only: practice games 20
+// (every team's latest bot) and 13, Sunday40 game 12 and the finals40 "mixed" field at the finals settings, T = 500, equal weights.
 func exploitRooms() []*Room {
 	var out []*Room
-	for _, n := range []string{"trialfield-pb20", "trialfield-s40-g12"} {
+	for _, n := range []string{"trialfield-pb20", "trialfield-pb13", "trialfield-s40-g12"} {
 		tr, _ := maps.TrialRoomByName(n)
 		out = append(out, trialfieldRoom(tr, 1))
 	}
