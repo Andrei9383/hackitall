@@ -1,0 +1,21 @@
+ROUND x172: live log /Users/yolooo/Developer/hackitall-card-172/arena-out/remote-c172-auto-lat/us
+  houses 20, length 120 (seen to the end), map 40 stores / 14 zones, zones visible before the auction: True, settings {'startingBalance': 100000, 'auctionMaxStoresPerTeam': 2, 'auctionRoundDurationSeconds': 10, 'tickIntervalMs': 2001, 'auctionStrategy': 'SEQUENTIAL', 'auctionMinBid': 1, 'auctionBidCooldownMs': 500}
+OBSERVED  tiers top/mid/low 0.529 / 0.397 / 0.227 x cash, spend 13.54 x cash, sold 38.0, 2-store rivals 17.0
+  top prices x cash: 0.84 0.84 0.83 0.77 0.76 0.64 0.61 0.49 0.48 0.48 0.47 0.35
+  fit s40-g12    shift +0.00: loss 0.0088, profile rmse 0.042; tiers top/mid/low 0.525 / 0.314 / 0.229 x cash, spend 12.54 x cash, sold 37.9, 2-store rivals 16.9
+  fit sunday-v2  shift +0.00: loss 0.0247, profile rmse 0.095; tiers top/mid/low 0.481 / 0.294 / 0.199 x cash, spend 11.36 x cash, sold 38.3, 2-store rivals 17.3
+  fit s40-g7     shift +0.00: loss 0.0318, profile rmse 0.042; tiers top/mid/low 0.635 / 0.310 / 0.213 x cash, spend 13.06 x cash, sold 38.6, 2-store rivals 17.6
+  fit pb17       shift +0.00: loss 0.0743, profile rmse 0.156; tiers top/mid/low 0.421 / 0.260 / 0.104 x cash, spend 8.57 x cash, sold 32.8, 2-store rivals 14.8
+  fit pb13       shift +0.00: loss 0.0836, profile rmse 0.077; tiers top/mid/low 0.711 / 0.293 / 0.195 x cash, spend 13.10 x cash, sold 35.8, 2-store rivals 14.8
+  fit pb20       shift +0.00: loss 0.0841, profile rmse 0.145; tiers top/mid/low 0.699 / 0.392 / 0.120 x cash, spend 12.70 x cash, sold 36.6, 2-store rivals 15.6
+FITS (template, shift: loss) s40-g12 +0.10: 0.0074, s40-g12 +0.05: 0.0084, s40-g12 +0.00: 0.0088, s40-g12 +0.15: 0.0097, s40-g12 -0.05: 0.0124, sunday-v2 +0.10: 0.0141, sunday-v2 +0.15: 0.0144, s40-g12 -0.10: 0.0195
+BEST  field s40-g12 resized to 19 rivals, FracShift +0.10 on its trial-* houses
+  simulated (24 games): tiers top/mid/low 0.582 / 0.330 / 0.232 x cash, spend 13.25 x cash, sold 37.9, 2-store rivals 16.9
+  error sim - observed: tiers +0.053 / -0.067 / +0.005 x cash, profile rmse 0.037 x cash, spend -0.29 x cash
+  sim top prices x cash: 0.93 0.90 0.87 0.79 0.69 0.61 0.57 0.52 0.50 0.47 0.43 0.39
+WROTE bot/rooms/x172/: map.json obs.json shift.json scenario.json fit.txt  (20 s)
+
+NEXT (commit the scenario on the round card, run the menu on the lab, then decide):
+  git add bot/rooms/x172 && git commit -qm 'round x172: scenario (card #176 kit)'
+  lab submit 176 --run league --cmd "python3 arena/vortex_round.py play" --grid scen=x172 --grid arm=sunday,vortex,fix30,hot,cold,premhot,premcold --grid shard=0,1,2,3 --cpus 4 --mem 6G
+  python3 arena/vortex_round.py pool --card 176 --scen x172 --wait

@@ -1,0 +1,184 @@
+{
+ "name": "x172",
+ "map": "rooms/x172/map.json",
+ "ticks": 120,
+ "mapVisible": true,
+ "sets": {
+  "startingBalance": 100000,
+  "auctionMaxStoresPerTeam": 2,
+  "auctionRoundDurationSeconds": 10,
+  "tickIntervalMs": 2001,
+  "auctionStrategy": "SEQUENTIAL",
+  "auctionMinBid": 1,
+  "auctionBidCooldownMs": 500
+ },
+ "houses": 20,
+ "shiftFile": "rooms/x172/shift.json",
+ "field": [
+  "trial-andrei",
+  "trial-andrei",
+  "trial-andrei",
+  "trial-teamd-r",
+  "trial-teamd-r",
+  "trial-andrei-s2",
+  "trial-moto2-s2",
+  "gta67-v4",
+  "gta67-v4",
+  "ra7van-scrim",
+  "ra7van-scrim",
+  "trial-moto1",
+  "trial-regular-s1",
+  "trial-regular-s2",
+  "killed-trial-ph-weak-r",
+  "killed-trial-ph-weak-r",
+  "killed-filler",
+  "killed-filler",
+  "faulty-noserve"
+ ],
+ "shift": 0.1,
+ "template": "s40-g12",
+ "fit": {
+  "observed": {
+   "tier": [
+    0.529365,
+    0.3974508333333333,
+    0.226547
+   ],
+   "spend": 13.53527,
+   "sold": 38
+  },
+  "simulated": {
+   "tier": [
+    0.5818729166666666,
+    0.3299857986111111,
+    0.23161333333333334
+   ],
+   "spend": 13.247079583333333,
+   "sold": 37.875,
+   "tierSd": [
+    0.08019500358961178,
+    0.0557075806249942,
+    0.0284227190336162
+   ]
+  },
+  "tierError": [
+   0.052507916666666654,
+   -0.0674650347222222,
+   0.005066333333333339
+  ],
+  "profileRmse": 0.036607281710498124,
+  "loss": 0.01141862047637186,
+  "candidates": [
+   {
+    "template": "pb20",
+    "shift": 0.0,
+    "loss": 0.08411
+   },
+   {
+    "template": "pb17",
+    "shift": 0.0,
+    "loss": 0.07432
+   },
+   {
+    "template": "pb13",
+    "shift": 0.0,
+    "loss": 0.08364
+   },
+   {
+    "template": "s40-g12",
+    "shift": 0.0,
+    "loss": 0.0088
+   },
+   {
+    "template": "s40-g7",
+    "shift": 0.0,
+    "loss": 0.03184
+   },
+   {
+    "template": "sunday-v2",
+    "shift": 0.0,
+    "loss": 0.02473
+   },
+   {
+    "template": "s40-g12",
+    "shift": -0.3,
+    "loss": 0.07599
+   },
+   {
+    "template": "s40-g12",
+    "shift": -0.2,
+    "loss": 0.03759
+   },
+   {
+    "template": "s40-g12",
+    "shift": -0.15,
+    "loss": 0.03308
+   },
+   {
+    "template": "s40-g12",
+    "shift": -0.1,
+    "loss": 0.01949
+   },
+   {
+    "template": "s40-g12",
+    "shift": -0.05,
+    "loss": 0.01244
+   },
+   {
+    "template": "s40-g12",
+    "shift": 0.05,
+    "loss": 0.00842
+   },
+   {
+    "template": "s40-g12",
+    "shift": 0.1,
+    "loss": 0.00743
+   },
+   {
+    "template": "s40-g12",
+    "shift": 0.15,
+    "loss": 0.00974
+   },
+   {
+    "template": "sunday-v2",
+    "shift": -0.3,
+    "loss": 0.06751
+   },
+   {
+    "template": "sunday-v2",
+    "shift": -0.2,
+    "loss": 0.05553
+   },
+   {
+    "template": "sunday-v2",
+    "shift": -0.15,
+    "loss": 0.04284
+   },
+   {
+    "template": "sunday-v2",
+    "shift": -0.1,
+    "loss": 0.03409
+   },
+   {
+    "template": "sunday-v2",
+    "shift": -0.05,
+    "loss": 0.02398
+   },
+   {
+    "template": "sunday-v2",
+    "shift": 0.05,
+    "loss": 0.01996
+   },
+   {
+    "template": "sunday-v2",
+    "shift": 0.1,
+    "loss": 0.01408
+   },
+   {
+    "template": "sunday-v2",
+    "shift": 0.15,
+    "loss": 0.01444
+   }
+  ]
+ }
+}
